@@ -1,4 +1,4 @@
-![banner](@ezanism.gif)
+very thx to nil(nildadev), 27km(32mms), vinyx(rqxcq), angek(angek0870), Liveplayer19(liveplayer19_yt) and skidding hq server and etc and more and more
 
 version-c1f9d027352b4852 supported (thanks again again to angek0870 :3)
 
@@ -68,3 +68,10 @@ Live mode writes `Aurion_smoke_result.json` into the Aurion workspace and prints
 - The Output tab supports text search, minimum level filtering (`Debug+`, `Info+`, `Warn+`, `Error+`, `Fatal`), source filtering, copy, and **Export** to a timestamped `.log` file.
 - `Logs.log` / `Logs.prev.log` live next to `Module.dll` (or fall back to `%LOCALAPPDATA%\Aurion`) when diagnostic logs are enabled. Lifecycle events are written as parseable JSON lines prefixed with `[Event] ` (`Loaded`, `GameInit`, `Reset`, `Update`) with `ts_ms`, `pid`, `event` and `detail`.
 - Crash logs under `%LOCALAPPDATA%\Aurion\Crashlogs` include the Aurion V1 version, target client version/tag, active offset RVAs, a concise loaded-module map, registers, exception details and a module-symbolized stack.
+
+
+
+
+Discord:skid https://discord.gg/ZYPCn8Ft
+Discord:Orion https://discord.gg/gqhpfQ75B
+Discord:Aurion https://discord.gg/VhEgTNwH4
