@@ -9,9 +9,6 @@ namespace AurionInstall
 {
 namespace
 {
-constexpr wchar_t kExampleScript[] =
-    L"-- Example script installed by Aurion V1\n"
-    L"print(\"Hello from Aurion V1!\")\n";
 constexpr wchar_t kExampleAutoExecute[] =
     L"-- Put scripts here that should run when Roblox starts.\n";
 constexpr wchar_t kDefaultCss[] =
@@ -131,7 +128,6 @@ bool EnsureLayout(std::wstring* error)
     {
         if (!EnsureDirectory(root / name, error)) return false;
     }
-    if (!WriteFileIfMissing(root / L"script" / L"example.lua", kExampleScript, error)) return false;
     if (!WriteFileIfMissing(root / L"autoexecute" / L"welcome.lua", kExampleAutoExecute, error)) return false;
     if (!WriteFileIfMissing(root / L"custom.css", kDefaultCss, error)) return false;
     return true;

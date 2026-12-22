@@ -459,8 +459,6 @@ void App::RenderExplorerSidebar(Gfx& g) {
     auto sectionHeight = [&]() -> float {
         float total = 6.0f;
         total += secHeadH + rowH * static_cast<float>(std::max<size_t>(1, scriptIdx.size())) + 4.0f;
-        total += secHeadH + rowH * 2.0f + 4.0f;
-        total += secHeadH + rowH * static_cast<float>(std::max<size_t>(1, shownFiles.size())) + 4.0f;
         total += hairH;
         total += secHeadH + (processes.empty() ? 24.0f : procH * static_cast<float>(processes.size())) + 4.0f;
         total += hairH;
@@ -531,60 +529,6 @@ void App::RenderExplorerSidebar(Gfx& g) {
     }
     y += 4.0f;
 
-    // ---- Auto Execute ----
-    sectionLabel(y, L"AUTO EXECUTE");
-    y += secHeadH;
-    {
-        struct AutoDef { const wchar_t* id; const wchar_t* label; };
-        const AutoDef autos[2] = {
-            { L"autoExecutePrimary", L"Auto-execute primary" },
-            { L"executeOnJoin", L"Execute on join" },
-        };
-        for (int i = 0; i < 2; ++i) {
-            bool on = IsOn(autos[i].id);
-            RectF row = R(left + 6, y, width - 13, rowH - 2);
-            bool hot = hoverIn(row);
-            if (hot) g.FillRound(row, 6.0f, Col::Chip);
-            g.Text(R(row.left + 10, row.top, W(row) - 58, H(row)), autos[i].label, 12.0f, on ? Col::Text : Hex(0xB0B0B0), 400, false, Align::Near, Align::Center, true);
-            RectF tr = R(row.right - 42, Cy(row) - 8, 30, 16);
-            g.FillRound(tr, 8.0f, on ? (hot ? Hex(0xFFFFFF) : Col::Text) : (hot ? Hex(0x343434) : Hex(0x262626)));
-            g.StrokeRound(tr, 8.0f, on ? Col::Text : Col::GlassLine, 1.0f);
-            g.Circle(on ? tr.right - 8 : tr.left + 8, Cy(tr), 5.5f, on ? Hex(0x121212) : (hot ? Hex(0xAAAAAA) : Hex(0x7E7E7E)));
-            hitIn(ActAutoToggle, i, row);
-            y += rowH;
-        }
-    }
-    y += 4.0f;
-
-    // ---- Files (installed script folder) ----
-    sectionLabel(y, L"FILES");
-    {
-        RectF folderR = R(right - 26, y + 3, 20, 20);
-        bool fh = hoverIn(folderR);
-        if (fh) g.FillRound(folderR, 5.0f, Col::Chip);
-        DrawIcon(g, Icon::Folder, R(Cx(folderR) - 5.5f, Cy(folderR) - 5.5f, 11, 11), fh ? Col::Text : Hex(0x9A9A9A), 1.5f);
-        hitIn(ActExplorerFolder, 0, folderR);
-        countLabel(y, shownFiles.size(), right - 30);
-    }
-    y += secHeadH;
-    if (shownFiles.empty()) {
-        g.Text(R(left + padX + 4, y, contentW - 8, rowH), explorerSearch.empty() ? L"No script files" : L"No matches", 12.0f, Hex(0x747474), 400, false, Align::Near, Align::Center, true);
-        y += rowH;
-    } else {
-        for (size_t i = 0; i < shownFiles.size(); ++i) {
-            const size_t slash = shownFiles[i].find_last_of(L"\\/");
-            const std::wstring name = slash == std::wstring::npos ? shownFiles[i] : shownFiles[i].substr(slash + 1);
-            RectF row = R(left + 6, y, width - 13, rowH - 2);
-            bool hot = hoverIn(row);
-            if (hot) g.FillRound(row, 6.0f, Col::Chip);
-            DrawIcon(g, Icon::File, R(row.left + 10, Cy(row) - 6, 12, 12), hot ? Hex(0xDCDCDC) : Hex(0x848484), 1.5f);
-            g.Text(R(row.left + 28, row.top, W(row) - 40, H(row)), name, 12.0f,
-                   hot ? Hex(0xE2E2E2) : Hex(0xB0B0B0), 400, false, Align::Near, Align::Center, true);
-            hitIn(ActExplorerFile, static_cast<int>(i), row);
-            y += rowH;
-        }
-    }
-    y += 4.0f;
     hairline(y);
 
     // ---- Roblox ----
