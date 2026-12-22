@@ -1,4 +1,5 @@
 #include "gfx.h"
+#include "localization.hpp"
 #include <dwmapi.h>
 #include <algorithm>
 #include <cmath>
@@ -867,7 +868,8 @@ ComPtr<IDWriteTextLayout> Gfx::MakeLayout(std::wstring_view s, float size, int w
 
 float Gfx::MeasureW(std::wstring_view s, float size, int weight, bool mono) {
     if (s.empty()) return 0.0f;
-    auto layout = MakeLayout(s, size, weight, mono);
+    std::wstring translated = localize_ ? L10n::Translate(s) : std::wstring(s);
+    auto layout = MakeLayout(translated, size, weight, mono);
     if (!layout) return 0.0f;
     DWRITE_TEXT_METRICS m{};
     layout->GetMetrics(&m);
@@ -882,7 +884,10 @@ void Gfx::Text(const RectF& r, std::wstring_view s, float size, Color c, int wei
     if (s.empty() || c.a <= 0.0f) return;
     IDWriteTextFormat* fmt = GetFormat(size, weight, mono, ha, va, ellipsis);
     if (!fmt) return;
-    rt_->DrawText(s.data(), (UINT32)s.size(), fmt, r, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+    // Translation lives in one place so every literal translated by the
+    // dictionary flows through the same DrawText path as MeasureW.
+    std::wstring translated = localize_ ? L10n::Translate(s) : std::wstring(s);
+    rt_->DrawText(translated.data(), (UINT32)translated.size(), fmt, r, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
 
 void Gfx::TextXY(float x, float y, std::wstring_view s, float size, Color c, int weight, bool mono) {
@@ -897,6 +902,10 @@ void Gfx::TextSpaced(const RectF& r, std::wstring_view s, float size, Color c, i
     // Tracked text is drawn glyph by glyph: extra advance = spacing * font size.
     IDWriteTextFormat* fmt = GetFormat(size, weight, false, Align::Near, va, false);
     if (!fmt) return;
+    // Translate once before splitting into glyphs: per-glyph lookup would
+    // never match a dictionary entry and would break multi-script spacing.
+    std::wstring translated = localize_ ? L10n::Translate(s) : std::wstring(s);
+    s = translated;
     float extra = spacing * size;
     float total = 0.0f;
     for (size_t i = 0; i < s.size(); ++i) {

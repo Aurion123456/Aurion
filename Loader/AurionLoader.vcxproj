@@ -70,7 +70,7 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
-      <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalManifestFiles>$(ProjectDir)AurionLoader.manifest</AdditionalManifestFiles>
     </Link>
   </ItemDefinitionGroup>
@@ -92,12 +92,13 @@
       <SubSystem>Windows</SubSystem>
       <GenerateDebugInformation>true</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
-      <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalManifestFiles>$(ProjectDir)AurionLoader.manifest</AdditionalManifestFiles>
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
     <ClCompile Include="src\config.cpp" />
+    <ClCompile Include="src\install_layout.cpp" />
     <ClCompile Include="src\injector.cpp" />
     <ClCompile Include="src\instance_client.cpp" />
     <ClCompile Include="src\log.cpp" />
@@ -108,6 +109,8 @@
     <ClCompile Include="src\aurion\gfx.cpp" />
     <ClCompile Include="src\aurion\icons.cpp" />
     <ClCompile Include="src\aurion\loader.cpp" />
+    <ClCompile Include="src\aurion\localization.cpp" />
+    <ClCompile Include="src\aurion\music.cpp" />
     <ClCompile Include="src\aurion\payload.cpp" />
     <ClCompile Include="src\aurion\stylized_cursor.cpp" />
     <ClCompile Include="src\aurion\ui_home.cpp" />
@@ -118,6 +121,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="src\config.hpp" />
+    <ClInclude Include="src\install_layout.hpp" />
     <ClInclude Include="src\injector.hpp" />
     <ClInclude Include="src\instance_client.hpp" />
     <ClInclude Include="src\log.hpp" />
@@ -126,6 +130,8 @@
     <ClInclude Include="src\aurion\app.h" />
     <ClInclude Include="src\aurion\gfx.h" />
     <ClInclude Include="src\aurion\icons.h" />
+    <ClInclude Include="src\aurion\localization.hpp" />
+    <ClInclude Include="src\aurion\music.hpp" />
     <ClInclude Include="src\aurion\payload.hpp" />
     <ClInclude Include="src\aurion\stylized_cursor.hpp" />
     <ClInclude Include="src\aurion\theme.h" />

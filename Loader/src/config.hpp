@@ -20,6 +20,11 @@ struct LoaderConfig
     std::wstring accounts;
     std::wstring activeAccount;
     bool multiInstance = false;
+    int language = 0;
+    bool langAuto = false;
+    // Compact id=value;... snapshot of Settings toggles/sliders so every
+    // preference survives a restart without one INI key per row.
+    std::wstring settings;
 };
 
 // %LOCALAPPDATA%\Aurion\loader.ini - same folder as the module's port token

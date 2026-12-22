@@ -51,7 +51,12 @@ Toolset matrix
 Output
 - `build/bin/x64/Release/Module.dll`
 - `build/bin/x64/Release/AurionLoader.exe`
+- `build/bin/x64/Release/AurionLauncher.exe`
 - `build/bin/x64/Release/decompiler.exe`
+
+Install / launch
+
+Run `AurionLauncher.exe` from the folder containing the release files. It installs the full layout into `%LOCALAPPDATA%\Aurion` (`workspace`, `autoexecute`, `script`, `library`, `themes`, `logs`, `payloads`, the app binaries, `custom.css`, seed scripts, and `install.json`), migrates an existing portable `workspace`/`custom.css`/`themes` without overwriting user data, and starts `AurionLoader.exe`. Pass `--install-only` to set up the files without launching; set `AURION_INSTALL_DIR` to override the install root.
 
 Local smoke tests
 

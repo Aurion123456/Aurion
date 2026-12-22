@@ -1,4 +1,5 @@
 #include "app.h"
+#include "../install_layout.hpp"
 #include "payload.hpp"
 #include "text_util.hpp"
 #include <algorithm>
@@ -63,11 +64,15 @@ void App::Render(Gfx& g) {
     }
     RenderPopups(g);
     if (confirmKind != ConfirmKind::None) RenderConfirmModal(g);
-    if (startupPopup) {
+    if (startupPopup && !StartupAnimating()) {
         hits.clear();
         RenderStartupPopup(g);
     }
     RenderToast(g);
+    if (StartupAnimating()) {
+        hits.clear();
+        RenderStartupAnimation(g);
+    }
     UpdateCursor();
 }
 
@@ -78,14 +83,132 @@ void App::Render(Gfx& g) {
 void App::RenderBackground(Gfx& g) {
     // Neutral smoke-grey wash over the blurred desktop capture so the shell
     // reads as grey smoked glass with the backdrop colours bleeding through.
-    // Only smooth gradients layer on top — no speckle noise.
+    const uint64_t now = GetTickCount64();
+    const float t = backgroundAnimStart ? static_cast<float>(now - backgroundAnimStart) / 1000.0f : 0.0f;
+    const float drift = IsOn(L"bgAnimated") ? t : 0.0f;
     g.FillRect(R(0, 0, winW, winH), Alpha(Col::Bg, 0.22f));
-    g.FillGradient(R(0, 0, winW, 160), 0.0f,
-                   { { 0.0f, Color{ 0.0f, 0.0f, 0.0f, 0.05f } }, { 1.0f, Color{ 0.0f, 0.0f, 0.0f, 0.0f } } },
-                   D2D1::Point2F(0, 0), D2D1::Point2F(0, 160));
+
+    if (IsOn(L"bgEnable")) {
+        const float intensity = std::clamp(static_cast<float>(Num(L"bgIntensity")), 10.0f, 100.0f) / 100.0f;
+        const float radiusScale = std::clamp(static_cast<float>(Num(L"fxRadius")), 40.0f, 140.0f) / 100.0f;
+        const float glowR = std::max(winW, winH) * 0.55f * radiusScale;
+        const Color accent = Col::Accent;
+        const float cx1 = winW * (0.24f + 0.07f * std::sin(drift * 0.33f));
+        const float cy1 = winH * (0.20f + 0.06f * std::cos(drift * 0.27f));
+        g.RadialGlow(cx1, cy1, glowR, Alpha(accent, 0.16f * intensity), 0.45f, 0.22f);
+        const float cx2 = winW * (0.80f + 0.06f * std::cos(drift * 0.29f));
+        const float cy2 = winH * (0.78f + 0.07f * std::sin(drift * 0.23f));
+        g.RadialGlow(cx2, cy2, glowR * 0.9f, Alpha(Col::MixLocal(accent, Col::Bg, 0.4f), 0.14f * intensity), 0.5f, 0.25f);
+        if (IsOn(L"bgTexture")) {
+            const float markSize = std::min(winW, winH) * 0.46f;
+            const float pulse = 0.035f + 0.01f * std::sin(drift * 0.6f);
+            DrawLogo(g, R((winW - markSize) * 0.5f, (winH - markSize) * 0.5f, markSize, markSize),
+                     Alpha(Col::Text, pulse * intensity));
+        }
+        if (noelTheme) {
+            for (int i = 0; i < 56; ++i) {
+                const float fx = static_cast<float>((i * 73) % 101) / 100.0f;
+                const float speed = 18.0f + static_cast<float>((i * 29) % 37);
+                const float phase = static_cast<float>(i) * 0.61f;
+                const float y = std::fmod(static_cast<float>((i * 47) % 97) / 97.0f * (winH + 40.0f) + drift * speed,
+                                          winH + 40.0f) - 20.0f;
+                const float x = fx * winW + std::sin(drift * 0.7f + phase) * 26.0f;
+                const float r = 1.0f + static_cast<float>((i * 13) % 5) * 0.35f;
+                const float a = 0.14f + 0.20f * (0.5f + 0.5f * std::sin(drift * 0.9f + phase));
+                g.Circle(x, y, r, Color{ 1.0f, 1.0f, 1.0f, a * intensity });
+            }
+        }
+    }
+
+    if (IsOn(L"fxGlow")) {
+        const float radiusScale = std::clamp(static_cast<float>(Num(L"fxRadius")), 40.0f, 140.0f) / 100.0f;
+        const float gh = 150.0f * radiusScale;
+        g.FillGradient(R(0, 0, winW, gh), 0.0f,
+                       { { 0.0f, Alpha(Col::Text, 0.075f) }, { 1.0f, Alpha(Col::Text, 0.0f) } },
+                       D2D1::Point2F(0, 0), D2D1::Point2F(0, gh));
+    }
+    if (IsOn(L"fxVignette")) {
+        const Color dark = Alpha(Col::MixLocal(Col::Bg, RawHex(0x000000), 0.65f), 0.42f);
+        const Color clear = Alpha(dark, 0.0f);
+        g.FillGradient(R(0, 0, 120, winH), 0.0f, { { 0.0f, dark }, { 1.0f, clear } },
+                       D2D1::Point2F(0, 0), D2D1::Point2F(120, 0));
+        g.FillGradient(R(winW - 120, 0, 120, winH), 0.0f, { { 0.0f, clear }, { 1.0f, dark } },
+                       D2D1::Point2F(winW - 120, 0), D2D1::Point2F(winW, 0));
+        g.FillGradient(R(0, winH - 110, winW, 110), 0.0f, { { 0.0f, clear }, { 1.0f, dark } },
+                       D2D1::Point2F(0, winH - 110), D2D1::Point2F(0, winH));
+    }
+    if (IsOn(L"fxNoise")) {
+        const uint32_t phase = static_cast<uint32_t>((now / 125) & 0xFFFF);
+        for (int i = 0; i < 160; ++i) {
+            const uint32_t h = static_cast<uint32_t>(i + 1) * 2654435761u ^ (phase * 40503u);
+            const float x = static_cast<float>((h >> 8) % 10007u) / 10007.0f * winW;
+            const float y = static_cast<float>((h >> 20) % 10007u) / 10007.0f * winH;
+            const float a = 0.012f + 0.016f * (static_cast<float>((h >> 4) & 0xFF) / 255.0f);
+            g.FillRect(R(x, y, 1.6f, 1.6f), Color{ 1.0f, 1.0f, 1.0f, a });
+        }
+    }
+
     g.FillGradient(R(0, winH - 140, winW, 140), 0.0f,
-                   { { 0.0f, Color{ 1.0f, 1.0f, 1.0f, 0.0f } }, { 1.0f, Color{ 1.0f, 1.0f, 1.0f, 0.14f } } },
+                   { { 0.0f, Color{ 1.0f, 1.0f, 1.0f, 0.0f } }, { 1.0f, Color{ 1.0f, 1.0f, 1.0f, 0.10f } } },
                    D2D1::Point2F(0, winH - 140), D2D1::Point2F(0, winH));
+}
+
+bool App::StartupAnimating() const {
+    return !startupAnimDone;
+}
+
+void App::FinishStartupAnimation() {
+    startupAnimDone = true;
+    UpdateCursor();
+    Invalidate();
+}
+
+bool App::BackgroundAnimating() const {
+    if (hwnd && GetForegroundWindow() != hwnd) return false;
+    return IsOn(L"bgEnable") && (IsOn(L"bgAnimated") || noelTheme || IsOn(L"fxNoise"));
+}
+
+void App::RenderStartupAnimation(Gfx& g) {
+    const uint64_t now = GetTickCount64();
+    const float elapsed = startupAnimStart ? static_cast<float>(now - startupAnimStart) : 2500.0f;
+    if (elapsed >= 2400.0f) {
+        startupAnimDone = true;
+        if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
+        return;
+    }
+    const float intro = std::clamp(elapsed / 650.0f, 0.0f, 1.0f);
+    const float ease = 1.0f - std::pow(1.0f - intro, 3.0f);
+    const float fade = elapsed > 1900.0f ? std::clamp(1.0f - (elapsed - 1900.0f) / 500.0f, 0.0f, 1.0f) : 1.0f;
+    const float cx = winW * 0.5f;
+    const float cy = winH * 0.5f;
+    g.FillRect(R(0, 0, winW, winH), Alpha(Col::Bg, 0.97f * fade));
+    g.RadialGlow(cx, cy - 26.0f, 220.0f * (0.7f + 0.3f * ease), Alpha(Col::Accent, 0.22f * fade * ease), 0.4f, 0.2f);
+    if (noelTheme) {
+        const float t = elapsed / 1000.0f;
+        for (int i = 0; i < 32; ++i) {
+            const float fx = static_cast<float>((i * 61) % 97) / 97.0f;
+            const float y = std::fmod(static_cast<float>((i * 41) % 89 + 1) * 13.0f + t * (22.0f + (i % 5) * 8.0f),
+                                      winH + 30.0f) - 15.0f;
+            const float x = fx * winW + std::sin(t * 0.8f + i) * 18.0f;
+            g.Circle(x, y, 1.2f + static_cast<float>((i * 7) % 4) * 0.45f,
+                     Color{ 1.0f, 1.0f, 1.0f, (0.22f + 0.18f * std::sin(t + i)) * fade });
+        }
+    }
+    const float markSize = 76.0f * (0.72f + 0.28f * ease);
+    DrawLogo(g, R(cx - markSize * 0.5f, cy - 74.0f - markSize * 0.5f, markSize, markSize),
+             Alpha(Col::Text, fade * (0.35f + 0.65f * ease)));
+    const float ringR = 46.0f + 70.0f * ease;
+    g.Ring(cx, cy - 74.0f, ringR, Alpha(Col::Text, 0.16f * (1.0f - ease * 0.65f) * fade), 1.4f);
+    g.Text(R(0, cy + 12.0f, winW, 34.0f), L"Aurion V1", 24.0f, Alpha(Col::Text, ease * fade), 700, false,
+           Align::Center, Align::Center);
+    g.TextSpaced(R(0, cy + 46.0f, winW, 18.0f), L"LOADER", 10.5f, Alpha(Col::Text3, 0.9f * ease * fade), 600, 0.28f,
+                 Align::Center, Align::Center);
+    const float barW = 190.0f;
+    const float barX = cx - barW * 0.5f;
+    const float barY = cy + 86.0f;
+    const float progress = std::clamp(elapsed / 2200.0f, 0.0f, 1.0f);
+    g.FillRound(R(barX, barY, barW, 3.0f), 1.5f, Alpha(Col::Text, 0.12f * fade));
+    g.FillRound(R(barX, barY, barW * progress, 3.0f), 1.5f, Alpha(Col::Text, 0.85f * fade));
 }
 
 // =====================================================================
@@ -314,6 +437,15 @@ void App::RenderExplorerSidebar(Gfx& g) {
         scriptIdx.push_back(static_cast<int>(i));
     }
 
+    std::vector<std::wstring> shownFiles;
+    for (const std::wstring& path : AurionInstall::ListLuaFiles(AurionInstall::ScriptDirectory(), 24)) {
+        const size_t slash = path.find_last_of(L"\\/");
+        const std::wstring name = slash == std::wstring::npos ? path : path.substr(slash + 1);
+        if (!explorerSearch.empty() && !ContainsStr(name, explorerSearch)) continue;
+        shownFiles.push_back(path);
+    }
+    explorerFiles = shownFiles;
+
     // ---- scroll view ----
     RectF view = R(left, top + 48.0f, width - 1.0f, bottom - top - 48.0f);
     sidebarScrollArea = view;
@@ -328,6 +460,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
         float total = 6.0f;
         total += secHeadH + rowH * static_cast<float>(std::max<size_t>(1, scriptIdx.size())) + 4.0f;
         total += secHeadH + rowH * 2.0f + 4.0f;
+        total += secHeadH + rowH * static_cast<float>(std::max<size_t>(1, shownFiles.size())) + 4.0f;
         total += hairH;
         total += secHeadH + (processes.empty() ? 24.0f : procH * static_cast<float>(processes.size())) + 4.0f;
         total += hairH;
@@ -418,6 +551,36 @@ void App::RenderExplorerSidebar(Gfx& g) {
             g.StrokeRound(tr, 8.0f, on ? Col::Text : Col::GlassLine, 1.0f);
             g.Circle(on ? tr.right - 8 : tr.left + 8, Cy(tr), 5.5f, on ? Hex(0x121212) : (hot ? Hex(0xAAAAAA) : Hex(0x7E7E7E)));
             hitIn(ActAutoToggle, i, row);
+            y += rowH;
+        }
+    }
+    y += 4.0f;
+
+    // ---- Files (installed script folder) ----
+    sectionLabel(y, L"FILES");
+    {
+        RectF folderR = R(right - 26, y + 3, 20, 20);
+        bool fh = hoverIn(folderR);
+        if (fh) g.FillRound(folderR, 5.0f, Col::Chip);
+        DrawIcon(g, Icon::Folder, R(Cx(folderR) - 5.5f, Cy(folderR) - 5.5f, 11, 11), fh ? Col::Text : Hex(0x9A9A9A), 1.5f);
+        hitIn(ActExplorerFolder, 0, folderR);
+        countLabel(y, shownFiles.size(), right - 30);
+    }
+    y += secHeadH;
+    if (shownFiles.empty()) {
+        g.Text(R(left + padX + 4, y, contentW - 8, rowH), explorerSearch.empty() ? L"No script files" : L"No matches", 12.0f, Hex(0x747474), 400, false, Align::Near, Align::Center, true);
+        y += rowH;
+    } else {
+        for (size_t i = 0; i < shownFiles.size(); ++i) {
+            const size_t slash = shownFiles[i].find_last_of(L"\\/");
+            const std::wstring name = slash == std::wstring::npos ? shownFiles[i] : shownFiles[i].substr(slash + 1);
+            RectF row = R(left + 6, y, width - 13, rowH - 2);
+            bool hot = hoverIn(row);
+            if (hot) g.FillRound(row, 6.0f, Col::Chip);
+            DrawIcon(g, Icon::File, R(row.left + 10, Cy(row) - 6, 12, 12), hot ? Hex(0xDCDCDC) : Hex(0x848484), 1.5f);
+            g.Text(R(row.left + 28, row.top, W(row) - 40, H(row)), name, 12.0f,
+                   hot ? Hex(0xE2E2E2) : Hex(0xB0B0B0), 400, false, Align::Near, Align::Center, true);
+            hitIn(ActExplorerFile, static_cast<int>(i), row);
             y += rowH;
         }
     }

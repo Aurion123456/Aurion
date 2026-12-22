@@ -45,7 +45,8 @@ enum Act {
     ActLoaderInject, ActLoaderInjectAt, ActLoaderPing, ActLoaderToggleAll, ActLoaderFollow, ActLoaderInsertRecent,
     ActRobloxDownload, ActRobloxLaunch, ActRobloxClose, ActRobloxDelete, ActScriptHub,
     ActInstanceMenu, ActConsoleSearch, ActAutoToggle,
-    ActConfirmCancel, ActConfirmDiscard, ActConfirmSave, ActStartupOk, ActStartupJoin, ActStartupCopy
+    ActConfirmCancel, ActConfirmDiscard, ActConfirmSave, ActStartupOk, ActStartupJoin, ActStartupCopy,
+    ActExcludeAv, ActExplorerFile, ActExplorerFolder
 };
 
 struct Hit {
@@ -321,6 +322,9 @@ struct App {
         std::atomic<bool> robloxInstalled{false}; // cached RobloxPlayerBeta.exe detection for the Download/Delete chip
         std::mutex messageMutex;
         std::string lastInjectMessage;
+        std::atomic<int> avExcludeState{0}; // 0 idle, 1 running, 2 ok, 3 failed
+        std::mutex avMutex;
+        std::string avExcludeMessage;
     };
     std::shared_ptr<LoaderShared> shared;
     LoaderConfig config;
@@ -360,6 +364,18 @@ struct App {
     // ---- startup notice (join Discord) ----
     bool startupPopup = true;
     uint64_t startupCopiedUntil = 0;
+
+    // ---- startup animation / background animation ----
+    uint64_t startupAnimStart = 0;
+    bool startupAnimDone = false;
+    uint64_t backgroundAnimStart = 0;
+    bool noelTheme = false;
+    bool forceQuit = false;          // tray Exit bypasses the tray-hide close path
+
+    // ---- settings / explorer helpers ----
+    std::vector<std::wstring> explorerFiles; // paths in display order for ActExplorerFile
+    bool avExcludeBusy = false;
+    int avExcludeSeen = 0;
 
     // ---- unsaved-changes modal ----
     enum class ConfirmKind { None, OpenFile, ClearScript, CloseTab, CloseAll, CloseApp };
@@ -418,6 +434,16 @@ struct App {
     void RenderConsole(Gfx& g);
     void RenderConfirmModal(Gfx& g);
     void RenderStartupPopup(Gfx& g);
+    void RenderStartupAnimation(Gfx& g);
+    bool StartupAnimating() const;
+    void FinishStartupAnimation();
+    bool BackgroundAnimating() const;
+    void StartExcludeFromAntivirus();
+    void OpenExplorerFile(int index);
+    void PersistSettings();
+    void LoadPersistedSettings();
+    void ApplyLanguageConfig();
+    void ApplyStartWithWindows(bool enabled);
 
     // ---- helpers ----
     Tab& ActiveTab() { return tabs[activeTab]; }

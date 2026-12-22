@@ -83,6 +83,8 @@ public:
     void TextSpaced(const RectF& r, std::wstring_view s, float size, Color c, int weight, float spacing,
                     Align ha = Align::Near, Align va = Align::Near);
     void SetMonoFont(const std::wstring& name);
+    // When false, text is drawn verbatim (user script contents, file names).
+    void SetLocalize(bool enabled) { localize_ = enabled; }
 
 private:
     enum class Backdrop { Off, Native, Translucent };
@@ -141,4 +143,5 @@ private:
     UINT pixelW_ = 0, pixelH_ = 0;
     float width_ = 0, height_ = 0, dpi_ = 96.0f;
     std::wstring monoFont_ = Metrics::MonoFont;
+    bool localize_ = true;
 };

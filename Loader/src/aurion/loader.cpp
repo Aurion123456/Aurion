@@ -4,11 +4,15 @@
 
 #include "app.h"
 
+#include "../install_layout.hpp"
+#include "localization.hpp"
+#include "music.hpp"
 #include "payload.hpp"
 #include "script_io.hpp"
 #include "text_util.hpp"
 
 #include <bcrypt.h>
+#include <shellapi.h>
 #include <tlhelp32.h>
 #include <winhttp.h>
 
@@ -860,13 +864,7 @@ bool App::IsRobloxVersionDetected(const std::wstring& version) const {
 // ===========================================================================
 
 static std::wstring TabSessionPath() {
-    std::vector<wchar_t> exePath(32768);
-    const DWORD len = GetModuleFileNameW(nullptr, exePath.data(), static_cast<DWORD>(exePath.size()));
-    std::wstring dir = len > 0 ? std::wstring(exePath.data(), len) : std::wstring();
-    const size_t slash = dir.find_last_of(L"\\/");
-    if (slash != std::wstring::npos)
-        dir = dir.substr(0, slash + 1);
-    return dir + L"workspace\\tabs.json";
+    return (std::filesystem::path(AurionInstall::WorkspaceDirectory()) / L"tabs.json").wstring();
 }
 
 void App::SaveTabSession() {
@@ -1014,15 +1012,33 @@ void App::LoaderInit(HWND h) {
     (void)h;
     shared = std::make_shared<LoaderShared>();
     config = LoadConfig();
+    {
+        // Seed from a portable/exe-adjacent install before EnsureLayout writes
+        // default files, so a legacy custom.css and session are preserved.
+        std::vector<wchar_t> exePath(32768);
+        const DWORD len = GetModuleFileNameW(nullptr, exePath.data(), static_cast<DWORD>(exePath.size()));
+        if (len > 0) {
+            std::filesystem::path legacyDir = std::filesystem::path(std::wstring(exePath.data(), len)).parent_path();
+            AurionInstall::MigrateLegacy(legacyDir.wstring());
+        }
+        AurionInstall::EnsureLayout();
+    }
     autoScrollLog = config.autoScroll;
     toggles[L"mcpEnable"] = config.mcpEnabled;
     numbers[L"mcpPort"] = config.mcpPort;
     toggles[L"mcpReadOnly"] = config.mcpReadOnly;
     numbers[L"mcpBind"] = config.mcpBind;
-    SetMcpMarker(config.mcpEnabled);
-
     multiInstance = config.multiInstance;
     toggles[L"multiInstance"] = multiInstance;
+    LoadPersistedSettings();
+    ApplyLanguageConfig();
+    config.mcpEnabled = IsOn(L"mcpEnable");
+    config.mcpPort = Num(L"mcpPort");
+    config.mcpReadOnly = IsOn(L"mcpReadOnly");
+    config.mcpBind = Num(L"mcpBind");
+    config.multiInstance = IsOn(L"multiInstance");
+    multiInstance = config.multiInstance;
+    SetMcpMarker(config.mcpEnabled);
     ParseAccounts(config.accounts);
     activeAccount = config.activeAccount;
     RefreshAccountState();
@@ -1037,7 +1053,7 @@ void App::LoaderInit(HWND h) {
     WSADATA wsa{};
     wsaStarted = WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
 
-    if (!RestoreTabSession()) {
+    if (!IsOn(L"restoreTabs") || !RestoreTabSession()) {
         std::wstring initialTitle = L"untitled.lua";
         std::wstring initialContent = Widen(kDefaultScript);
         std::wstring initialPath;
@@ -1111,7 +1127,8 @@ void App::LoaderShutdown() {
     multiInstance = config.multiInstance;
     SetMcpMarker(config.mcpEnabled);
     SaveTabSession();
-    SaveConfig(config);
+    PersistSettings();
+    AurionMusic::Shutdown();
     if (wsaStarted) {
         WSACleanup();
         wsaStarted = false;
@@ -1122,6 +1139,25 @@ void App::PollLoader() {
     if (!shared) return;
     bool changed = false;
     const uint64_t now = GetTickCount64();
+    {
+        const int av = shared->avExcludeState.load();
+        if (av >= 2 && av != avExcludeSeen) {
+            avExcludeSeen = av;
+            std::string message;
+            {
+                std::lock_guard<std::mutex> lock(shared->avMutex);
+                message = shared->avExcludeMessage;
+            }
+            shared->avExcludeState.store(0);
+            avExcludeSeen = 0;
+            Toast(Widen(message));
+            changed = true;
+        }
+    }
+    if (hwnd) {
+        AurionMusic::Refresh(IsOn(L"musicEnable"), Num(L"musicVolume"), IsOn(L"musicFocus"),
+                             GetForegroundWindow() == hwnd);
+    }
     if (now >= nextRefreshTick) {
         const std::vector<RobloxProcess> oldProcesses = processes;
         const std::vector<InstanceRecord> oldInstances = instances;
@@ -1203,12 +1239,63 @@ bool App::LoaderNeedsPaint() const {
 }
 
 bool App::HandleCloseRequest() {
+    if (forceQuit) return true;
     AutosaveDirtyTabs(true);
     if (AnyDirty()) {
         PromptConfirm(ConfirmKind::CloseApp, -1);
         return false;
     }
     return true;
+}
+
+void App::StartExcludeFromAntivirus() {
+    if (!shared) return;
+    if (shared->avExcludeState.load() == 1) {
+        Toast(L"Waiting for administrator approval...");
+        return;
+    }
+    shared->avExcludeState.store(1);
+    std::wstring psRoot;
+    const std::wstring root = AurionInstall::RootDirectory();
+    for (wchar_t c : root) {
+        if (c == L'\'') psRoot += L"''";
+        else psRoot += c;
+    }
+    const std::wstring parameters =
+        L"-NoProfile -NonInteractive -ExecutionPolicy Bypass -Command \""
+        L"$ErrorActionPreference='Stop'; "
+        L"Add-MpPreference -ExclusionPath '" + psRoot + L"'; "
+        L"Add-MpPreference -ExclusionProcess 'AurionLoader.exe'; "
+        L"Add-MpPreference -ExclusionProcess 'AurionLauncher.exe'\"";
+    std::shared_ptr<LoaderShared> state = shared;
+    std::thread([state, parameters]() {
+        SHELLEXECUTEINFOW sei{};
+        sei.cbSize = sizeof(sei);
+        sei.fMask = SEE_MASK_NOCLOSEPROCESS;
+        sei.lpVerb = L"runas";
+        sei.lpFile = L"powershell.exe";
+        sei.lpParameters = parameters.c_str();
+        sei.nShow = SW_HIDE;
+        const BOOL launched = ShellExecuteExW(&sei);
+        DWORD exitCode = 1;
+        if (launched && sei.hProcess) {
+            WaitForSingleObject(sei.hProcess, 180000);
+            GetExitCodeProcess(sei.hProcess, &exitCode);
+            CloseHandle(sei.hProcess);
+        }
+        std::lock_guard<std::mutex> lock(state->avMutex);
+        if (launched && exitCode == 0) {
+            state->avExcludeMessage = "Aurion added to Windows Defender exclusions.";
+            state->avExcludeState.store(2);
+        } else if (!launched) {
+            state->avExcludeMessage = "Administrator approval was cancelled or unavailable.";
+            state->avExcludeState.store(3);
+        } else {
+            state->avExcludeMessage = "Windows Defender exclusion failed (exit code " + std::to_string(exitCode) + ").";
+            state->avExcludeState.store(3);
+        }
+    }).detach();
+    Toast(L"Requesting administrator approval to exclude Aurion from Windows Defender...");
 }
 
 // ===========================================================================

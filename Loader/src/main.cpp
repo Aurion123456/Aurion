@@ -296,6 +296,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         if (caretFlipped) g_app.caretBlinkPhase = caretPhase;
         if (!WindowAnim::Active() &&
             (caretFlipped || toastAlive || g_app.mouseDown || g_app.LoaderNeedsPaint() ||
+             g_app.StartupAnimating() || g_app.BackgroundAnimating() ||
              g_gfx.BackdropNeedsRefresh())) {
             InvalidateRect(hwnd, nullptr, FALSE);
         }

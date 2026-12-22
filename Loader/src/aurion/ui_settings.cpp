@@ -110,7 +110,7 @@ void App::RenderSettings(Gfx& g) {
     g.FillRound(resetR, 9.0f, resetHot ? Hex(0x1B1B1B) : Color{ 0.0f, 0.0f, 0.0f, 0.015f });
     g.StrokeRound(resetR, 9.0f, resetHot ? Hex(0x383838) : Hex(0x262626), 1.0f);
     DrawIcon(g, Icon::Refresh, R(resetR.left + 18, Cy(resetR) - 6, 12, 12), resetHot ? Col::Text : Hex(0x9A9A9A), 1.5f);
-    g.Text(R(resetR.left + 36, resetR.top, 180, 32), L"Reset preferences", 12.5f, resetHot ? Col::Text : Hex(0xBDBDBDB), 400, false, Align::Center, Align::Center);
+    g.Text(R(resetR.left + 36, resetR.top, 180, 32), L"Reset preferences", 12.5f, resetHot ? Col::Text : Hex(0xBDBDBD), 400, false, Align::Center, Align::Center);
     AddHit(ActSettingsReset, 0, resetR);
 
     // ---- content column ----
@@ -199,16 +199,17 @@ void App::RenderSettings(Gfx& g) {
                 break;
             }
             case SetType::Action: {
+                const bool avBusy = row.id == L"excludeAv" && shared && shared->avExcludeState.load() == 1;
                 std::wstring vt = ValueText(row);
                 float tw = g.MeasureW(vt, 12.0f, 400, false);
                 float bw = std::min(contentW * 0.45f, std::max(76.0f, tw + 28.0f));
                 RectF br = R(rightEdge - bw, rowTop + 25.0f, bw, 30.0f);
                 RectF hb = ClipTo(br, view);
-                bool hot = InRect(hb, mx, my);
+                bool hot = !avBusy && InRect(hb, mx, my);
                 g.FillRound(br, 8.0f, hot ? Hex(0x212121) : Hex(0x1A1A1A));
                 g.StrokeRound(br, 8.0f, hot ? Hex(0x3A3A3A) : Hex(0x2A2A2A), 1.0f);
-                g.Text(R(br.left + 6, br.top, bw - 12, 30), vt, 12.0f, hot ? Col::Text : Hex(0xBDBDBDB), 400, false, Align::Center, Align::Center, true);
-                if (hb.right > hb.left && hb.bottom > hb.top) AddHit(ActSetAction, i, hb);
+                g.Text(R(br.left + 6, br.top, bw - 12, 30), vt, 12.0f, hot ? Col::Text : Hex(avBusy ? 0x707070 : 0xBDBDBD), 400, false, Align::Center, Align::Center, true);
+                if (!avBusy && hb.right > hb.left && hb.bottom > hb.top) AddHit(ActSetAction, i, hb);
                 break;
             }
             }
@@ -358,19 +359,19 @@ void App::RenderSettings(Gfx& g) {
 
                 // preview
                 RectF pv = R(card.left + 6.0f, card.top + 6.0f, cardW - 12.0f, 98.0f);
-                Color cbg1 = Hex(th.bg1), cbg2 = Hex(th.bg2);
+                Color cbg1 = RawHex(th.bg1), cbg2 = RawHex(th.bg2);
                 g.FillRound(pv, 7.0f, cbg1);
                 g.PushClip(pv);
                 g.FillGradient(pv, 0.0f, { { 0.0f, cbg1 }, { 1.0f, cbg2 } }, D2D1::Point2F(pv.left, pv.top), D2D1::Point2F(pv.right, pv.bottom));
                 // accent haze for animated themes
                 if (th.animated) {
-                    g.RadialGlow(pv.right - 6.0f, pv.bottom + 4.0f, (pv.right - pv.left) * 0.5f, Alpha(Hex(th.accent), th.light ? 0.42f : 0.34f), 0.5f, 0.25f);
+                    g.RadialGlow(pv.right - 6.0f, pv.bottom + 4.0f, (pv.right - pv.left) * 0.5f, Alpha(RawHex(th.accent), th.light ? 0.42f : 0.34f), 0.5f, 0.25f);
                 }
                 // mini sidebar
                 float sbW = W(pv) * 0.27f;
-                g.FillRect(R(pv.left, pv.top, sbW, H(pv)), Alpha(Hex(th.panel), th.light ? 0.85f : 0.78f));
+                g.FillRect(R(pv.left, pv.top, sbW, H(pv)), Alpha(RawHex(th.panel), th.light ? 0.85f : 0.78f));
                 // sidebar marks
-                Color sbMark = Alpha(Hex(th.sidebarText), 0.85f);
+                Color sbMark = Alpha(RawHex(th.sidebarText), 0.85f);
                 g.FillRound(R(pv.left + 6, pv.top + 8, 12, 4), 1.5f, sbMark);
                 for (int m = 0; m < 3; ++m) {
                     g.FillRound(R(pv.left + 6, pv.top + 18 + m * 7.0f, m == 1 ? 18.0f : 13.0f, 2.5f), 1.0f, Alpha(sbMark, 0.55f));
@@ -393,7 +394,7 @@ void App::RenderSettings(Gfx& g) {
                         if (ln == 3 && part > 1) break;
                         float bwid = mw * widths[part] * (0.85f + 0.1f * ((ln + part) % 2));
                         if (bx2 + bwid > pv.right - 8) bwid = std::max(4.0f, pv.right - 8 - bx2);
-                        g.FillRound(R(bx2, ly, bwid, 3.0f), 1.5f, Alpha(Hex(th.code[(ln + part) % 4]), 0.95f));
+                        g.FillRound(R(bx2, ly, bwid, 3.0f), 1.5f, Alpha(RawHex(th.code[(ln + part) % 4]), 0.95f));
                         bx2 += bwid + 5.0f;
                     }
                 }
@@ -404,7 +405,7 @@ void App::RenderSettings(Gfx& g) {
                     g.Text(ap, L"Animated", 8.5f, Color{ 0.0f, 0.0f, 0.0f, 0.85f }, 600, false, Align::Center, Align::Center);
                 }
                 // accent swatch
-                g.FillRound(R(pv.right - 24, pv.bottom - 18, 18, 10), 5.0f, Hex(th.accent));
+                g.FillRound(R(pv.right - 24, pv.bottom - 18, 18, 10), 5.0f, RawHex(th.accent));
                 g.PopClip();
                 g.StrokeRound(pv, 7.0f, Color{ 1, 1, 1, th.light ? 0.25f : 0.06f }, 1.0f);
 

@@ -1,4 +1,7 @@
 #include "app.h"
+#include "install_layout.hpp"
+#include "localization.hpp"
+#include "music.hpp"
 #include "stylized_cursor.hpp"
 #include "text_util.hpp"
 #include <windows.h>
@@ -10,6 +13,8 @@
 #include <cstring>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
+#include <nlohmann/json.hpp>
 
 namespace {
 
@@ -246,6 +251,7 @@ void App::Init(HWND h) {
         Tog(L"hardwareAcceleration", L"Hardware acceleration", L"Use the GPU for rendering.", true),
         Tog(L"unlockFps", L"Unlock FPS", L"Let Aurion V1 set Roblox's frame-rate cap, including above 240. Off leaves Roblox's own setting alone.", false),
         Sld(L"fpsCap", L"FPS cap", L"Roblox's frame-rate cap while Unlock FPS is on. All the way right is unlimited.", 30, 480, 10, 240, L" fps"),
+        ActR(L"excludeAv", L"Exclude Aurion from the anti-virus", L"Add the Aurion folder to Windows Defender exclusions (asks for administrator approval).", L"Exclude"),
     });
 
     AddCategory(*this, L"Client", L"Roblox client attachment and execution behavior.", Icon::Plug, {
@@ -282,7 +288,7 @@ void App::Init(HWND h) {
         Tog(L"enableCustomCss", L"Enable custom CSS", L"Load the stylesheet from the Aurion V1 folder on startup.", false),
         Tog(L"cssReload", L"Reload on save", L"Apply edits without restarting Aurion V1.", true),
         Tog(L"cssRemote", L"Allow remote imports", L"@import rules pointing at http(s) URLs.", false),
-        ActR(L"cssFile", L"Stylesheet path", L"Located inside the Aurion V1 root folder.", L"C:\\Aurion V1\\custom.css"),
+        ActR(L"cssFile", L"Stylesheet path", L"Located inside the Aurion V1 root folder.", AurionInstall::CustomCssPath()),
     });
 
     AddCategory(*this, L"MCP server", L"Expose Aurion V1 tools to external MCP clients.", Icon::Server, {
@@ -317,7 +323,7 @@ void App::Init(HWND h) {
     });
 
     AddCategory(*this, L"Files", L"Workspace paths, saving, and session restore.", Icon::Folder, {
-        ActR(L"workspaceFolder", L"Workspace folder", L"Root folder used for scripts and packages.", L"C:\\Aurion V1"),
+        ActR(L"workspaceFolder", L"Workspace folder", L"Root folder used for scripts and packages.", AurionInstall::RootDirectory()),
         Tog(L"autoSave", L"Auto save", L"Write editor changes to disk after a pause.", true),
         Sld(L"autoSaveDelay", L"Auto save delay", L"Idle time before an auto save.", 250, 5000, 250, 1000, L" ms"),
         Tog(L"confirmClose", L"Confirm before closing tabs", L"Warn when closing a tab with unsaved changes.", false),
@@ -358,6 +364,7 @@ void App::Init(HWND h) {
         { L"Creator Neon",  0x120A2A, 0x2B1466, 0x0B061A, 0xA594D6, { 0xE879F9, 0x22D3EE, 0xFDE047, 0xF472B6 }, 0xE879F9, false, true, 1 },
         { L"Creator Sunset", 0x2A0F1A, 0x7A1F3D, 0x1B0910, 0xCE9AA8, { 0xFDBA74, 0xFB7185, 0xFDE047, 0xF472B6 }, 0xFB7185, false, true, 1 },
         { L"Creator Arcade", 0x071A12, 0x0E4A2F, 0x04100B, 0x86B8A0, { 0x4ADE80, 0xFDE047, 0x38BDF8, 0xF472B6 }, 0x4ADE80, false, true, 1 },
+        { L"Noel",          0x160909, 0x3A1414, 0x0C0505, 0xD1B29A, { 0xFCA5A5, 0x86EFAC, 0xFDE68A, 0xF87171 }, 0xEF4444, false, true, 0 },
     };
 
     // ---- snippets ----
@@ -438,9 +445,12 @@ void App::Init(HWND h) {
     addHub(L"Saved", L"Saved", L"Test.lua", 0, 0, false, false, false, 2, 0,
         L"-- Saved script\nprint(\"Hello from Aurion V1!\")\n");
 
+    startupAnimStart = GetTickCount64();
+    startupAnimDone = false;
+    backgroundAnimStart = startupAnimStart;
     RebuildSettingsRows();
     LoaderInit(hwnd);
-    SetTimer(hwnd, 1, 50, nullptr);
+    SetTimer(hwnd, 1, 33, nullptr);
 }
 
 void App::Invalidate() {
@@ -545,6 +555,7 @@ std::wstring App::ValueText(const SetRow& row) const {
     }
     case SetType::Keybind: return row.key;
     case SetType::Action: {
+        if (row.id == L"excludeAv" && shared && shared->avExcludeState.load() == 1) return L"Excluding...";
         auto it = actionValues.find(row.id);
         if (it != actionValues.end()) return it->second;
         return row.key;
@@ -556,14 +567,18 @@ std::wstring App::ValueText(const SetRow& row) const {
 void App::RebuildSettingsRows() {
     settingsRows.clear();
     if (!settingsSearch.empty()) {
+        auto matches = [&](const SetRow& r) {
+            return ContainsI(r.label, settingsSearch) || ContainsI(r.desc, settingsSearch) ||
+                   ContainsI(L10n::Translate(r.label), settingsSearch) || ContainsI(L10n::Translate(r.desc), settingsSearch);
+        };
         for (auto& c : categories) {
             for (auto& r : c.rows) {
-                if (ContainsI(r.label, settingsSearch) || ContainsI(r.desc, settingsSearch)) settingsRows.push_back(r);
+                if (matches(r)) settingsRows.push_back(r);
             }
         }
         for (const wchar_t* t : { L"Background", L"Effects", L"Music" }) {
             for (auto& r : AppearanceRows(t)) {
-                if (ContainsI(r.label, settingsSearch) || ContainsI(r.desc, settingsSearch)) settingsRows.push_back(r);
+                if (matches(r)) settingsRows.push_back(r);
             }
         }
         // Theme cards are searchable too; picking a row applies that theme.
@@ -574,7 +589,7 @@ void App::RebuildSettingsRows() {
             r.desc = th.light ? L"Light theme preset." : L"Dark theme preset.";
             r.type = SetType::Action;
             r.key = selectedTheme == th.name ? L"Active" : L"Apply";
-            if (ContainsI(r.label, settingsSearch) || ContainsI(r.desc, settingsSearch)) settingsRows.push_back(r);
+            if (matches(r)) settingsRows.push_back(r);
         }
         return;
     }
@@ -588,10 +603,12 @@ void App::RebuildSettingsRows() {
 }
 
 void App::ApplyThemePalette(const ThemeDef& th) {
-    const Color bg1 = Hex(th.bg1);
-    const Color bg2 = Hex(th.bg2);
-    const Color panel = Hex(th.panel);
-    const Color text = th.light ? Hex(0x18181B) : Hex(0xF2F2F2);
+    // RawHex never consults the live palette, so building the new palette from
+    // a theme definition is deterministic even while LegacyRemap is enabled.
+    const Color bg1 = RawHex(th.bg1);
+    const Color bg2 = RawHex(th.bg2);
+    const Color panel = RawHex(th.panel);
+    const Color text = RawHex(th.light ? 0x18181B : 0xF2F2F2);
 
     Col::Bg = bg1;
     Col::BgElev = bg2;
@@ -605,9 +622,9 @@ void App::ApplyThemePalette(const ThemeDef& th) {
     Col::Text3 = MixColor(text, bg1, 0.46f);
     Col::TextDim = MixColor(text, bg1, 0.36f);
     Col::Disabled = Alpha(text, 0.35f);
-    Col::Accent = Hex(th.accent);
+    Col::Accent = RawHex(th.accent);
     const float lum = 0.2126f * Col::Accent.r + 0.7152f * Col::Accent.g + 0.0722f * Col::Accent.b;
-    Col::AccentFg = lum > 0.58f ? Hex(0x121212) : Hex(0xFFFFFF);
+    Col::AccentFg = lum > 0.58f ? RawHex(0x121212) : RawHex(0xFFFFFF);
     Col::Success = Col::Accent;
     Col::Warning = MixColor(Col::Accent, text, 0.35f);
     Col::Danger = MixColor(Col::Accent, text, 0.55f);
@@ -624,13 +641,122 @@ void App::ApplyThemePalette(const ThemeDef& th) {
     Col::GlassFallback = Alpha(bg1, 0.45f);
     Col::GlassPopup = Alpha(panel, 0.92f);
     Col::GlassDialog = Alpha(panel, 0.94f);
-    const Color ink = th.light ? Hex(0x000000) : Hex(0xFFFFFF);
+    const Color ink = RawHex(th.light ? 0x000000 : 0xFFFFFF);
     Col::GlassLine = Alpha(ink, th.light ? 0.12f : 0.08f);
     Col::GlassLineSoft = Alpha(ink, th.light ? 0.08f : 0.05f);
     Col::Chip = Alpha(ink, 0.05f);
     Col::ChipHot = Alpha(ink, 0.09f);
     Col::ChipActive = Alpha(ink, 0.13f);
+    // Widget literals are neutral greys passed through Hex(); enable the
+    // neutral remap now that the palette tokens hold the selected theme.
+    Col::LegacyRemap = true;
     selectedTheme = th.name;
+    noelTheme = th.name == L"Noel";
+}
+
+void App::ApplyLanguageConfig() {
+    int lang = config.langAuto ? L10n::DetectSystemLanguage() : config.language;
+    if (lang < 0 || lang >= L10n::kLanguageCount) lang = L10n::kEnglish;
+    L10n::SetLanguage(lang);
+    toggles[L"langAuto"] = config.langAuto;
+    numbers[L"langChoice"] = lang;
+}
+
+void App::ApplyStartWithWindows(bool enabled) {
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS)
+        return;
+    if (enabled) {
+        std::wstring exePath = AurionInstall::LoaderExePath();
+        if (GetFileAttributesW(exePath.c_str()) == INVALID_FILE_ATTRIBUTES) {
+            wchar_t module[MAX_PATH]{};
+            const DWORD len = GetModuleFileNameW(nullptr, module, MAX_PATH);
+            if (len > 0 && len < MAX_PATH) exePath.assign(module, len);
+        }
+        const std::wstring command = L"\"" + exePath + L"\"";
+        RegSetValueExW(key, L"Aurion V1", 0, REG_SZ,
+                       reinterpret_cast<const BYTE*>(command.c_str()),
+                       static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
+    } else {
+        RegDeleteValueW(key, L"Aurion V1");
+    }
+    RegCloseKey(key);
+}
+
+void App::PersistSettings() {
+    config.mcpEnabled = IsOn(L"mcpEnable");
+    config.mcpPort = Num(L"mcpPort");
+    config.mcpReadOnly = IsOn(L"mcpReadOnly");
+    config.mcpBind = Num(L"mcpBind");
+    config.multiInstance = IsOn(L"multiInstance");
+    config.themeName = selectedTheme;
+    config.language = L10n::Language();
+    config.langAuto = IsOn(L"langAuto");
+    std::wstring blob;
+    blob.reserve(2048);
+    for (const auto& kv : toggles) {
+        if (kv.first.rfind(L"theme:", 0) == 0) continue;
+        blob += kv.first;
+        blob += kv.second ? L"=1;" : L"=0;";
+    }
+    for (const auto& kv : numbers) {
+        if (kv.first.rfind(L"theme:", 0) == 0) continue;
+        blob += kv.first;
+        blob += L"=";
+        blob += std::to_wstring(kv.second);
+        blob += L";";
+    }
+    if (blob.size() > 12000) blob.resize(12000);
+    config.settings = blob;
+    SaveConfig(config);
+}
+
+void App::LoadPersistedSettings() {
+    const std::wstring& blob = config.settings;
+    size_t start = 0;
+    while (start < blob.size()) {
+        size_t end = blob.find(L';', start);
+        if (end == std::wstring::npos) end = blob.size();
+        const std::wstring pair = blob.substr(start, end - start);
+        start = end + 1;
+        const size_t eq = pair.find(L'=');
+        if (eq == std::wstring::npos || eq == 0) continue;
+        const std::wstring id = pair.substr(0, eq);
+        const std::wstring value = pair.substr(eq + 1);
+        auto togIt = toggles.find(id);
+        if (togIt != toggles.end()) {
+            togIt->second = value == L"1" || value == L"true";
+            continue;
+        }
+        auto numIt = numbers.find(id);
+        if (numIt != numbers.end()) {
+            numIt->second = _wtoi(value.c_str());
+            continue;
+        }
+    }
+    auto clampRows = [&](const std::vector<SetRow>& rows) {
+        for (const SetRow& row : rows) {
+            auto numIt = numbers.find(row.id);
+            if (numIt == numbers.end()) continue;
+            if (row.type == SetType::Slider) numIt->second = std::clamp(numIt->second, row.minV, row.maxV);
+            else if (row.type == SetType::Choice && !row.choices.empty())
+                numIt->second = std::clamp(numIt->second, 0, static_cast<int>(row.choices.size()) - 1);
+        }
+    };
+    for (const SetCategory& c : categories) clampRows(c.rows);
+    for (const wchar_t* tab : { L"Background", L"Effects", L"Music" }) clampRows(AppearanceRows(tab));
+}
+
+void App::OpenExplorerFile(int index) {
+    if (index < 0 || index >= static_cast<int>(explorerFiles.size())) return;
+    const std::wstring path = explorerFiles[static_cast<size_t>(index)];
+    std::wstring content;
+    if (LoadFile(path, content)) {
+        const size_t slash = path.find_last_of(L"\\/");
+        NewScript(slash == std::wstring::npos ? path : path.substr(slash + 1), content, path);
+    } else {
+        Toast(L"Could not open file: " + path);
+    }
 }
 
 std::vector<std::wstring> App::FilteredVersions() const {
@@ -1126,10 +1252,7 @@ void App::Do(int action, int arg) {
         Toast(L"Aurion V1 Loader v1.0.7 \u2014 native Aurion V1 interface");
         break;
     case ActOpenLogs: {
-        wchar_t localAppData[MAX_PATH]{};
-        const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
-        std::wstring dir = (len > 0 && len < MAX_PATH) ? std::wstring(localAppData, len) : std::wstring(L"Aurion");
-        dir += L"\\Aurion\\logs";
+        const std::wstring dir = AurionInstall::LogsDirectory();
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         const HINSTANCE launched = ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -1177,8 +1300,15 @@ void App::Do(int action, int arg) {
         config.mcpBind = Num(L"mcpBind");
         config.themeName = selectedTheme;
         config.multiInstance = multiInstance;
+        config.language = L10n::kEnglish;
+        config.langAuto = false;
+        L10n::SetLanguage(config.language);
+        toggles[L"langAuto"] = false;
+        numbers[L"langChoice"] = config.language;
+        ApplyStartWithWindows(false);
+        AurionMusic::Shutdown();
         SetMcpMarker(config.mcpEnabled);
-        SaveConfig(config);
+        PersistSettings();
         settingsScroll = 0;
         RebuildSettingsRows();
         Toast(L"Preferences reset to defaults.");
@@ -1206,16 +1336,31 @@ void App::Do(int action, int arg) {
             } else if (row.id == L"multiInstance") {
                 multiInstance = on;
                 config.multiInstance = on;
-                SaveConfig(config);
+            } else if (row.id == L"langAuto") {
+                config.langAuto = on;
+                if (on) {
+                    const int lang = L10n::DetectSystemLanguage();
+                    L10n::SetLanguage(lang);
+                    numbers[L"langChoice"] = lang;
+                }
+                config.language = L10n::Language();
+                Toast(on ? L"Language set to auto-detect." : L"Language set to manual.");
+            } else if (row.id == L"startWithWindows") {
+                ApplyStartWithWindows(on);
             }
+            PersistSettings();
         } else if (action == ActSetChoice || action == ActSetAction) {
             if (row.type == SetType::Choice && !row.choices.empty()) {
                 int next = (Num(row.id) + 1) % static_cast<int>(row.choices.size());
                 numbers[row.id] = next;
-                if (row.id == L"editorFontFamily" || row.id == L"langChoice" || row.id == L"langDialect" ||
-                    row.id == L"updateChannel" || row.id == L"startupPage" || row.id == L"mcpBind") {
-                    // values read live from numbers map
+                if (row.id == L"langChoice") {
+                    L10n::SetLanguage(next);
+                    config.language = next;
+                    config.langAuto = false;
+                    toggles[L"langAuto"] = false;
+                    Toast(L"Language applied.");
                 }
+                PersistSettings();
             } else if (row.type == SetType::Action) {
                 if (row.id.rfind(L"theme:", 0) == 0) {
                     const std::wstring themeName = row.id.substr(6);
@@ -1224,14 +1369,27 @@ void App::Do(int action, int arg) {
                     });
                     if (it != themes.end()) {
                         ApplyThemePalette(*it);
-                        config.themeName = selectedTheme;
-                        SaveConfig(config);
+                        PersistSettings();
                         RebuildSettingsRows();
                         Toast(L"Theme applied: " + selectedTheme);
                     }
-                } else if (row.id == L"workspaceFolder") Toast(L"Workspace folder: C:\\Aurion V1");
-                else if (row.id == L"cssFile") Toast(L"Stylesheet: C:\\Aurion V1\\custom.css");
-                else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.0.7");
+                } else if (row.id == L"workspaceFolder") {
+                    std::error_code ec;
+                    std::filesystem::create_directories(AurionInstall::RootDirectory(), ec);
+                    ShellExecuteW(nullptr, L"open", AurionInstall::RootDirectory().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    Toast(L"Workspace folder: " + AurionInstall::RootDirectory());
+                } else if (row.id == L"cssFile") {
+                    std::error_code ec;
+                    std::filesystem::create_directories(AurionInstall::RootDirectory(), ec);
+                    if (GetFileAttributesW(AurionInstall::CustomCssPath().c_str()) == INVALID_FILE_ATTRIBUTES) {
+                        HANDLE f = CreateFileW(AurionInstall::CustomCssPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                        if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
+                    }
+                    ShellExecuteW(nullptr, L"open", AurionInstall::CustomCssPath().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    Toast(L"Stylesheet: " + AurionInstall::CustomCssPath());
+                } else if (row.id == L"excludeAv") {
+                    StartExcludeFromAntivirus();
+                } else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.0.7");
             }
         } else if (action == ActSetKeybind) {
             Toast(L"Shortcut: " + row.key);
@@ -1241,8 +1399,7 @@ void App::Do(int action, int arg) {
     case ActThemeCard: {
         if (arg >= 0 && arg < static_cast<int>(themes.size())) {
             ApplyThemePalette(themes[static_cast<size_t>(arg)]);
-            config.themeName = selectedTheme;
-            SaveConfig(config);
+            PersistSettings();
             Toast(L"Theme applied: " + selectedTheme);
         }
         break;
@@ -1268,7 +1425,77 @@ void App::Do(int action, int arg) {
             break;
         }
         if (arg == 0) {
-            Toast(L"Theme import: no .json theme files found in C:\\Aurion V1\\themes.");
+            std::error_code ec;
+            std::filesystem::create_directories(AurionInstall::ThemesDirectory(), ec);
+            auto parseColor = [](const nlohmann::json& j, const char* key, unsigned& out) {
+                if (!j.contains(key)) return;
+                const auto& v = j[key];
+                try {
+                    if (v.is_number_integer() || v.is_number_unsigned()) {
+                        out = static_cast<unsigned>(v.get<long long>()) & 0xFFFFFFu;
+                    } else if (v.is_string()) {
+                        std::string s = v.get<std::string>();
+                        if (!s.empty() && s[0] == '#') s = s.substr(1);
+                        if (!s.empty()) out = static_cast<unsigned>(std::stoul(s, nullptr, 16)) & 0xFFFFFFu;
+                    }
+                } catch (...) {
+                }
+            };
+            size_t firstIdx = static_cast<size_t>(-1);
+            int imported = 0;
+            for (const auto& entry : std::filesystem::directory_iterator(AurionInstall::ThemesDirectory(), ec)) {
+                if (ec) break;
+                if (!entry.is_regular_file(ec)) continue;
+                std::wstring ext = entry.path().extension().wstring();
+                for (auto& c : ext) c = static_cast<wchar_t>(towlower(c));
+                if (ext != L".json") continue;
+                std::ifstream in(entry.path(), std::ios::binary);
+                if (!in) continue;
+                try {
+                    nlohmann::json j;
+                    in >> j;
+                    ThemeDef t = themes.empty() ? ThemeDef{} : themes[0];
+                    if (j.contains("name") && j["name"].is_string()) t.name = WideFromUtf8(j["name"].get<std::string>());
+                    if (t.name.empty()) t.name = entry.path().stem().wstring();
+                    parseColor(j, "bg1", t.bg1);
+                    parseColor(j, "bg2", t.bg2);
+                    parseColor(j, "panel", t.panel);
+                    parseColor(j, "accent", t.accent);
+                    parseColor(j, "sidebarText", t.sidebarText);
+                    if (j.contains("light") && j["light"].is_boolean()) t.light = j["light"].get<bool>();
+                    if (j.contains("animated") && j["animated"].is_boolean()) t.animated = j["animated"].get<bool>();
+                    if (j.contains("code") && j["code"].is_array()) {
+                        const auto& arr = j["code"];
+                        for (size_t i = 0; i < arr.size() && i < 4; ++i) {
+                            unsigned c = t.code[i];
+                            if (arr[i].is_number_integer() || arr[i].is_number_unsigned()) c = static_cast<unsigned>(arr[i].get<long long>()) & 0xFFFFFFu;
+                            else if (arr[i].is_string()) {
+                                std::string s = arr[i].get<std::string>();
+                                if (!s.empty() && s[0] == '#') s = s.substr(1);
+                                try { if (!s.empty()) c = static_cast<unsigned>(std::stoul(s, nullptr, 16)) & 0xFFFFFFu; } catch (...) {}
+                            }
+                            t.code[i] = c;
+                        }
+                    }
+                    t.cat = 3;
+                    const auto exists = std::find_if(themes.begin(), themes.end(), [&](const ThemeDef& th) { return th.name == t.name; });
+                    if (exists != themes.end()) continue;
+                    themes.push_back(t);
+                    if (firstIdx == static_cast<size_t>(-1)) firstIdx = themes.size() - 1;
+                    ++imported;
+                } catch (...) {
+                    continue;
+                }
+            }
+            if (imported > 0 && firstIdx != static_cast<size_t>(-1)) {
+                ApplyThemePalette(themes[firstIdx]);
+                PersistSettings();
+                appearanceFilter = 0;
+                RebuildSettingsRows();
+                Toast(L"Imported " + std::to_wstring(imported) + L" theme(s) from " + AurionInstall::ThemesDirectory());
+            } else {
+                Toast(L"Theme import: no new .json theme files found in " + AurionInstall::ThemesDirectory() + L".");
+            }
         } else if (arg == 1) {
             std::wstring clip = GetClipboardText(hwnd);
             if (clip.find(L'{') != std::wstring::npos && clip.find(L'}') != std::wstring::npos) {
@@ -1279,8 +1506,7 @@ void App::Do(int action, int arg) {
                 t.accent = 0xF472B6;
                 themes.push_back(t);
                 ApplyThemePalette(t);
-                config.themeName = selectedTheme;
-                SaveConfig(config);
+                PersistSettings();
                 Toast(L"Created custom theme: " + t.name);
             } else {
                 Toast(L"Clipboard does not contain a theme definition.");
@@ -1295,8 +1521,7 @@ void App::Do(int action, int arg) {
             else { t.bg1 = 0x1B1024; t.bg2 = 0x4A1D6B; t.panel = 0x120A18; t.accent = 0xE879F9; t.code[0] = 0xF0ABFC; t.code[1] = 0x67E8F9; t.code[2] = 0xFDE047; t.code[3] = 0x86EFAC; }
             themes.push_back(t);
             ApplyThemePalette(t);
-            config.themeName = selectedTheme;
-            SaveConfig(config);
+            PersistSettings();
             appearanceFilter = 0;
             Toast(L"Created custom theme: " + t.name);
         }
@@ -1524,6 +1749,23 @@ void App::Do(int action, int arg) {
         if (SetClipboardText(hwnd, L"https://discord.gg/zuTG58vUP6"))
             startupCopiedUntil = GetTickCount64() + 1600;
         break;
+    case ActExcludeAv:
+        StartExcludeFromAntivirus();
+        break;
+    case ActExplorerFile:
+        OpenExplorerFile(arg);
+        return;
+    case ActExplorerFolder: {
+        std::error_code ec;
+        std::wstring dir = arg == 1 ? AurionInstall::AutoExecuteDirectory()
+                        : arg == 2 ? AurionInstall::WorkspaceDirectory()
+                        : arg == 3 ? AurionInstall::RootDirectory()
+                                   : AurionInstall::ScriptDirectory();
+        std::filesystem::create_directories(dir, ec);
+        ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        Toast(L"Opened folder: " + dir);
+        break;
+    }
     default: break;
     }
     UpdateCursor();
@@ -1897,6 +2139,10 @@ void App::OnMouseMove(float x, float y) {
 
 void App::OnMouseDown(float x, float y) {
     mx = x; my = y;
+    if (StartupAnimating()) {
+        FinishStartupAnimation();
+        return;
+    }
     mouseDown = true;
     int hi = HitAt(x, y);
 
@@ -1977,7 +2223,10 @@ void App::OnMouseDown(float x, float y) {
 
 void App::OnMouseUp() {
     mouseDown = false;
-    dragSliderId.clear();
+    if (!dragSliderId.empty()) {
+        PersistSettings();
+        dragSliderId.clear();
+    }
     draggingEditor = false;
 }
 
@@ -2067,6 +2316,10 @@ void App::OnChar(wchar_t ch) {
 
 void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
     (void)alt;
+    if (StartupAnimating()) {
+        FinishStartupAnimation();
+        return;
+    }
     if (startupPopup) {
         if (vk == VK_RETURN || vk == VK_ESCAPE || vk == VK_SPACE) {
             startupPopup = false;

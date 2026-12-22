@@ -10,34 +10,64 @@
 using Color = D2D1_COLOR_F;
 using RectF = D2D1_RECT_F;
 
-inline Color Hex(unsigned rgb, float a = 1.0f) {
+// Raw sRGB hex, never touched by the active theme. Used to build palettes and
+// theme previews; ordinary UI code calls Hex(), which remaps neutral greys
+// through the active theme so every widget follows the selected palette.
+inline Color RawHex(unsigned rgb, float a = 1.0f) {
     return Color{ float((rgb >> 16) & 0xFF) / 255.0f, float((rgb >> 8) & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f, a };
 }
 inline Color Alpha(Color c, float a) { c.a = a; return c; }
 
 namespace Col {
-    inline Color Bg          = Hex(0x121212);
-    inline Color BgElev      = Hex(0x1A1A1A);
-    inline Color BgActive    = Hex(0x232323);
-    inline Color BgHover     = Hex(0x1F1F1F);
-    inline Color Line        = Hex(0x1E1E1E);
-    inline Color Border      = Hex(0x262626);
-    inline Color Border2     = Hex(0x2E2E2E);
-    inline Color Text        = Hex(0xF2F2F2);
-    inline Color Text2       = Hex(0xBDBDBD);
-    inline Color Text3       = Hex(0x8A8A8A);
-    inline Color TextDim     = Hex(0x9A9A9A);
-    inline Color Disabled    = Hex(0xBDBDBD, 0.35f);
-    inline Color Accent      = Hex(0xE6E6E6);
-    inline Color AccentFg    = Hex(0x121212);
+    inline Color Bg          = RawHex(0x121212);
+    inline Color BgElev      = RawHex(0x1A1A1A);
+    inline Color BgActive    = RawHex(0x232323);
+    inline Color BgHover     = RawHex(0x1F1F1F);
+    inline Color Line        = RawHex(0x1E1E1E);
+    inline Color Border      = RawHex(0x262626);
+    inline Color Border2     = RawHex(0x2E2E2E);
+    inline Color Text        = RawHex(0xF2F2F2);
+    inline Color Text2       = RawHex(0xBDBDBD);
+    inline Color Text3       = RawHex(0x8A8A8A);
+    inline Color TextDim     = RawHex(0x9A9A9A);
+    inline Color Disabled    = RawHex(0xBDBDBD, 0.35f);
+    inline Color Accent      = RawHex(0xE6E6E6);
+    inline Color AccentFg    = RawHex(0x121212);
     // Monochrome tokens: the whole shell reads in neutral greys, no colour
     // accents on status, log levels or script icons.
-    inline Color Success     = Hex(0xE0E0E0);
-    inline Color Warning     = Hex(0xBDBDBD);
-    inline Color Danger      = Hex(0xF2F2F2);
-    inline Color Info        = Hex(0x9A9A9A);
-    inline Color LuaBlue     = Hex(0xBDBDBD);
+    inline Color Success     = RawHex(0xE0E0E0);
+    inline Color Warning     = RawHex(0xBDBDBD);
+    inline Color Danger      = RawHex(0xF2F2F2);
+    inline Color Info        = RawHex(0x9A9A9A);
+    inline Color LuaBlue     = RawHex(0xBDBDBD);
     inline Color Clear       = Color{ 0, 0, 0, 0 };
+    // Set by App::ApplyThemePalette; while true, neutral hex literals in the
+    // UI are resolved against the live theme tokens instead of fixed greys.
+    inline bool LegacyRemap   = false;
+
+    inline Color MixLocal(Color a, Color b, float t) {
+        if (t < 0.0f) t = 0.0f;
+        if (t > 1.0f) t = 1.0f;
+        return Color{ a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
+                      a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t };
+    }
+
+    // Maps the legacy dark-shell neutral ramp (0x121212 surfaces .. 0xF2F2F2
+    // text) onto the active palette's surfaces, borders and text tokens.
+    inline Color RemapNeutral(float v, float alpha) {
+        Color c;
+        if (v <= 0.075f) c = Bg;
+        else if (v <= 0.105f) c = MixLocal(Bg, BgElev, (v - 0.075f) / 0.030f);
+        else if (v <= 0.145f) c = MixLocal(BgElev, BgActive, (v - 0.105f) / 0.040f);
+        else if (v <= 0.200f) c = MixLocal(BgActive, Border2, (v - 0.145f) / 0.055f);
+        else if (v <= 0.300f) c = MixLocal(Border2, MixLocal(Border2, Text3, 0.55f), (v - 0.200f) / 0.100f);
+        else if (v <= 0.480f) c = MixLocal(MixLocal(Border2, Text3, 0.55f), Text3, (v - 0.300f) / 0.180f);
+        else if (v <= 0.600f) c = MixLocal(Text3, Text2, (v - 0.480f) / 0.120f);
+        else if (v <= 0.780f) c = MixLocal(Text2, Text, (v - 0.600f) / 0.180f);
+        else c = Text;
+        c.a = alpha;
+        return c;
+    }
 
     // Translucent smoke-grey glass: neutral dark-grey frosted layers with
     // partial alpha so the blurred desktop colours keep bleeding through the
@@ -60,6 +90,18 @@ namespace Col {
     inline Color Chip        = Color{ 1.0f, 1.0f, 1.0f, 0.05f };
     inline Color ChipHot     = Color{ 1.0f, 1.0f, 1.0f, 0.09f };
     inline Color ChipActive  = Color{ 1.0f, 1.0f, 1.0f, 0.13f };
+}
+
+// Theme-aware hex: neutral values follow the active palette, saturated colours
+// (Roblox blue, error reds, theme previews via RawHex) pass through untouched.
+inline Color Hex(unsigned rgb, float a = 1.0f) {
+    const unsigned r = (rgb >> 16) & 0xFF;
+    const unsigned g = (rgb >> 8) & 0xFF;
+    const unsigned b = rgb & 0xFF;
+    if (Col::LegacyRemap && r == g && g == b) {
+        return Col::RemapNeutral(float(r) / 255.0f, a);
+    }
+    return RawHex(rgb, a);
 }
 
 namespace Metrics {
