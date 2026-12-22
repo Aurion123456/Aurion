@@ -46,8 +46,8 @@ constexpr const char* kDefaultScript =
 constexpr wchar_t kRobloxArchiveUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/latest/download/"
     L"version-c1f9d027352b4852.rar";
-constexpr uint64_t kRobloxArchiveSize = 251966630ull;
-constexpr char kRobloxArchiveSha256[] = "124b754f1d8d2c7ecf2634d74b18d6152a60e9f978cb27e92e7ff2450e13a84c";
+constexpr uint64_t kRobloxArchiveSize = 251613718ull;
+constexpr char kRobloxArchiveSha256[] = "f40425ff230f3aacd217f3137c9f048bf896393cafc4c6228fcb5fb9849f07e9";
 constexpr uint64_t kMaxRobloxDownloadBytes = 256ull * 1024ull * 1024ull;
 constexpr DWORD kRobloxExtractTimeoutMs = 10u * 60u * 1000u;
 
