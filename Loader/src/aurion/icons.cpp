@@ -444,8 +444,8 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         break;
     }
     case Icon::X:
-        m.Line(6.0, 6.0, 18.0, 18.0, 1.15f);
-        m.Line(18.0, 6.0, 6.0, 18.0, 1.15f);
+        m.Line(4.0, 4.0, 20.0, 20.0, 1.15f);
+        m.Line(20.0, 4.0, 4.0, 20.0, 1.15f);
         break;
     case Icon::Archive: {
         g.StrokeRound(R(m.X(3.6), m.Y(4.2), m.U(16.8), m.U(4.8)), m.U(1.3), c, stroke);
@@ -492,24 +492,24 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         m.Line(4.5, 12, 19.2, 12, 1.05f);
         Poly(g, m, { m.P(13.6, 6.4), m.P(19.4, 12), m.P(13.6, 17.6) }, false, 1.05f);
         break;
-    // Window controls mirror Lucide's 24-unit geometry: minus M5 12h14,
-    // square rect(3,3,18,18,rx=2), copy rect(8,8,14,14,rx=2) + open back path.
+    // Window controls share one optical footprint (4..20 in the 24-unit
+    // viewbox) so minus, square, restore and X read as the same size.
     case Icon::Minus:
-        m.Line(5.0, 12.0, 19.0, 12.0);
+        m.Line(4.0, 12.0, 20.0, 12.0);
         break;
     case Icon::Maximize:
-        g.StrokeRound(R(m.X(3.0), m.Y(3.0), m.U(18.0), m.U(18.0)), m.U(2.0), c, stroke);
+        g.StrokeRound(R(m.X(4.0), m.Y(4.0), m.U(16.0), m.U(16.0)), m.U(2.0), c, stroke);
         break;
     case Icon::Restore: {
         Geo geo(g);
-        geo.Begin(m.X(4.0), m.Y(16.0));
-        geo.Bez(m.X(2.9), m.Y(16.0), m.X(2.0), m.Y(15.1), m.X(2.0), m.Y(14.0));
-        geo.Line(m.X(2.0), m.Y(6.0));
-        geo.Bez(m.X(2.0), m.Y(4.9), m.X(2.9), m.Y(4.0), m.X(4.0), m.Y(4.0));
+        geo.Begin(m.X(7.0), m.Y(16.0));
+        geo.Bez(m.X(5.7), m.Y(16.0), m.X(4.0), m.Y(15.3), m.X(4.0), m.Y(14.0));
+        geo.Line(m.X(4.0), m.Y(6.0));
+        geo.Bez(m.X(4.0), m.Y(4.7), m.X(5.7), m.Y(4.0), m.X(7.0), m.Y(4.0));
         geo.Line(m.X(12.0), m.Y(4.0));
-        geo.Bez(m.X(13.1), m.Y(4.0), m.X(14.0), m.Y(4.9), m.X(14.0), m.Y(6.0));
+        geo.Bez(m.X(13.3), m.Y(4.0), m.X(16.0), m.Y(4.7), m.X(16.0), m.Y(6.0));
         geo.End(false).Stroke(g, m.c, m.sw);
-        g.StrokeRound(R(m.X(8.0), m.Y(8.0), m.U(14.0), m.U(14.0)), m.U(2.0), c, stroke);
+        g.StrokeRound(R(m.X(8.0), m.Y(8.0), m.U(12.0), m.U(12.0)), m.U(1.5), c, stroke);
         break;
     }
     }
