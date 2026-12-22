@@ -72,6 +72,6 @@ Live mode writes `Aurion_smoke_result.json` into the Aurion workspace and prints
 
 
 
-Discord:skid https://discord.gg/ZYPCn8Ft
 Discord:Orion https://discord.gg/gqhpfQ75B
+
 Discord:Aurion https://discord.gg/VhEgTNwH4
