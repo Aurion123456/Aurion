@@ -1,0 +1,1370 @@
+#include "payload.hpp"
+
+#include "text_util.hpp"
+
+#include <bcrypt.h>
+#include <shellapi.h>
+#include <winhttp.h>
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <mutex>
+#include <vector>
+
+namespace AurionPayload
+{
+namespace
+{
+// Legacy Discord attachment URLs. Discord signs these with an expiry (ex=)
+// and HMAC (hm=), so they stop resolving once the signature lapses. They are
+// kept only as a last-resort candidate; the stable sources are the runtime
+// AURION_PAYLOAD_CDN base URL and the GitHub Releases URL derived from
+// AURION_RELEASE_REPO (release.yml uploads Module.dll and decompiler.exe as
+// release assets, and releases/latest/download/<name> never expires). A
+// shipped build supplies the host via one of those values; when neither is
+// set, only the legacy link is tried.
+constexpr wchar_t kModuleUrl[] =
+    L"https://cdn.discordapp.com/attachments/1537882233648455735/1584891407674642542/Module.dll"
+    L"?ex=6b2baca5&is=6b2a5b25&hm=20c9791ed9420740b146d0e9a20aa9a6f01062c6cf4950bba9c467f984358b70&";
+constexpr uint64_t kModuleSize = 7335424;
+constexpr char kModuleSha256[] = "99346052113b8606b9b9d06053d48d0119230be427f8b3560e5519022de65cc8";
+
+constexpr wchar_t kDecompilerUrl[] =
+    L"https://cdn.discordapp.com/attachments/1537882233648455735/1584685032436666408/decompiler.exe"
+    L"?ex=6b2aec71&is=6b299af1&hm=cb0e2fdf7e3c62c8695c5af40ce3a2dde0d43fc509a27116fdf8409ec6970e11&";
+constexpr uint64_t kDecompilerSize = 9968128;
+constexpr char kDecompilerSha256[] = "5e8e090766aeee227cc9579a1d086d825955e23a606795eeb58bab15c1990990";
+
+// Microsoft Visual C++ Redistributable 2015-2022 (x64): official installer
+// from aka.ms, SHA-256 pinned and Authenticode-verified (Microsoft Corp)
+// at pin time. Auto-installed at startup when missing (clean Windows
+// installs lack VCRUNTIME140_1.dll, which breaks LoadLibrary for
+// dynamically-linked payloads/decompiler builds).
+constexpr wchar_t kVcRedistUrl[] = L"https://aka.ms/vs/17/release/vc_redist.x64.exe";
+constexpr uint64_t kVcRedistSize = 25635768;
+constexpr char kVcRedistSha256[] = "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b";
+
+// Hard ceiling before allocation; both pinned artifacts are far below this.
+constexpr size_t kMaxPayloadBytes = 64u * 1024u * 1024u;
+constexpr DWORD kResolveTimeoutMs = 15000;
+constexpr DWORD kConnectTimeoutMs = 15000;
+constexpr DWORD kSendTimeoutMs = 15000;
+constexpr DWORD kReceiveTimeoutMs = 30000;
+
+struct UrlParts
+{
+    std::wstring host;
+    std::wstring path;
+    INTERNET_PORT port = 0;
+};
+
+struct InternetHandle
+{
+    HINTERNET handle = nullptr;
+
+    InternetHandle() = default;
+    explicit InternetHandle(HINTERNET h) : handle(h) {}
+    ~InternetHandle()
+    {
+        if (handle)
+            WinHttpCloseHandle(handle);
+    }
+    InternetHandle(const InternetHandle&) = delete;
+    InternetHandle& operator=(const InternetHandle&) = delete;
+
+    explicit operator bool() const { return handle != nullptr; }
+};
+
+std::string WinHttpFailure(const char* step)
+{
+    return std::string(step) + " failed: " + Win32ErrorText(GetLastError());
+}
+
+std::wstring WindowsDirectory()
+{
+    wchar_t buffer[MAX_PATH]{};
+    const UINT length = GetWindowsDirectoryW(buffer, static_cast<UINT>(std::size(buffer)));
+    if (length > 0 && length < std::size(buffer))
+        return std::wstring(buffer, length);
+
+    wchar_t fallback[MAX_PATH]{};
+    const DWORD fallbackLength =
+        GetEnvironmentVariableW(L"SystemRoot", fallback, static_cast<DWORD>(std::size(fallback)));
+    if (fallbackLength > 0 && fallbackLength < std::size(fallback))
+        return std::wstring(fallback, fallbackLength);
+    return L"C:\\Windows";
+}
+
+std::wstring JoinPath(const std::wstring& base, const std::wstring& leaf)
+{
+    std::wstring path = base;
+    if (!path.empty() && path.back() != L'\\')
+        path += L'\\';
+    path += leaf;
+    return path;
+}
+
+std::wstring SystemTempDirectory() { return JoinPath(WindowsDirectory(), L"Temp"); }
+
+// Verified payload cache: auto-downloaded at loader startup, consumed at
+// inject time only when size + SHA-256 match the pins exactly.
+std::wstring CacheDirectory()
+{
+    wchar_t localAppData[MAX_PATH]{};
+    const DWORD len =
+        GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
+    const std::wstring base =
+        (len > 0 && len < std::size(localAppData)) ? std::wstring(localAppData, len) : std::wstring(L".");
+    return JoinPath(JoinPath(base, L"Aurion"), L"payloads");
+}
+
+std::wstring CachePathFor(const wchar_t* fileName) { return JoinPath(CacheDirectory(), fileName); }
+
+void EnsureCacheDirectory()
+{
+    std::error_code ec;
+    std::filesystem::create_directories(CacheDirectory(), ec);
+}
+
+// Set once the payload cache is purged after a successful injection. The
+// background prefetch thread checks it before every download/write so it
+// cannot recreate %LOCALAPPDATA%\Aurion\payloads after cleanup removed it.
+// g_cacheWriteMutex closes the check-then-write window against that purge.
+std::atomic<bool> g_prefetchCancelled{false};
+std::mutex g_cacheWriteMutex;
+
+bool PrefetchCancelled() { return g_prefetchCancelled.load(std::memory_order_acquire); }
+
+void Report(const ProgressFn& progress, const std::string& line)
+{
+    if (progress)
+        progress(line);
+}
+
+bool RandomHex(size_t byteCount, std::wstring& out)
+{
+    out.clear();
+    std::vector<UCHAR> buffer(byteCount);
+    const NTSTATUS status = BCryptGenRandom(nullptr, buffer.data(), static_cast<ULONG>(buffer.size()),
+                                            BCRYPT_USE_SYSTEM_PREFERRED_RNG);
+    if (!BCRYPT_SUCCESS(status))
+        return false;
+    static constexpr wchar_t kDigits[] = L"0123456789abcdef";
+    out.reserve(byteCount * 2);
+    for (UCHAR value : buffer)
+    {
+        out.push_back(kDigits[value >> 4]);
+        out.push_back(kDigits[value & 0x0F]);
+    }
+    return true;
+}
+
+bool EnsureDirectory(const std::wstring& directory, bool rejectReparsePoint, std::string& error)
+{
+    if (!CreateDirectoryW(directory.c_str(), nullptr))
+    {
+        const DWORD createError = GetLastError();
+        if (createError != ERROR_ALREADY_EXISTS)
+        {
+            error = "CreateDirectoryW(" + Utf8FromWide(directory) + ") failed: " + Win32ErrorText(createError);
+            return false;
+        }
+    }
+    const DWORD attributes = GetFileAttributesW(directory.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0)
+    {
+        error = "staging path is not a directory: " + Utf8FromWide(directory);
+        return false;
+    }
+    if (rejectReparsePoint && (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        error = "staging directory is a reparse point: " + Utf8FromWide(directory);
+        return false;
+    }
+    return true;
+}
+
+bool ParseHttpsUrl(const wchar_t* url, UrlParts& parts, std::string& error)
+{
+    URL_COMPONENTS components{};
+    components.dwStructSize = sizeof(components);
+    wchar_t host[256]{};
+    wchar_t path[4096]{};
+    wchar_t extra[4096]{};
+    components.lpszHostName = host;
+    components.dwHostNameLength = static_cast<DWORD>(std::size(host));
+    components.lpszUrlPath = path;
+    components.dwUrlPathLength = static_cast<DWORD>(std::size(path));
+    components.lpszExtraInfo = extra;
+    components.dwExtraInfoLength = static_cast<DWORD>(std::size(extra));
+
+    if (!WinHttpCrackUrl(url, 0, 0, &components))
+    {
+        error = WinHttpFailure("WinHttpCrackUrl");
+        return false;
+    }
+    if (components.nScheme != INTERNET_SCHEME_HTTPS)
+    {
+        error = "refusing a non-HTTPS payload URL";
+        return false;
+    }
+    parts.host.assign(host, components.dwHostNameLength);
+    parts.path.assign(path, components.dwUrlPathLength);
+    if (components.dwExtraInfoLength != 0)
+        parts.path.append(extra, components.dwExtraInfoLength);
+    parts.port = components.nPort;
+    if (parts.host.empty() || parts.path.empty())
+    {
+        error = "payload URL has no host or path";
+        return false;
+    }
+    return true;
+}
+
+bool HttpGetBytes(const wchar_t* url, std::vector<uint8_t>& bytes, std::string& error)
+{
+    bytes.clear();
+
+    UrlParts parts;
+    if (!ParseHttpsUrl(url, parts, error))
+        return false;
+
+    InternetHandle session(
+        WinHttpOpen(L"AurionV1Loader/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+                    WINHTTP_NO_PROXY_BYPASS, 0));
+    if (!session)
+    {
+        error = WinHttpFailure("WinHttpOpen");
+        return false;
+    }
+    WinHttpSetTimeouts(session.handle, kResolveTimeoutMs, kConnectTimeoutMs, kSendTimeoutMs, kReceiveTimeoutMs);
+
+    InternetHandle connection(WinHttpConnect(session.handle, parts.host.c_str(), parts.port, 0));
+    if (!connection)
+    {
+        error = WinHttpFailure("WinHttpConnect");
+        return false;
+    }
+
+    InternetHandle request(WinHttpOpenRequest(connection.handle, L"GET", parts.path.c_str(), nullptr,
+                                              WINHTTP_NO_REFERER, nullptr, WINHTTP_FLAG_SECURE));
+    if (!request)
+    {
+        error = WinHttpFailure("WinHttpOpenRequest");
+        return false;
+    }
+
+    // Follow same-scheme redirects only (Discord CDN can hand off to a media edge),
+    // and never downgrade HTTPS to plain HTTP.
+    DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
+    WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
+
+    constexpr wchar_t kHeaders[] = L"User-Agent: AurionV1Loader/1.0\r\nAccept: */*\r\n";
+    if (!WinHttpAddRequestHeaders(request.handle, kHeaders, static_cast<DWORD>(-1),
+                                  WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE))
+    {
+        error = WinHttpFailure("WinHttpAddRequestHeaders");
+        return false;
+    }
+    if (!WinHttpSendRequest(request.handle, WINHTTP_NO_ADDITIONAL_HEADERS, 0, WINHTTP_NO_REQUEST_DATA, 0, 0, 0))
+    {
+        error = WinHttpFailure("WinHttpSendRequest");
+        return false;
+    }
+    if (!WinHttpReceiveResponse(request.handle, nullptr))
+    {
+        error = WinHttpFailure("WinHttpReceiveResponse");
+        return false;
+    }
+
+    DWORD status = 0;
+    DWORD statusSize = sizeof(status);
+    if (!WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER,
+                             WINHTTP_HEADER_NAME_BY_INDEX, &status, &statusSize, WINHTTP_NO_HEADER_INDEX))
+    {
+        error = WinHttpFailure("WinHttpQueryHeaders(status)");
+        return false;
+    }
+    if (status != HTTP_STATUS_OK)
+    {
+        error = "CDN returned HTTP " + std::to_string(status);
+        return false;
+    }
+
+    DWORD contentLength = 0;
+    DWORD contentLengthSize = sizeof(contentLength);
+    if (WinHttpQueryHeaders(request.handle, WINHTTP_QUERY_CONTENT_LENGTH | WINHTTP_QUERY_FLAG_NUMBER,
+                            WINHTTP_HEADER_NAME_BY_INDEX, &contentLength, &contentLengthSize, WINHTTP_NO_HEADER_INDEX))
+    {
+        if (contentLength > kMaxPayloadBytes)
+        {
+            error = "CDN Content-Length exceeds the payload ceiling";
+            return false;
+        }
+        bytes.reserve(contentLength);
+    }
+
+    for (;;)
+    {
+        DWORD available = 0;
+        if (!WinHttpQueryDataAvailable(request.handle, &available))
+        {
+            error = WinHttpFailure("WinHttpQueryDataAvailable");
+            return false;
+        }
+        if (available == 0)
+            break;
+        if (available > kMaxPayloadBytes - bytes.size())
+        {
+            error = "payload exceeded the 64 MB ceiling";
+            return false;
+        }
+
+        const size_t oldSize = bytes.size();
+        bytes.resize(oldSize + available);
+        DWORD read = 0;
+        if (!WinHttpReadData(request.handle, bytes.data() + oldSize, available, &read))
+        {
+            error = WinHttpFailure("WinHttpReadData");
+            bytes.clear();
+            return false;
+        }
+        bytes.resize(oldSize + read);
+        if (read == 0)
+            break;
+    }
+    return true;
+}
+
+bool Sha256Hex(const std::vector<uint8_t>& bytes, std::string& hex, std::string& error)
+{
+    hex.clear();
+    BCRYPT_ALG_HANDLE algorithm = nullptr;
+    NTSTATUS status = BCryptOpenAlgorithmProvider(&algorithm, BCRYPT_SHA256_ALGORITHM, nullptr, 0);
+    if (!BCRYPT_SUCCESS(status))
+    {
+        error = "BCryptOpenAlgorithmProvider failed (" + std::to_string(status) + ")";
+        return false;
+    }
+
+    DWORD objectLength = 0;
+    DWORD resultLength = 0;
+    status = BCryptGetProperty(algorithm, BCRYPT_OBJECT_LENGTH, reinterpret_cast<PUCHAR>(&objectLength),
+                               sizeof(objectLength), &resultLength, 0);
+    if (!BCRYPT_SUCCESS(status))
+    {
+        BCryptCloseAlgorithmProvider(algorithm, 0);
+        error = "BCryptGetProperty failed (" + std::to_string(status) + ")";
+        return false;
+    }
+
+    std::vector<uint8_t> hashObject(objectLength);
+    BCRYPT_HASH_HANDLE hash = nullptr;
+    status = BCryptCreateHash(algorithm, &hash, hashObject.data(), objectLength, nullptr, 0, 0);
+    if (!BCRYPT_SUCCESS(status))
+    {
+        BCryptCloseAlgorithmProvider(algorithm, 0);
+        error = "BCryptCreateHash failed (" + std::to_string(status) + ")";
+        return false;
+    }
+
+    std::array<uint8_t, 32> digest{};
+    const ULONG inputBytes = static_cast<ULONG>(bytes.size());
+    status = BCryptHashData(hash, const_cast<PUCHAR>(bytes.data()), inputBytes, 0);
+    if (BCRYPT_SUCCESS(status))
+        status = BCryptFinishHash(hash, digest.data(), static_cast<ULONG>(digest.size()), 0);
+    BCryptDestroyHash(hash);
+    BCryptCloseAlgorithmProvider(algorithm, 0);
+    if (!BCRYPT_SUCCESS(status))
+    {
+        error = "BCrypt hashing failed (" + std::to_string(status) + ")";
+        return false;
+    }
+
+    char buffer[3]{};
+    for (uint8_t value : digest)
+    {
+        std::snprintf(buffer, sizeof(buffer), "%02x", static_cast<unsigned>(value));
+        hex += buffer;
+    }
+    return true;
+}
+
+bool ReadFileBytes(const std::wstring& path, std::vector<uint8_t>& bytes, std::string& error)
+{
+    bytes.clear();
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        error = "CreateFileW(" + Utf8FromWide(path) + ") failed: " + Win32ErrorText(GetLastError());
+        return false;
+    }
+    LARGE_INTEGER size{};
+    if (!GetFileSizeEx(file, &size) || size.QuadPart < 0)
+    {
+        const std::string message = "GetFileSizeEx(" + Utf8FromWide(path) + ") failed: " + Win32ErrorText(GetLastError());
+        CloseHandle(file);
+        error = message;
+        return false;
+    }
+    if (static_cast<uint64_t>(size.QuadPart) > kMaxPayloadBytes)
+    {
+        CloseHandle(file);
+        error = "local file exceeds the 64 MB ceiling: " + Utf8FromWide(path);
+        return false;
+    }
+    bytes.resize(static_cast<size_t>(size.QuadPart));
+    size_t offset = 0;
+    while (offset < bytes.size())
+    {
+        DWORD read = 0;
+        if (!ReadFile(file, bytes.data() + offset, static_cast<DWORD>(bytes.size() - offset), &read, nullptr) ||
+            read == 0)
+        {
+            const std::string message = "ReadFile(" + Utf8FromWide(path) + ") failed: " + Win32ErrorText(GetLastError());
+            CloseHandle(file);
+            error = message;
+            return false;
+        }
+        offset += read;
+    }
+    CloseHandle(file);
+    return true;
+}
+
+// True when the buffer is a complete PE32+ (x64) image whose header says DLL
+// or EXE as requested. Used only for local-build overrides; anything fetched
+// from cache or CDN is still checked against the size + SHA-256 pin.
+bool LooksLikePe64(const std::vector<uint8_t>& bytes, bool wantDll)
+{
+    if (bytes.size() < sizeof(IMAGE_DOS_HEADER))
+        return false;
+    IMAGE_DOS_HEADER dos{};
+    std::memcpy(&dos, bytes.data(), sizeof(dos));
+    if (dos.e_magic != IMAGE_DOS_SIGNATURE || dos.e_lfanew <= 0)
+        return false;
+    const std::size_t ntOffset = static_cast<std::size_t>(dos.e_lfanew);
+    if (ntOffset > bytes.size() || bytes.size() - ntOffset < sizeof(IMAGE_NT_HEADERS64))
+        return false;
+    IMAGE_NT_HEADERS64 nt{};
+    std::memcpy(&nt, bytes.data() + ntOffset, sizeof(nt));
+    if (nt.Signature != IMAGE_NT_SIGNATURE)
+        return false;
+    if (nt.FileHeader.Machine != IMAGE_FILE_MACHINE_AMD64)
+        return false;
+    if (nt.OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC)
+        return false;
+    if (nt.OptionalHeader.SizeOfImage == 0)
+        return false;
+    const bool isDll = (nt.FileHeader.Characteristics & IMAGE_FILE_DLL) != 0;
+    return isDll == wantDll;
+}
+
+// Local-mode override: a Module.dll / decompiler.exe dropped next to the
+// loader executable wins over cache and CDN so a freshly rebuilt DLL can be
+// tested without touching the CDN pins. Local files are NOT hash-pinned (their
+// hash cannot match a pin for a new build); they are only accepted when they
+// parse as the right kind of PE32+ x64 image, and the SHA-256 is reported so
+// the log shows exactly which local build was staged. `present` is set when a
+// file exists at the path even if it was rejected, so the caller can explain
+// why it fell through to the cache/CDN.
+bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, std::vector<uint8_t>& bytes, bool& present,
+                         std::string& detail)
+{
+    present = false;
+    detail.clear();
+    const std::wstring directory = ExeDirectory();
+    if (directory.empty())
+        return false;
+    const std::wstring path = JoinPath(directory, fileName);
+    const DWORD attributes = GetFileAttributesW(path.c_str());
+    if (attributes == INVALID_FILE_ATTRIBUTES)
+    {
+        const DWORD lookup = GetLastError();
+        // Not having a local file is the normal case; only report real lookup
+        // errors such as access denied.
+        if (lookup != ERROR_FILE_NOT_FOUND && lookup != ERROR_PATH_NOT_FOUND)
+            detail = Utf8FromWide(path) + ": " + Win32ErrorText(lookup);
+        return false;
+    }
+    present = true;
+    if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+    {
+        detail = Utf8FromWide(path) + " is a directory, not a payload file";
+        return false;
+    }
+    std::string readError;
+    if (!ReadFileBytes(path, bytes, readError))
+    {
+        detail = readError;
+        bytes.clear();
+        return false;
+    }
+    if (!LooksLikePe64(bytes, wantDll))
+    {
+        detail = Utf8FromWide(path) + " is not an x64 " + (wantDll ? "DLL" : "EXE") + " image";
+        bytes.clear();
+        return false;
+    }
+    std::string sha256;
+    std::string hashError;
+    if (!Sha256Hex(bytes, sha256, hashError))
+    {
+        detail = Utf8FromWide(path) + ": " + hashError;
+        bytes.clear();
+        return false;
+    }
+    std::string sizeText;
+    FormatByteSize(bytes.size(), sizeText);
+    detail = Utf8FromWide(path) + " (" + sizeText + ", SHA-256 " + sha256 + ", not pin-checked)";
+    return true;
+}
+
+// True only when the cached file exists AND matches the pin exactly
+// (size + SHA-256); anything else is treated as a cache miss.
+bool TryReadCachedVerified(const std::wstring& path, uint64_t expectedSize, const char* expectedSha256,
+                           std::vector<uint8_t>& bytes)
+{
+    std::string error;
+    if (!ReadFileBytes(path, bytes, error))
+        return false;
+    if (bytes.size() != expectedSize)
+    {
+        bytes.clear();
+        return false;
+    }
+    std::string actualSha256;
+    if (!Sha256Hex(bytes, actualSha256, error) ||
+        !EqualsIgnoreCase(WideFromUtf8(actualSha256), WideFromUtf8(expectedSha256)))
+    {
+        bytes.clear();
+        return false;
+    }
+    return true;
+}
+
+bool DownloadVerified(const wchar_t* url, const char* label, uint64_t expectedSize, const char* expectedSha256,
+                      const ProgressFn& progress, std::vector<uint8_t>& bytes, std::string& error)
+{
+    Report(progress, "Downloading " + std::string(label) + " from the CDN...");
+    if (!HttpGetBytes(url, bytes, error))
+    {
+        error = std::string(label) + ": " + error;
+        return false;
+    }
+    if (bytes.size() != expectedSize)
+    {
+        error = std::string(label) + ": unexpected size " + std::to_string(bytes.size()) + " (expected " +
+                std::to_string(expectedSize) + ")";
+        return false;
+    }
+    std::string actualSha256;
+    if (!Sha256Hex(bytes, actualSha256, error))
+    {
+        error = std::string(label) + ": " + error;
+        return false;
+    }
+    if (!EqualsIgnoreCase(WideFromUtf8(actualSha256), WideFromUtf8(expectedSha256)))
+    {
+        error = std::string(label) + ": SHA-256 mismatch (got " + actualSha256 + ")";
+        return false;
+    }
+    std::string sizeText;
+    FormatByteSize(bytes.size(), sizeText);
+    Report(progress, std::string(label) + " verified (" + sizeText + ", SHA-256 matched).");
+    return true;
+}
+
+std::wstring ReadEnvWide(const wchar_t* name)
+{
+    wchar_t buffer[2048]{};
+    const DWORD len = GetEnvironmentVariableW(name, buffer, static_cast<DWORD>(std::size(buffer)));
+    if (len == 0 || len >= std::size(buffer))
+        return {};
+    return std::wstring(buffer, len);
+}
+
+std::wstring WithoutTrailingSlash(std::wstring value)
+{
+    while (!value.empty() && value.back() == L'/')
+        value.pop_back();
+    return value;
+}
+
+// Ordered download sources for one payload:
+//   1. AURION_PAYLOAD_CDN=<https base>  -> <base>/<file>          (stable host)
+//   2. AURION_RELEASE_REPO=<owner/repo> -> github.com/<repo>/releases/latest/download/<file>
+//   3. the legacy signed Discord attachment (last resort; expires)
+// Every source goes through DownloadVerified, so whichever answers must still
+// match the size + SHA-256 pin. Duplicates are collapsed.
+std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar_t* legacySignedUrl)
+{
+    std::vector<std::wstring> urls;
+    auto add = [&urls](std::wstring url) {
+        if (url.empty())
+            return;
+        if (std::find(urls.begin(), urls.end(), url) == urls.end())
+            urls.push_back(std::move(url));
+    };
+
+    const std::wstring base = WithoutTrailingSlash(ReadEnvWide(L"AURION_PAYLOAD_CDN"));
+    if (!base.empty())
+        add(base + L"/" + fileName);
+
+    const std::wstring repo = WithoutTrailingSlash(ReadEnvWide(L"AURION_RELEASE_REPO"));
+    if (!repo.empty())
+        add(L"https://github.com/" + repo + L"/releases/latest/download/" + fileName);
+
+    if (legacySignedUrl && *legacySignedUrl)
+        add(legacySignedUrl);
+    return urls;
+}
+
+// Tries each candidate in order; only a candidate that downloads and passes
+// the size + SHA-256 check wins. On total failure the last per-source error
+// is returned so the log names what actually went wrong.
+bool DownloadVerifiedAny(const wchar_t* fileName, const wchar_t* legacySignedUrl, const char* label,
+                         uint64_t expectedSize, const char* expectedSha256, const ProgressFn& progress,
+                         std::vector<uint8_t>& bytes, std::string& error)
+{
+    const std::vector<std::wstring> urls = PayloadCandidates(fileName, legacySignedUrl);
+    if (urls.empty())
+    {
+        error = std::string(label) + ": no download source configured";
+        return false;
+    }
+
+    std::string lastError;
+    for (std::size_t i = 0; i < urls.size(); ++i)
+    {
+        std::vector<uint8_t> attempt;
+        std::string attemptError;
+        if (DownloadVerified(urls[i].c_str(), label, expectedSize, expectedSha256, progress, attempt, attemptError))
+        {
+            bytes = std::move(attempt);
+            error.clear();
+            return true;
+        }
+        lastError = attemptError;
+        if (i + 1 < urls.size())
+        {
+            Report(progress, std::string(label) + ": source " + std::to_string(i + 1) + " of " +
+                                 std::to_string(urls.size()) + " failed (" + attemptError + "); trying next source.");
+        }
+    }
+    error = lastError;
+    return false;
+}
+
+bool WriteAtomic(const std::wstring& finalPath, const std::vector<uint8_t>& bytes, std::string& error)
+{
+    const std::wstring tempPath =
+        finalPath + L"." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId()) +
+        L".tmp";
+
+    HANDLE file = CreateFileW(tempPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS,
+                              FILE_ATTRIBUTE_NORMAL | FILE_FLAG_WRITE_THROUGH, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        error = "CreateFileW(" + Utf8FromWide(tempPath) + ") failed: " + Win32ErrorText(GetLastError());
+        return false;
+    }
+
+    bool ok = true;
+    size_t offset = 0;
+    while (offset < bytes.size())
+    {
+        const DWORD chunk = static_cast<DWORD>(std::min<size_t>(bytes.size() - offset, 1024u * 1024u));
+        DWORD written = 0;
+        if (!WriteFile(file, bytes.data() + offset, chunk, &written, nullptr) || written == 0)
+        {
+            error = "WriteFile(" + Utf8FromWide(finalPath) + ") failed: " + Win32ErrorText(GetLastError());
+            ok = false;
+            break;
+        }
+        offset += written;
+    }
+    if (ok && !FlushFileBuffers(file))
+    {
+        error = "FlushFileBuffers(" + Utf8FromWide(finalPath) + ") failed: " + Win32ErrorText(GetLastError());
+        ok = false;
+    }
+    CloseHandle(file);
+    if (!ok)
+    {
+        DeleteFileW(tempPath.c_str());
+        return false;
+    }
+
+    if (!MoveFileExW(tempPath.c_str(), finalPath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    {
+        error = "MoveFileExW(" + Utf8FromWide(finalPath) + ") failed: " + Win32ErrorText(GetLastError());
+        DeleteFileW(tempPath.c_str());
+        return false;
+    }
+    return true;
+}
+
+bool VcRedistInstalled()
+{
+    HKEY key = nullptr;
+    if (RegOpenKeyExW(HKEY_LOCAL_MACHINE, L"SOFTWARE\\Microsoft\\VisualStudio\\14.0\\VC\\Redistributables\\x64", 0,
+                      KEY_QUERY_VALUE, &key) == ERROR_SUCCESS)
+    {
+        DWORD installed = 0;
+        DWORD type = 0;
+        DWORD bytes = sizeof(installed);
+        const LSTATUS status =
+            RegQueryValueExW(key, L"Installed", nullptr, &type, reinterpret_cast<LPBYTE>(&installed), &bytes);
+        RegCloseKey(key);
+        if (status == ERROR_SUCCESS && type == REG_DWORD && installed != 0)
+            return true;
+    }
+    wchar_t systemDir[MAX_PATH]{};
+    if (GetSystemDirectoryW(systemDir, static_cast<UINT>(std::size(systemDir))))
+    {
+        const std::wstring marker = std::wstring(systemDir) + L"\\VCRUNTIME140_1.dll";
+        if (GetFileAttributesW(marker.c_str()) != INVALID_FILE_ATTRIBUTES)
+            return true;
+    }
+    return false;
+}
+
+// Downloads (SHA-pinned) and silently installs the VC++ Redistributable
+// when missing. Runs on the prefetch thread; elevation goes through the
+// standard UAC prompt (ShellExecuteEx "runas") when not already elevated.
+void EnsureVcRedistributable(const ProgressFn& progress)
+{
+    if (VcRedistInstalled())
+    {
+        Report(progress, "Microsoft Visual C++ Redistributable (x64) already present.");
+        return;
+    }
+
+    Report(progress, "Microsoft Visual C++ Redistributable (x64) missing — downloading...");
+    // Once the payload cache has been purged after an injection, stage the
+    // installer under Windows\Temp instead so %LOCALAPPDATA%\Aurion\payloads
+    // is never recreated behind the cleanup.
+    std::wstring installerPath;
+    std::wstring tempInstallerDirectory;
+    auto useTempInstaller = [&]() {
+        tempInstallerDirectory = JoinPath(SystemTempDirectory(), L"AurionV1Loader-vcredist");
+        std::error_code ec;
+        std::filesystem::create_directories(tempInstallerDirectory, ec);
+        installerPath = JoinPath(tempInstallerDirectory, L"vc_redist.x64.exe");
+    };
+    {
+        std::lock_guard<std::mutex> lock(g_cacheWriteMutex);
+        if (PrefetchCancelled())
+        {
+            useTempInstaller();
+        }
+        else
+        {
+            EnsureCacheDirectory();
+            installerPath = CachePathFor(L"vc_redist.x64.exe");
+        }
+    }
+
+    std::vector<uint8_t> bytes;
+    std::string error;
+    if (!TryReadCachedVerified(installerPath, kVcRedistSize, kVcRedistSha256, bytes))
+    {
+        if (!DownloadVerified(kVcRedistUrl, "VC++ Redistributable", kVcRedistSize, kVcRedistSha256, progress, bytes,
+                              error))
+        {
+            Report(progress, "VC++ Redistributable download failed (" + error +
+                                 "); install it manually from https://aka.ms/vs/17/release/vc_redist.x64.exe");
+            return;
+        }
+        std::string writeError;
+        bool wrote = false;
+        {
+            std::lock_guard<std::mutex> lock(g_cacheWriteMutex);
+            if (PrefetchCancelled() && tempInstallerDirectory.empty())
+                useTempInstaller();
+            wrote = WriteAtomic(installerPath, bytes, writeError);
+        }
+        if (!wrote)
+        {
+            Report(progress, "VC++ Redistributable: cannot write installer (" + writeError + ").");
+            return;
+        }
+    }
+    bytes.clear();
+
+    Report(progress, "Installing Microsoft Visual C++ Redistributable (x64) — accept the UAC prompt if shown...");
+
+    SHELLEXECUTEINFOW sei{};
+    sei.cbSize = sizeof(sei);
+    sei.fMask = 0x00000200; // SEE_MASK_NOINHERIT (macro not exposed in this include order)
+    sei.lpVerb = L"runas";
+    sei.lpFile = installerPath.c_str();
+    sei.lpParameters = L"/install /passive /norestart";
+    sei.nShow = SW_SHOW;
+    if (!ShellExecuteExW(&sei))
+    {
+        Report(progress, "VC++ Redistributable install launch failed: " + Win32ErrorText(GetLastError()) +
+                             " (UAC declined?). Install manually from https://aka.ms/vs/17/release/vc_redist.x64.exe");
+        return;
+    }
+    if (sei.hProcess)
+    {
+        WaitForSingleObject(sei.hProcess, 5 * 60 * 1000);
+        DWORD exitCode = 0;
+        GetExitCodeProcess(sei.hProcess, &exitCode);
+        CloseHandle(sei.hProcess);
+        if (exitCode == ERROR_SUCCESS || exitCode == 3010)
+            Report(progress, "Microsoft Visual C++ Redistributable installed.");
+        else
+            Report(progress, "VC++ Redistributable installer exited with code " + std::to_string(exitCode) + ".");
+    }
+
+    DeleteFileW(installerPath.c_str());
+    if (!tempInstallerDirectory.empty())
+        RemoveDirectoryW(tempInstallerDirectory.c_str());
+    if (VcRedistInstalled())
+        Report(progress, "VC++ Redistributable ready.");
+    else
+        Report(progress, "Warning: VC++ Redistributable still not detected after the install attempt.");
+}
+
+bool DeleteWithRetries(const std::wstring& path, DWORD& lastError)
+{
+    for (int attempt = 0; attempt < 3; ++attempt)
+    {
+        if (DeleteFileW(path.c_str()))
+        {
+            lastError = ERROR_SUCCESS;
+            return true;
+        }
+        lastError = GetLastError();
+        if (lastError == ERROR_FILE_NOT_FOUND || lastError == ERROR_PATH_NOT_FOUND)
+            return true;
+        if (lastError != ERROR_SHARING_VIOLATION && lastError != ERROR_ACCESS_DENIED &&
+            lastError != ERROR_LOCK_VIOLATION)
+            return false;
+        Sleep(50);
+    }
+    return false;
+}
+
+bool CreateRuntimeDirectory(std::wstring& directory, std::string& error)
+{
+    directory.clear();
+    const std::wstring temp = SystemTempDirectory();
+    if (!EnsureDirectory(temp, true, error))
+        return false;
+
+    for (int attempt = 0; attempt < 5; ++attempt)
+    {
+        std::wstring token;
+        if (!RandomHex(16, token))
+        {
+            error = "BCryptGenRandom failed while naming the runtime directory";
+            return false;
+        }
+        const std::wstring candidate = JoinPath(temp, L"AurionV1Loader-" + token);
+        if (CreateDirectoryW(candidate.c_str(), nullptr))
+        {
+            const DWORD attributes = GetFileAttributesW(candidate.c_str());
+            if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+                (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+            {
+                RemoveDirectoryW(candidate.c_str());
+                error = "runtime directory is not a plain directory: " + Utf8FromWide(candidate);
+                return false;
+            }
+            directory = candidate;
+            return true;
+        }
+        const DWORD createError = GetLastError();
+        if (createError != ERROR_ALREADY_EXISTS)
+        {
+            error = "CreateDirectoryW(" + Utf8FromWide(candidate) + ") failed: " + Win32ErrorText(createError);
+            return false;
+        }
+    }
+    error = "could not allocate a unique runtime directory";
+    return false;
+}
+
+// Best-effort sweep of runtime dirs left behind by earlier sessions
+// (their sweeper threads die with the loader process, so orphaned
+// AurionV1Loader-* folders under Temp otherwise accumulate forever).
+// Locked dirs (a still-running injected session) simply fail removal
+// and are retried on the next StageAll.
+void SweepOrphanedRuntimeDirectories()
+{
+    std::error_code ec;
+    const std::wstring temp = SystemTempDirectory();
+    for (std::filesystem::directory_iterator it(temp, ec), end; !ec && it != end; it.increment(ec))
+    {
+        std::error_code typeEc;
+        if (!it->is_directory(typeEc) || typeEc)
+            continue;
+        const std::wstring name = it->path().filename().wstring();
+        if (name.rfind(L"AurionV1Loader-", 0) != 0)
+            continue;
+        std::error_code removeEc;
+        std::filesystem::remove_all(it->path(), removeEc);
+    }
+}
+} // namespace
+
+std::wstring StagingDirectory() { return JoinPath(WindowsDirectory(), L"System"); }
+
+std::wstring StagedPath(const wchar_t* fileName) { return JoinPath(StagingDirectory(), fileName); }
+
+bool ClearSystemStaging(const ProgressFn& progress, std::string& error)
+{
+    error.clear();
+    constexpr const wchar_t* kFiles[] = { L"Module.dll", L"decompiler.exe" };
+
+    for (const wchar_t* fileName : kFiles)
+    {
+        const std::wstring path = StagedPath(fileName);
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES)
+        {
+            const DWORD lookupError = GetLastError();
+            if (lookupError == ERROR_FILE_NOT_FOUND || lookupError == ERROR_PATH_NOT_FOUND)
+                continue;
+            error = "GetFileAttributesW(" + Utf8FromWide(path) + ") failed: " + Win32ErrorText(lookupError);
+            return false;
+        }
+        if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        {
+            error = "staging path is a directory: " + Utf8FromWide(path);
+            return false;
+        }
+        if ((attributes & FILE_ATTRIBUTE_READONLY) != 0)
+            SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+
+        DWORD deleteError = ERROR_SUCCESS;
+        if (DeleteWithRetries(path, deleteError))
+        {
+            Report(progress, "Cleared stale payload: " + Utf8FromWide(path) + ".");
+            continue;
+        }
+
+        // An older injected build may still have Module.dll mapped from this
+        // directory. Windows permits renaming a mapped image even though it
+        // refuses deletion; move it out so the system path is free at once.
+        std::wstring token;
+        if (!RandomHex(6, token))
+        {
+            error = "BCryptGenRandom failed while naming an orphan payload";
+            return false;
+        }
+        const std::wstring orphan =
+            JoinPath(SystemTempDirectory(), L"AurionV1Loader-stale-" + token + L"-" + fileName);
+        if (!MoveFileExW(path.c_str(), orphan.c_str(), MOVEFILE_WRITE_THROUGH))
+        {
+            error = "locked stale payload " + Utf8FromWide(path) + " could not be moved: " +
+                    Win32ErrorText(GetLastError());
+            return false;
+        }
+        if (!MoveFileExW(orphan.c_str(), nullptr, MOVEFILE_DELAY_UNTIL_REBOOT))
+        {
+            error = "stale payload " + Utf8FromWide(orphan) + " could not be scheduled for deletion: " +
+                    Win32ErrorText(GetLastError());
+            return false;
+        }
+        Report(progress, "Relocated locked stale payload " + Utf8FromWide(path) +
+                             " and scheduled its deletion on reboot.");
+    }
+    return true;
+}
+
+bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& error)
+{
+    out = {};
+    error.clear();
+
+    // Clear leftovers from earlier sessions first (locked ones from a
+    // still-running session fail silently and are retried next time).
+    SweepOrphanedRuntimeDirectories();
+
+    std::vector<uint8_t> moduleBytes;
+    std::vector<uint8_t> decompilerBytes;
+    bool hasDecompiler = false;
+
+    // Auto-download flow: local override first (Module.dll beside the loader),
+    // then the verified cache (prefetched at startup), then the hash-pinned
+    // CDN download. Only local-build overrides skip the pin check; cache and
+    // CDN artifacts must match size + SHA-256 exactly.
+    bool moduleReady = false;
+    bool localModulePresent = false;
+    std::string localModuleDetail;
+    if (TryReadLocalPayload(L"Module.dll", true, moduleBytes, localModulePresent, localModuleDetail))
+    {
+        moduleReady = true;
+        Report(progress, "Using local Module.dll beside loader: " + localModuleDetail);
+    }
+    else
+    {
+        if (localModulePresent)
+            Report(progress, "Ignoring local Module.dll beside loader: " + localModuleDetail);
+        const std::wstring cachePath = CachePathFor(L"Module.dll");
+        if (TryReadCachedVerified(cachePath, kModuleSize, kModuleSha256, moduleBytes))
+        {
+            moduleReady = true;
+            Report(progress, "Using cached Module.dll (SHA-256 matched).");
+        }
+        else if (GetFileAttributesW(cachePath.c_str()) != INVALID_FILE_ATTRIBUTES)
+        {
+            // A cache that no longer matches the pin is stale: drop it so the
+            // next run does not re-read 7 MB just to reject it again.
+            if (DeleteFileW(cachePath.c_str()))
+                Report(progress, "Discarded stale cached Module.dll (SHA-256 does not match the pinned build).");
+            else
+                Report(progress, "Cached Module.dll does not match the pinned build (kept; in use by a running session?).");
+        }
+        if (!moduleReady)
+        {
+            if (DownloadVerifiedAny(L"Module.dll", kModuleUrl, "Module.dll", kModuleSize, kModuleSha256, progress,
+                                    moduleBytes, error))
+            {
+                moduleReady = true;
+                EnsureCacheDirectory();
+                std::string cacheError;
+                WriteAtomic(CachePathFor(L"Module.dll"), moduleBytes, cacheError);
+            }
+        }
+    }
+    if (!moduleReady)
+    {
+        if (error.empty())
+            error = "Module.dll: no local copy, cached copy, or CDN download succeeded";
+        return false;
+    }
+
+    bool localDecompilerPresent = false;
+    std::string localDecompilerDetail;
+    if (TryReadLocalPayload(L"decompiler.exe", false, decompilerBytes, localDecompilerPresent, localDecompilerDetail))
+    {
+        hasDecompiler = true;
+        Report(progress, "Using local decompiler.exe beside loader: " + localDecompilerDetail);
+    }
+    else
+    {
+        if (localDecompilerPresent)
+            Report(progress, "Ignoring local decompiler.exe beside loader: " + localDecompilerDetail);
+        if (TryReadCachedVerified(CachePathFor(L"decompiler.exe"), kDecompilerSize, kDecompilerSha256, decompilerBytes))
+        {
+            hasDecompiler = true;
+            Report(progress, "Using cached decompiler.exe (SHA-256 matched).");
+        }
+        else if (DownloadVerifiedAny(L"decompiler.exe", kDecompilerUrl, "decompiler.exe", kDecompilerSize,
+                                    kDecompilerSha256, progress, decompilerBytes, error))
+        {
+            hasDecompiler = true;
+            EnsureCacheDirectory();
+            std::string cacheError;
+            WriteAtomic(CachePathFor(L"decompiler.exe"), decompilerBytes, cacheError);
+        }
+        else
+            return false;
+    }
+
+    if (!ClearSystemStaging(progress, error))
+        return false;
+    if (!EnsureDirectory(StagingDirectory(), true, error))
+        return false;
+
+    const std::wstring systemModule = StagedPath(L"Module.dll");
+    const std::wstring systemDecompiler = StagedPath(L"decompiler.exe");
+    Report(progress, "Staging payloads in " + Utf8FromWide(StagingDirectory()) + "...");
+    if (!WriteAtomic(systemModule, moduleBytes, error))
+        return false;
+    if (hasDecompiler && !WriteAtomic(systemDecompiler, decompilerBytes, error))
+    {
+        DeleteFileW(systemModule.c_str());
+        return false;
+    }
+
+    // Move both verified files into a random per-run folder under Windows\Temp.
+    // The system directory is left clean immediately, and Module.dll's
+    // workspace/autoexec files never scatter into C:\Windows\System.
+    std::wstring runtimeDirectory;
+    if (!CreateRuntimeDirectory(runtimeDirectory, error))
+    {
+        DeleteFileW(systemModule.c_str());
+        DeleteFileW(systemDecompiler.c_str());
+        return false;
+    }
+    const std::wstring runtimeModule = JoinPath(runtimeDirectory, L"Module.dll");
+    const std::wstring runtimeDecompiler = JoinPath(runtimeDirectory, L"decompiler.exe");
+    bool movedModule = false;
+    if (MoveFileExW(systemModule.c_str(), runtimeModule.c_str(), MOVEFILE_WRITE_THROUGH))
+    {
+        movedModule = true;
+    }
+    else
+    {
+        error = "MoveFileExW(" + Utf8FromWide(runtimeModule) + ") failed: " + Win32ErrorText(GetLastError());
+    }
+    if (movedModule && hasDecompiler)
+    {
+        if (!MoveFileExW(systemDecompiler.c_str(), runtimeDecompiler.c_str(), MOVEFILE_WRITE_THROUGH))
+            error = "MoveFileExW(" + Utf8FromWide(runtimeDecompiler) + ") failed: " + Win32ErrorText(GetLastError());
+    }
+    if (!error.empty())
+    {
+        if (movedModule)
+            DeleteFileW(runtimeModule.c_str());
+        DeleteFileW(systemModule.c_str());
+        DeleteFileW(systemDecompiler.c_str());
+        RemoveDirectoryW(runtimeDirectory.c_str());
+        return false;
+    }
+
+    out.runtimeDirectory = runtimeDirectory;
+    out.modulePath = runtimeModule;
+    out.decompilerPath = hasDecompiler ? runtimeDecompiler : std::wstring{};
+    Report(progress, "Payloads staged in " + Utf8FromWide(StagingDirectory()) +
+                         " and moved into a private runtime folder.");
+    return true;
+}
+
+void PrefetchPayloads(const ProgressFn& progress)
+{
+    if (PrefetchCancelled())
+        return;
+    EnsureVcRedistributable(progress);
+    if (PrefetchCancelled())
+        return;
+
+    std::vector<uint8_t> bytes;
+    std::string error;
+
+    // Writes a prefetched artifact into the cache unless a purge already ran;
+    // g_cacheWriteMutex keeps the check and the write atomic against cleanup.
+    auto writeCacheFile = [&progress](const std::wstring& path, const std::vector<uint8_t>& data) {
+        std::lock_guard<std::mutex> lock(g_cacheWriteMutex);
+        if (PrefetchCancelled())
+            return;
+        EnsureCacheDirectory();
+        std::string cacheError;
+        if (!WriteAtomic(path, data, cacheError))
+            Report(progress, "Auto-download: cannot cache " + Utf8FromWide(path) + " (" + cacheError + ").");
+    };
+
+    const std::wstring cacheModule = CachePathFor(L"Module.dll");
+    {
+        std::vector<uint8_t> localBytes;
+        bool localPresent = false;
+        std::string localDetail;
+        if (TryReadLocalPayload(L"Module.dll", true, localBytes, localPresent, localDetail))
+        {
+            Report(progress, "Local Module.dll beside loader will be used; skipping CDN fetch.");
+        }
+        else
+        {
+            if (localPresent)
+                Report(progress, "Ignoring local Module.dll beside loader: " + localDetail);
+            if (!TryReadCachedVerified(cacheModule, kModuleSize, kModuleSha256, bytes))
+            {
+                if (GetFileAttributesW(cacheModule.c_str()) != INVALID_FILE_ATTRIBUTES)
+                {
+                    // Stale cache from an earlier pin: remove it so inject
+                    // re-downloads the pinned artifact instead of re-reading
+                    // this file and rejecting it again.
+                    if (DeleteFileW(cacheModule.c_str()))
+                        Report(progress, "Discarded stale cached Module.dll (SHA-256 does not match the pinned build).");
+                }
+                Report(progress, "Auto-download: fetching Module.dll in background...");
+                if (DownloadVerifiedAny(L"Module.dll", kModuleUrl, "Module.dll", kModuleSize, kModuleSha256, progress,
+                                        bytes, error))
+                    writeCacheFile(cacheModule, bytes);
+                else
+                {
+                    Report(progress, "Auto-download Module.dll failed (" + error + "); will retry at inject.");
+                    error.clear();
+                }
+                bytes.clear();
+                if (PrefetchCancelled())
+                    return;
+            }
+        }
+    }
+
+    const std::wstring cacheDecompiler = CachePathFor(L"decompiler.exe");
+    {
+        std::vector<uint8_t> localBytes;
+        bool localPresent = false;
+        std::string localDetail;
+        if (TryReadLocalPayload(L"decompiler.exe", false, localBytes, localPresent, localDetail))
+        {
+            Report(progress, "Local decompiler.exe beside loader will be used; skipping CDN fetch.");
+        }
+        else
+        {
+            if (localPresent)
+                Report(progress, "Ignoring local decompiler.exe beside loader: " + localDetail);
+            if (!TryReadCachedVerified(cacheDecompiler, kDecompilerSize, kDecompilerSha256, bytes))
+            {
+                if (DownloadVerifiedAny(L"decompiler.exe", kDecompilerUrl, "decompiler.exe", kDecompilerSize,
+                                        kDecompilerSha256, progress, bytes, error))
+                    writeCacheFile(cacheDecompiler, bytes);
+                else
+                {
+                    Report(progress, "Auto-download decompiler.exe failed (" + error + "); will retry at inject.");
+                    error.clear();
+                }
+                bytes.clear();
+            }
+        }
+    }
+
+    if (!PrefetchCancelled())
+        Report(progress, "Payload cache ready.");
+}
+
+std::vector<Removal> RemoveAll(const RuntimePayloads& payloads)
+{
+    std::vector<std::wstring> targets;
+    if (!payloads.modulePath.empty())
+        targets.push_back(payloads.modulePath);
+    if (!payloads.decompilerPath.empty())
+        targets.push_back(payloads.decompilerPath);
+
+    std::vector<Removal> results;
+    results.reserve(targets.size());
+    for (const std::wstring& path : targets)
+    {
+        Removal removal;
+        removal.path = path;
+
+        const DWORD attributes = GetFileAttributesW(path.c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES)
+        {
+            const DWORD lookupError = GetLastError();
+            if (lookupError == ERROR_FILE_NOT_FOUND || lookupError == ERROR_PATH_NOT_FOUND)
+                removal.state = Removal::State::Absent;
+            else
+            {
+                removal.state = Removal::State::Failed;
+                removal.error = lookupError;
+            }
+            results.push_back(std::move(removal));
+            continue;
+        }
+        if ((attributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        {
+            removal.state = Removal::State::Failed;
+            removal.error = ERROR_DIRECTORY;
+            results.push_back(std::move(removal));
+            continue;
+        }
+        if ((attributes & FILE_ATTRIBUTE_READONLY) != 0)
+            SetFileAttributesW(path.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+
+        DWORD deleteError = ERROR_SUCCESS;
+        if (DeleteWithRetries(path, deleteError))
+        {
+            removal.state = Removal::State::Deleted;
+        }
+        else
+        {
+            // Locked (mapped Module.dll / running decompiler.exe): leave
+            // the file in place for the PID-exit sweeper, which deletes
+            // it once the target process exits. Do NOT schedule a reboot
+            // deletion here — that made the file undeletable until reboot
+            // and stranded the whole runtime directory in Temp.
+            removal.state = Removal::State::Failed;
+            removal.error = deleteError != ERROR_SUCCESS ? deleteError : GetLastError();
+        }
+        results.push_back(std::move(removal));
+    }
+
+    bool payloadStillLocked = false;
+    for (const Removal& removal : results)
+    {
+        if (removal.state == Removal::State::ScheduledForReboot || removal.state == Removal::State::Failed)
+        {
+            payloadStillLocked = true;
+            break;
+        }
+    }
+    if (!payloadStillLocked && !payloads.runtimeDirectory.empty())
+    {
+        std::error_code ec;
+        std::filesystem::remove_all(payloads.runtimeDirectory, ec);
+        if (ec)
+            RemoveDirectoryW(payloads.runtimeDirectory.c_str());
+    }
+    return results;
+}
+
+void SweepRuntimeDirectory(const RuntimePayloads& payloads)
+{
+    if (payloads.runtimeDirectory.empty())
+        return;
+    std::error_code ec;
+    for (int attempt = 0; attempt < 60; ++attempt)
+    {
+        ec.clear();
+        std::filesystem::remove_all(payloads.runtimeDirectory, ec);
+        if (!ec || !std::filesystem::exists(payloads.runtimeDirectory, ec))
+            return;
+        Sleep(200);
+    }
+}
+
+bool PurgePayloadCache(const ProgressFn& progress)
+{
+    // Stop any background prefetch from refilling the folder, then remove the
+    // whole cache tree. g_cacheWriteMutex serializes against an in-flight
+    // prefetch download/write so the directory cannot reappear after cleanup.
+    g_prefetchCancelled.store(true, std::memory_order_release);
+
+    const std::wstring directory = CacheDirectory();
+    std::error_code ec;
+    {
+        std::lock_guard<std::mutex> lock(g_cacheWriteMutex);
+        if (!std::filesystem::exists(directory, ec))
+        {
+            Report(progress, "Payload cache already absent.");
+            return true;
+        }
+        for (int attempt = 0; attempt < 10; ++attempt)
+        {
+            ec.clear();
+            std::filesystem::remove_all(directory, ec);
+            if (!ec && !std::filesystem::exists(directory, ec))
+            {
+                Report(progress, "Removed payload cache: " + Utf8FromWide(directory));
+                return true;
+            }
+            Sleep(100);
+        }
+        for (const wchar_t* name : { L"Module.dll", L"decompiler.exe", L"vc_redist.x64.exe" })
+        {
+            const std::wstring file = JoinPath(directory, name);
+            const DWORD attributes = GetFileAttributesW(file.c_str());
+            if (attributes != INVALID_FILE_ATTRIBUTES && (attributes & FILE_ATTRIBUTE_READONLY) != 0)
+                SetFileAttributesW(file.c_str(), attributes & ~FILE_ATTRIBUTE_READONLY);
+            DeleteFileW(file.c_str());
+        }
+        ec.clear();
+        std::filesystem::remove_all(directory, ec);
+    }
+    ec.clear();
+    if (!std::filesystem::exists(directory, ec))
+    {
+        Report(progress, "Removed payload cache: " + Utf8FromWide(directory));
+        return true;
+    }
+    Report(progress, "Payload cache could not be fully removed (" + Win32ErrorText(GetLastError()) + "): " +
+                         Utf8FromWide(directory));
+    return false;
+}
+} // namespace AurionPayload

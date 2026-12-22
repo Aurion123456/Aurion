@@ -1,0 +1,51 @@
+#pragma once
+
+#include "core/roblox/security/xorstr.hpp"
+
+#ifndef AURION_VERSION
+#define AURION_VERSION "1.5"
+#endif
+
+namespace ModuleInfo
+{
+// Executor & branding identity
+inline const char* ExecutorName = XORSTR_STATIC("Aurion V1");
+inline constexpr const wchar_t* ExecutorNameW = L"Aurion V1";
+inline const char* BrandTitle = XORSTR_STATIC("Aurion V1");
+inline constexpr const char* Version = AURION_VERSION;
+inline constexpr const char* VersionLabel = "v" AURION_VERSION;
+
+// Roblox client this offset set was dumped against (see offsets/client.hpp).
+// VersionGuard compares RobloxPlayerBeta.exe's file version against this value
+// before the scheduler initializes the game environment.
+inline constexpr const char* SupportedClientVersion = "0.751.0.7511602";
+inline constexpr const char* SupportedClientTag = "version-c1f9d027352b4852";
+
+// Build & release artifacts
+inline constexpr const char* ModuleAssetName = "Module.dll";
+inline constexpr const wchar_t* ModuleFileNameW = L"Module.dll";
+inline constexpr const char* DecompilerAssetName = "decompiler.exe";
+inline constexpr const wchar_t* DecompilerFileNameW = L"decompiler.exe";
+inline constexpr const char* ChecksumsAssetName = "SHA256SUMS.txt";
+
+// Auto-update configuration
+inline const char* RepoSlug = XORSTR_STATIC("llevel/dihh");
+inline const char* AutoUpdateUrl = XORSTR_STATIC("https://api.github.com/repos/llevel/dihh/releases/latest");
+inline const char* UpdaterUserAgent = XORSTR_STATIC("AurionV1-Updater");
+
+// HTTP identity headers
+inline const char* ExecutorUserAgent = XORSTR_STATIC("AurionV1/1.0");
+inline const char* FingerprintHeader = XORSTR_STATIC("AurionV1-Fingerprint");
+inline const char* UserIdentifierHeader = XORSTR_STATIC("AurionV1-User-Identifier");
+
+// Local services & endpoints
+inline constexpr const char* CommHost = "127.0.0.1";
+inline constexpr const char* CommPort = "6969";
+inline constexpr const char* DecompilerUrl = "http://127.0.0.1:3000/decompile/raw";
+inline constexpr const char* DecompilerProbeUrl = "http://127.0.0.1:3000/";
+
+// Environment & paths
+inline const char* HiddenGuiName = XORSTR_STATIC("CoreGuiInset"); // Generic Roblox system name
+inline constexpr const char* WorkspaceSubdir = "workspace";
+inline constexpr const char* AutoExecSubdir = "autoexec";
+} // namespace ModuleInfo

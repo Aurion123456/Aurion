@@ -1,0 +1,2188 @@
+#include <WinSock2.h>
+
+#include "app.hpp"
+
+#include "script_io.hpp"
+#include "text_util.hpp"
+
+#include <dwmapi.h>
+#include <backends/imgui_impl_dx11.h>
+#include <backends/imgui_impl_win32.h>
+#include <nlohmann/json.hpp>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstring>
+#include <thread>
+
+// imgui_impl_win32.h keeps this prototype inside a disabled block so the header
+// does not drag <windows.h> into unrelated translation units; the app copies it.
+extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hWnd, UINT msg, WPARAM wParam, LPARAM lParam);
+
+namespace
+{
+constexpr const char* kLoaderVersion = "1.0.0";
+constexpr DWORD kRefreshIntervalMs = 1500;
+
+constexpr ImU32 ColBg = IM_COL32(7, 7, 9, 255);
+constexpr ImU32 ColPanel = IM_COL32(10, 10, 13, 255);
+constexpr ImU32 ColInput = IM_COL32(8, 8, 11, 255);
+constexpr ImU32 ColBorder = IM_COL32(30, 30, 38, 255);
+constexpr ImU32 ColBorderHi = IM_COL32(58, 58, 74, 255);
+constexpr ImU32 ColText = IM_COL32(242, 244, 248, 255);
+constexpr ImU32 ColTextSoft = IM_COL32(208, 213, 224, 255);
+constexpr ImU32 ColTextDim = IM_COL32(138, 144, 158, 255);
+constexpr ImU32 ColTextFaint = IM_COL32(86, 92, 106, 255);
+constexpr ImU32 ColAccent = IM_COL32(88, 166, 255, 255);
+constexpr ImU32 ColAccentInk = IM_COL32(5, 12, 22, 255);
+constexpr ImU32 ColSuccess = IM_COL32(63, 185, 80, 255);
+constexpr ImU32 ColWarn = IM_COL32(210, 153, 34, 255);
+constexpr ImU32 ColError = IM_COL32(248, 81, 73, 255);
+
+inline ImU32 WithAlpha(ImU32 color, int alpha)
+{
+    return (color & 0x00FFFFFFu) | (static_cast<ImU32>(alpha & 0xFF) << 24);
+}
+
+inline ImVec4 Vec4(ImU32 color)
+{
+    return ImGui::ColorConvertU32ToFloat4(color);
+}
+
+namespace Icon
+{
+constexpr const char* kRefresh = "\uE72C";
+constexpr const char* kOpen = "\uE8E5";
+constexpr const char* kSave = "\uE74E";
+constexpr const char* kDelete = "\uE74D";
+constexpr const char* kPlay = "\uE768";
+} // namespace Icon
+
+constexpr const char* kDefaultScript = "-- Aurion Loader | Ctrl+Enter runs this script on the selected instances.\n"
+                                       "\n"
+                                       "print(\"[Aurion] hello from the loader\")\n";
+
+bool FileExistsA(const char* path)
+{
+    return GetFileAttributesA(path) != INVALID_FILE_ATTRIBUTES;
+}
+
+std::string EllipsizeWithFont(ImFont* font, float font_size, const std::string& text, float max_width)
+{
+    if (!font || max_width <= 0.0f)
+        return {};
+    if (font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text.c_str()).x <= max_width)
+        return text;
+    std::string truncated = text;
+    const std::string suffix = "\u2026";
+    while (!truncated.empty())
+    {
+        truncated.pop_back();
+        while (!truncated.empty() && (static_cast<unsigned char>(truncated.back()) & 0xC0u) == 0x80u)
+            truncated.pop_back();
+        const std::string candidate = truncated + suffix;
+        if (font->CalcTextSizeA(font_size, FLT_MAX, 0.0f, candidate.c_str()).x <= max_width)
+            return candidate;
+    }
+    return suffix;
+}
+
+std::string JsonFieldText(const nlohmann::json& object, const char* key)
+{
+    const auto it = object.find(key);
+    if (it == object.end())
+        return {};
+    if (it->is_string())
+        return it->get<std::string>();
+    if (it->is_boolean())
+        return it->get<bool>() ? "true" : "false";
+    if (it->is_number_unsigned())
+        return std::to_string(it->get<uint64_t>());
+    if (it->is_number_integer())
+        return std::to_string(it->get<int64_t>());
+    return {};
+}
+
+std::string InstancePrefix(const InstanceRecord& instance)
+{
+    std::string prefix = "PID " + std::to_string(instance.pid);
+    if (!instance.username.empty())
+        prefix += " (" + instance.username + ")";
+    prefix += ": ";
+    return prefix;
+}
+} // namespace
+
+LoaderApp::LoaderApp() = default;
+LoaderApp::~LoaderApp() = default;
+
+// ===========================================================================
+// Startup / shutdown
+// ===========================================================================
+
+bool LoaderApp::Initialize(HINSTANCE instance, int show_command)
+{
+    instance_ = instance;
+    shared_ = std::make_shared<SharedState>();
+    elevated_ = IsProcessElevated();
+
+    config_ = LoadConfig();
+    const std::wstring beside_exe = ExeDirectory();
+    const std::wstring beside_dll = beside_exe.empty() ? L"" : beside_exe + L"\\Module.dll";
+    if (config_.dllPath.empty() || (!FileExistsW(config_.dllPath) && FileExistsW(beside_dll)))
+        config_.dllPath = beside_dll;
+    auto_scroll_ = config_.autoScroll;
+
+    WSADATA wsa{};
+    if (WSAStartup(MAKEWORD(2, 2), &wsa) != 0)
+    {
+        MessageBoxW(nullptr, L"Could not initialize Winsock.", L"Aurion Loader", MB_ICONERROR | MB_OK);
+        return false;
+    }
+    wsa_started_ = true;
+
+    if (!CreateMainWindow(show_command))
+        return false;
+    if (!CreateDevice())
+        return false;
+
+    dpi_scale_ = static_cast<float>(GetDpiForWindow(hwnd_)) / 96.0f;
+    if (dpi_scale_ <= 0.0f)
+        dpi_scale_ = 1.0f;
+    if (!InitImGui(dpi_scale_))
+        return false;
+
+    ApplyLuaPalette();
+    LoadInitialScript();
+    SetDllPath(config_.dllPath);
+
+    RefreshProcesses();
+    RefreshInstances();
+    next_refresh_tick_ = GetTickCount64() + kRefreshIntervalMs;
+
+    shared_->log.add(LogLevel::Info, std::string("Aurion Loader ") + kLoaderVersion + " ready" +
+                                          (elevated_ ? " (elevated)" : " (not elevated - injection needs administrator)"));
+    if (processes_.empty())
+        shared_->log.add(LogLevel::Info, "No RobloxPlayerBeta.exe running yet. Start Roblox, then press Refresh.");
+    else
+        shared_->log.add(LogLevel::Info, "Watching " + std::to_string(processes_.size()) + " Roblox process" +
+                                              (processes_.size() == 1 ? "" : "es") + ".");
+    return true;
+}
+
+int LoaderApp::Run()
+{
+    MSG message{};
+    bool running = true;
+    while (running)
+    {
+        while (PeekMessageW(&message, nullptr, 0, 0, PM_REMOVE))
+        {
+            if (message.message == WM_QUIT)
+            {
+                running = false;
+                break;
+            }
+            TranslateMessage(&message);
+            DispatchMessageW(&message);
+        }
+        if (!running)
+            break;
+        if (IsIconic(hwnd_))
+        {
+            Sleep(10);
+            continue;
+        }
+        RenderFrame();
+    }
+    Shutdown();
+    return 0;
+}
+
+void LoaderApp::Shutdown()
+{
+    if (shutting_down_)
+        return;
+    shutting_down_ = true;
+
+    if (hwnd_ && IsWindow(hwnd_))
+    {
+        RECT window_rect{};
+        if (GetWindowRect(hwnd_, &window_rect))
+        {
+            config_.hasWindowRect = true;
+            config_.windowX = window_rect.left;
+            config_.windowY = window_rect.top;
+            config_.windowW = window_rect.right - window_rect.left;
+            config_.windowH = window_rect.bottom - window_rect.top;
+        }
+    }
+    config_.dllPath = dll_path_;
+    config_.autoScroll = auto_scroll_;
+    SaveConfig(config_);
+
+    ShutdownImGui();
+    DestroyDevice();
+    if (wsa_started_)
+    {
+        WSACleanup();
+        wsa_started_ = false;
+    }
+    if (hwnd_ && IsWindow(hwnd_))
+        DestroyWindow(hwnd_);
+    hwnd_ = nullptr;
+}
+
+// ===========================================================================
+// Window / D3D11 / ImGui
+// ===========================================================================
+
+LRESULT CALLBACK LoaderApp::WindowProc(HWND hwnd, UINT message, WPARAM wparam, LPARAM lparam)
+{
+    LoaderApp* app = nullptr;
+    if (message == WM_NCCREATE)
+    {
+        auto* create = reinterpret_cast<CREATESTRUCTW*>(lparam);
+        app = static_cast<LoaderApp*>(create->lpCreateParams);
+        SetWindowLongPtrW(hwnd, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(app));
+        if (app)
+            app->hwnd_ = hwnd;
+    }
+    else
+    {
+        app = reinterpret_cast<LoaderApp*>(GetWindowLongPtrW(hwnd, GWLP_USERDATA));
+    }
+    if (app)
+        return app->HandleMessage(message, wparam, lparam);
+    return DefWindowProcW(hwnd, message, wparam, lparam);
+}
+
+LRESULT LoaderApp::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam)
+{
+    if (imgui_ready_)
+    {
+        if (ImGui_ImplWin32_WndProcHandler(hwnd_, message, wparam, lparam))
+            return 1;
+    }
+    switch (message)
+    {
+    case WM_SIZE:
+        if (wparam != SIZE_MINIMIZED)
+        {
+            resize_width_ = LOWORD(lparam);
+            resize_height_ = HIWORD(lparam);
+        }
+        return 0;
+    case WM_DPICHANGED:
+    {
+        const RECT* suggested = reinterpret_cast<const RECT*>(lparam);
+        if (suggested)
+        {
+            SetWindowPos(hwnd_, nullptr, suggested->left, suggested->top, suggested->right - suggested->left,
+                         suggested->bottom - suggested->top, SWP_NOZORDER | SWP_NOACTIVATE);
+        }
+        pending_scale_ = static_cast<float>(HIWORD(wparam)) / 96.0f;
+        dpi_dirty_ = true;
+        return 0;
+    }
+    case WM_CLOSE:
+        if (dirty_ && !force_close_)
+        {
+            pending_ = PendingAction::CloseApp;
+            open_confirm_ = true;
+            return 0;
+        }
+        DestroyWindow(hwnd_);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcW(hwnd_, message, wparam, lparam);
+}
+
+bool LoaderApp::CreateMainWindow(int show_command)
+{
+    WNDCLASSEXW window_class{};
+    window_class.cbSize = sizeof(window_class);
+    window_class.style = CS_HREDRAW | CS_VREDRAW;
+    window_class.lpfnWndProc = &LoaderApp::WindowProc;
+    window_class.hInstance = instance_;
+    window_class.hIcon = LoadIconW(nullptr, IDI_APPLICATION);
+    window_class.hCursor = LoadCursorW(nullptr, IDC_ARROW);
+    window_class.hbrBackground = CreateSolidBrush(RGB(7, 7, 9));
+    window_class.lpszClassName = L"AurionLoaderWindow";
+    if (!RegisterClassExW(&window_class) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS)
+        return false;
+
+    const float scale = static_cast<float>(GetDpiForSystem()) / 96.0f;
+    int width = static_cast<int>(1280.0f * scale);
+    int height = static_cast<int>(820.0f * scale);
+    int x = 0;
+    int y = 0;
+    bool placed = false;
+
+    if (config_.hasWindowRect && config_.windowW > 0 && config_.windowH > 0)
+    {
+        RECT saved{config_.windowX, config_.windowY, config_.windowX + config_.windowW,
+                   config_.windowY + config_.windowH};
+        const HMONITOR monitor = MonitorFromRect(&saved, MONITOR_DEFAULTTONULL);
+        MONITORINFO monitor_info{};
+        monitor_info.cbSize = sizeof(monitor_info);
+        if (monitor && GetMonitorInfoW(monitor, &monitor_info))
+        {
+            const RECT work = monitor_info.rcWork;
+            width = std::clamp<int>(saved.right - saved.left, static_cast<int>(1040.0f * scale),
+                                    std::max<int>(static_cast<int>(1040.0f * scale), work.right - work.left));
+            height = std::clamp<int>(saved.bottom - saved.top, static_cast<int>(660.0f * scale),
+                                     std::max<int>(static_cast<int>(660.0f * scale), work.bottom - work.top));
+            x = std::clamp<int>(saved.left, work.left, std::max<int>(work.left, work.right - width));
+            y = std::clamp<int>(saved.top, work.top, std::max<int>(work.top, work.bottom - height));
+            placed = true;
+        }
+    }
+    if (!placed)
+    {
+        RECT work{};
+        SystemParametersInfoW(SPI_GETWORKAREA, 0, &work, 0);
+        width = std::min(width, static_cast<int>(work.right - work.left));
+        height = std::min(height, static_cast<int>(work.bottom - work.top));
+        x = work.left + ((work.right - work.left) - width) / 2;
+        y = work.top + ((work.bottom - work.top) - height) / 2;
+    }
+
+    hwnd_ = CreateWindowExW(0, window_class.lpszClassName, L"Aurion Loader", WS_OVERLAPPEDWINDOW, x, y, width, height,
+                            nullptr, nullptr, instance_, this);
+    if (!hwnd_)
+        return false;
+
+    ApplyDarkTitleBar();
+    ShowWindow(hwnd_, show_command);
+    UpdateWindow(hwnd_);
+    return true;
+}
+
+void LoaderApp::ApplyDarkTitleBar()
+{
+    const BOOL dark = TRUE;
+    if (FAILED(DwmSetWindowAttribute(hwnd_, DWMWA_USE_IMMERSIVE_DARK_MODE, &dark, sizeof(dark))))
+        DwmSetWindowAttribute(hwnd_, 19, &dark, sizeof(dark)); // pre-20H1 attribute id
+    const COLORREF caption = RGB(9, 9, 12);
+    const COLORREF border = RGB(38, 38, 46);
+    const COLORREF caption_text = RGB(235, 238, 245);
+    DwmSetWindowAttribute(hwnd_, DWMWA_CAPTION_COLOR, &caption, sizeof(caption)); // ignored before Win11
+    DwmSetWindowAttribute(hwnd_, DWMWA_BORDER_COLOR, &border, sizeof(border));
+    DwmSetWindowAttribute(hwnd_, DWMWA_TEXT_COLOR, &caption_text, sizeof(caption_text));
+}
+
+bool LoaderApp::CreateDevice()
+{
+    DXGI_SWAP_CHAIN_DESC description{};
+    description.BufferCount = 2;
+    description.BufferDesc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
+    description.BufferUsage = DXGI_USAGE_RENDER_TARGET_OUTPUT;
+    description.OutputWindow = hwnd_;
+    description.SampleDesc.Count = 1;
+    description.Windowed = TRUE;
+    description.SwapEffect = DXGI_SWAP_EFFECT_DISCARD;
+
+    const D3D_FEATURE_LEVEL levels[] = {D3D_FEATURE_LEVEL_11_0, D3D_FEATURE_LEVEL_10_0};
+    D3D_FEATURE_LEVEL obtained{};
+    const HRESULT hr = D3D11CreateDeviceAndSwapChain(
+        nullptr, D3D_DRIVER_TYPE_HARDWARE, nullptr, 0, levels, static_cast<UINT>(std::size(levels)),
+        D3D11_SDK_VERSION, &description, &swapchain_, &device_, &obtained, &context_);
+    if (FAILED(hr) || !swapchain_ || !device_ || !context_)
+    {
+        MessageBoxW(hwnd_, L"Failed to create the Direct3D 11 device.", L"Aurion Loader", MB_ICONERROR | MB_OK);
+        return false;
+    }
+    return CreateRenderTarget();
+}
+
+bool LoaderApp::CreateRenderTarget()
+{
+    ID3D11Texture2D* back_buffer = nullptr;
+    if (FAILED(swapchain_->GetBuffer(0, IID_PPV_ARGS(&back_buffer))) || !back_buffer)
+        return false;
+    const HRESULT hr = device_->CreateRenderTargetView(back_buffer, nullptr, &render_target_);
+    back_buffer->Release();
+    return SUCCEEDED(hr);
+}
+
+void LoaderApp::DestroyDevice()
+{
+    if (context_)
+        context_->ClearState();
+    if (render_target_)
+    {
+        render_target_->Release();
+        render_target_ = nullptr;
+    }
+    if (swapchain_)
+    {
+        swapchain_->Release();
+        swapchain_ = nullptr;
+    }
+    if (context_)
+    {
+        context_->Release();
+        context_ = nullptr;
+    }
+    if (device_)
+    {
+        device_->Release();
+        device_ = nullptr;
+    }
+}
+
+void LoaderApp::ResizeSwapChain(unsigned width, unsigned height)
+{
+    if (!swapchain_ || !context_ || width == 0 || height == 0)
+        return;
+    if (render_target_)
+    {
+        render_target_->Release();
+        render_target_ = nullptr;
+    }
+    context_->OMSetRenderTargets(0, nullptr, nullptr);
+    if (FAILED(swapchain_->ResizeBuffers(0, width, height, DXGI_FORMAT_UNKNOWN, 0)))
+        return;
+    CreateRenderTarget();
+}
+
+bool LoaderApp::InitImGui(float scale)
+{
+    ImGui::CreateContext();
+    ImGuiIO& io = ImGui::GetIO();
+    io.IniFilename = nullptr;
+    io.LogFilename = nullptr;
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
+    LoadFonts(scale);
+    SetupStyle(scale);
+    if (!ImGui_ImplWin32_Init(hwnd_))
+        return false;
+    if (!ImGui_ImplDX11_Init(device_, context_))
+        return false;
+    imgui_ready_ = true;
+    return true;
+}
+
+void LoaderApp::ShutdownImGui()
+{
+    if (!imgui_ready_)
+        return;
+    ImGui_ImplDX11_Shutdown();
+    ImGui_ImplWin32_Shutdown();
+    ImGui::DestroyContext();
+    imgui_ready_ = false;
+}
+
+void LoaderApp::SetupStyle(float scale)
+{
+    dpi_scale_ = scale;
+    ImGuiStyle& style = ImGui::GetStyle();
+    style.WindowPadding = ImVec2(0.0f, 0.0f);
+    style.FramePadding = ImVec2(S(10.0f), S(7.0f));
+    style.CellPadding = ImVec2(S(8.0f), S(4.0f));
+    style.ItemSpacing = ImVec2(S(8.0f), S(8.0f));
+    style.ItemInnerSpacing = ImVec2(S(6.0f), S(5.0f));
+    style.ScrollbarSize = S(10.0f);
+    style.GrabMinSize = S(10.0f);
+    style.WindowRounding = S(8.0f);
+    style.ChildRounding = S(8.0f);
+    style.FrameRounding = S(6.0f);
+    style.PopupRounding = S(10.0f);
+    style.ScrollbarRounding = S(6.0f);
+    style.GrabRounding = S(4.0f);
+    style.WindowBorderSize = 0.0f;
+    style.ChildBorderSize = 1.0f;
+    style.PopupBorderSize = 1.0f;
+    style.FrameBorderSize = 0.0f;
+    style.AntiAliasedLines = true;
+    style.AntiAliasedFill = true;
+    style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
+
+    ImVec4* c = style.Colors;
+    c[ImGuiCol_Text] = Vec4(ColText);
+    c[ImGuiCol_TextDisabled] = Vec4(ColTextFaint);
+    c[ImGuiCol_WindowBg] = Vec4(ColBg);
+    c[ImGuiCol_ChildBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_PopupBg] = Vec4(IM_COL32(15, 15, 20, 255));
+    c[ImGuiCol_Border] = Vec4(ColBorder);
+    c[ImGuiCol_BorderShadow] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_FrameBg] = Vec4(IM_COL32(12, 12, 16, 255));
+    c[ImGuiCol_FrameBgHovered] = Vec4(IM_COL32(20, 20, 27, 255));
+    c[ImGuiCol_FrameBgActive] = Vec4(IM_COL32(24, 24, 32, 255));
+    c[ImGuiCol_TitleBg] = Vec4(IM_COL32(12, 12, 16, 255));
+    c[ImGuiCol_TitleBgActive] = Vec4(IM_COL32(14, 14, 19, 255));
+    c[ImGuiCol_TitleBgCollapsed] = Vec4(IM_COL32(12, 12, 16, 255));
+    c[ImGuiCol_MenuBarBg] = Vec4(ColPanel);
+    c[ImGuiCol_ScrollbarBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_ScrollbarGrab] = Vec4(IM_COL32(42, 42, 54, 255));
+    c[ImGuiCol_ScrollbarGrabHovered] = Vec4(IM_COL32(60, 60, 76, 255));
+    c[ImGuiCol_ScrollbarGrabActive] = Vec4(IM_COL32(80, 80, 100, 255));
+    c[ImGuiCol_CheckMark] = Vec4(ColAccent);
+    c[ImGuiCol_SliderGrab] = Vec4(ColAccent);
+    c[ImGuiCol_SliderGrabActive] = Vec4(IM_COL32(120, 186, 255, 255));
+    c[ImGuiCol_Button] = Vec4(IM_COL32(17, 17, 22, 255));
+    c[ImGuiCol_ButtonHovered] = Vec4(IM_COL32(28, 28, 36, 255));
+    c[ImGuiCol_ButtonActive] = Vec4(IM_COL32(36, 36, 46, 255));
+    c[ImGuiCol_Header] = Vec4(IM_COL32(24, 24, 32, 255));
+    c[ImGuiCol_HeaderHovered] = Vec4(IM_COL32(32, 32, 42, 255));
+    c[ImGuiCol_HeaderActive] = Vec4(IM_COL32(40, 40, 52, 255));
+    c[ImGuiCol_Separator] = Vec4(ColBorder);
+    c[ImGuiCol_SeparatorHovered] = Vec4(ColBorderHi);
+    c[ImGuiCol_SeparatorActive] = Vec4(ColAccent);
+    c[ImGuiCol_ResizeGrip] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_ResizeGripHovered] = Vec4(WithAlpha(ColAccent, 90));
+    c[ImGuiCol_ResizeGripActive] = Vec4(WithAlpha(ColAccent, 160));
+    c[ImGuiCol_TextSelectedBg] = Vec4(WithAlpha(ColAccent, 72));
+    c[ImGuiCol_NavHighlight] = Vec4(WithAlpha(ColAccent, 140));
+    c[ImGuiCol_ModalWindowDimBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.62f);
+    c[ImGuiCol_TableHeaderBg] = Vec4(IM_COL32(19, 19, 25, 255));
+    c[ImGuiCol_TableBorderStrong] = Vec4(ColBorder);
+    c[ImGuiCol_TableBorderLight] = Vec4(ColBorder);
+    c[ImGuiCol_TableRowBg] = ImVec4(0.0f, 0.0f, 0.0f, 0.0f);
+    c[ImGuiCol_TableRowBgAlt] = ImVec4(1.0f, 1.0f, 1.0f, 0.02f);
+}
+
+void LoaderApp::LoadFonts(float scale)
+{
+    ImGuiIO& io = ImGui::GetIO();
+    io.Fonts->Clear();
+
+    static const ImWchar ui_ranges[] = {
+        0x0020, 0x00FF, // latin + latin supplement
+        0x0100, 0x024F, // latin extended
+        0x0370, 0x03FF, // greek
+        0x0400, 0x04FF, // cyrillic
+        0x2000, 0x206F, // general punctuation
+        0x20A0, 0x20CF, // currency
+        0x2190, 0x21FF, // arrows
+        0x2200, 0x22FF, // math
+        0x2500, 0x25FF, // box drawing + geometric shapes
+        0,
+    };
+    static const ImWchar icon_ranges[] = {
+        0xE700,
+        0xEC00, // Segoe MDL2 Assets icon block
+        0,
+    };
+
+    ImFontConfig text_config;
+    text_config.OversampleH = 3;
+    text_config.OversampleV = 2;
+    text_config.PixelSnapH = true;
+    text_config.RasterizerMultiply = 1.08f;
+
+    const float ui_size = 15.5f * scale;
+    const char* ui_font_path = nullptr;
+    if (FileExistsA("C:\\Windows\\Fonts\\seguisb.ttf"))
+        ui_font_path = "C:\\Windows\\Fonts\\seguisb.ttf";
+    else if (FileExistsA("C:\\Windows\\Fonts\\segoeui.ttf"))
+        ui_font_path = "C:\\Windows\\Fonts\\segoeui.ttf";
+
+    font_ui_ = ui_font_path ? io.Fonts->AddFontFromFileTTF(ui_font_path, ui_size, &text_config, ui_ranges) : nullptr;
+    if (!font_ui_)
+        font_ui_ = io.Fonts->AddFontDefault();
+
+    if (ui_font_path && FileExistsA("C:\\Windows\\Fonts\\segmdl2.ttf"))
+    {
+        ImFontConfig icon_config;
+        icon_config.MergeMode = true;
+        icon_config.OversampleH = 2;
+        icon_config.OversampleV = 2;
+        icon_config.PixelSnapH = true;
+        io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segmdl2.ttf", ui_size, &icon_config, icon_ranges);
+    }
+
+    font_bold_ = font_ui_;
+    if (FileExistsA("C:\\Windows\\Fonts\\segoeuib.ttf"))
+    {
+        ImFontConfig bold_config;
+        bold_config.OversampleH = 3;
+        bold_config.OversampleV = 2;
+        bold_config.PixelSnapH = true;
+        bold_config.RasterizerMultiply = 1.1f;
+        if (ImFont* bold =
+                io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\segoeuib.ttf", 16.5f * scale, &bold_config, ui_ranges))
+            font_bold_ = bold;
+    }
+
+    font_mono_ = font_ui_;
+    if (FileExistsA("C:\\Windows\\Fonts\\consola.ttf"))
+    {
+        ImFontConfig mono_config;
+        mono_config.OversampleH = 3;
+        mono_config.OversampleV = 2;
+        mono_config.PixelSnapH = true;
+        if (ImFont* mono =
+                io.Fonts->AddFontFromFileTTF("C:\\Windows\\Fonts\\consola.ttf", 14.5f * scale, &mono_config, ui_ranges))
+            font_mono_ = mono;
+    }
+
+    io.Fonts->Build();
+    io.FontDefault = font_ui_;
+}
+
+void LoaderApp::RenderFrame()
+{
+    if (!imgui_ready_ || !context_ || !swapchain_)
+        return;
+    if (resize_width_ != 0 && resize_height_ != 0)
+    {
+        ResizeSwapChain(resize_width_, resize_height_);
+        resize_width_ = 0;
+        resize_height_ = 0;
+    }
+    if (dpi_dirty_ && pending_scale_ > 0.0f)
+    {
+        dpi_dirty_ = false;
+        const float scale = pending_scale_;
+        pending_scale_ = 0.0f;
+        ShutdownImGui();
+        InitImGui(scale);
+    }
+    if (!render_target_)
+        return;
+
+    ImGui_ImplDX11_NewFrame();
+    ImGui_ImplWin32_NewFrame();
+    ImGui::NewFrame();
+    BuildUi();
+    ImGui::Render();
+
+    const float clear_color[4] = {7.0f / 255.0f, 7.0f / 255.0f, 9.0f / 255.0f, 1.0f};
+    context_->OMSetRenderTargets(1, &render_target_, nullptr);
+    context_->ClearRenderTargetView(render_target_, clear_color);
+    ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    swapchain_->Present(1, 0);
+}
+
+// ===========================================================================
+// Data / actions
+// ===========================================================================
+
+void LoaderApp::ApplyLuaPalette()
+{
+    editor_.SetLanguageDefinition(TextEditor::Lua());
+    editor_.SetShowWhitespaces(false);
+    editor_.SetTabSize(4);
+
+    // Same Roblox-default dark Luau scheme the in-game editor uses.
+    TextEditor::Palette palette = TextEditor::GetDarkPalette();
+    palette[static_cast<int>(TextEditor::PaletteIndex::Default)] = IM_COL32(204, 204, 204, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Keyword)] = IM_COL32(248, 109, 124, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Number)] = IM_COL32(255, 198, 0, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::String)] = IM_COL32(173, 241, 149, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::CharLiteral)] = IM_COL32(173, 241, 149, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Punctuation)] = IM_COL32(204, 204, 204, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Preprocessor)] = IM_COL32(204, 204, 204, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Identifier)] = IM_COL32(204, 204, 204, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::KnownIdentifier)] = IM_COL32(132, 214, 247, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::PreprocIdentifier)] = IM_COL32(204, 204, 204, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Comment)] = IM_COL32(112, 114, 122, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::MultiLineComment)] = IM_COL32(112, 114, 122, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::FunctionName)] = IM_COL32(253, 251, 172, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Builtin)] = IM_COL32(132, 214, 247, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Property)] = IM_COL32(97, 161, 241, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Literal)] = IM_COL32(255, 198, 0, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Background)] = IM_COL32(9, 9, 11, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Cursor)] = IM_COL32(255, 255, 255, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Selection)] = IM_COL32(255, 255, 255, 46);
+    palette[static_cast<int>(TextEditor::PaletteIndex::ErrorMarker)] = IM_COL32(255, 0, 0, 180);
+    palette[static_cast<int>(TextEditor::PaletteIndex::Breakpoint)] = IM_COL32(255, 68, 68, 128);
+    palette[static_cast<int>(TextEditor::PaletteIndex::LineNumber)] = IM_COL32(84, 86, 96, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFill)] = IM_COL32(17, 17, 21, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFillInactive)] = IM_COL32(9, 9, 11, 255);
+    palette[static_cast<int>(TextEditor::PaletteIndex::CurrentLineEdge)] = IM_COL32(34, 34, 41, 255);
+    editor_.SetPalette(palette);
+}
+
+void LoaderApp::LoadInitialScript()
+{
+    if (!config_.lastScriptPath.empty())
+    {
+        std::string text;
+        std::string error;
+        if (ReadTextFileUtf8(config_.lastScriptPath, text, error))
+        {
+            editor_.SetText(text);
+            script_path_ = config_.lastScriptPath;
+            script_name_ = Utf8FromWide(FileNameOf(script_path_));
+            dirty_ = false;
+            return;
+        }
+    }
+    editor_.SetText(kDefaultScript);
+    script_path_.clear();
+    script_name_ = "untitled.lua";
+    dirty_ = false;
+}
+
+void LoaderApp::SetDllPath(const std::wstring& path)
+{
+    dll_path_ = path;
+    config_.dllPath = path;
+    const std::string utf8 = Utf8FromWide(path);
+    const size_t length = std::min(utf8.size(), sizeof(dll_buffer_) - 1);
+    if (length > 0)
+        std::memcpy(dll_buffer_, utf8.data(), length);
+    dll_buffer_[length] = '\0';
+}
+
+void LoaderApp::RefreshProcesses()
+{
+    processes_ = EnumerateRobloxProcesses();
+    if (selected_pid_ != 0)
+    {
+        const bool still_present =
+            std::any_of(processes_.begin(), processes_.end(),
+                        [this](const RobloxProcess& process) { return process.pid == selected_pid_; });
+        if (!still_present)
+            selected_pid_ = 0;
+    }
+    if (selected_pid_ == 0 && !processes_.empty())
+        selected_pid_ = processes_.front().pid;
+}
+
+void LoaderApp::RefreshInstances()
+{
+    instances_ = EnumerateInstances();
+    std::unordered_set<std::string> live_ids;
+    live_ids.reserve(instances_.size());
+    for (const InstanceRecord& instance : instances_)
+    {
+        live_ids.insert(instance.id);
+        if (known_instances_.emplace(instance.id, instance.pid).second)
+        {
+            selected_instances_.insert(instance.id);
+            std::string line = "Instance online: PID " + std::to_string(instance.pid);
+            if (!instance.username.empty())
+                line += " (" + instance.username + ")";
+            line += " \u00B7 port " + std::to_string(instance.port);
+            if (!instance.version.empty())
+                line += " \u00B7 v" + instance.version;
+            shared_->log.add(LogLevel::Success, line);
+        }
+        if (pending_select_pid_ == instance.pid)
+        {
+            selected_instances_.insert(instance.id);
+            pending_select_pid_ = 0;
+            pending_select_until_ = 0;
+        }
+    }
+
+    for (auto it = selected_instances_.begin(); it != selected_instances_.end();)
+        it = live_ids.count(*it) != 0 ? std::next(it) : selected_instances_.erase(it);
+
+    for (auto it = known_instances_.begin(); it != known_instances_.end();)
+    {
+        if (live_ids.count(it->first) != 0)
+        {
+            ++it;
+            continue;
+        }
+        shared_->log.add(LogLevel::Warn, "Instance offline: PID " + std::to_string(it->second));
+        it = known_instances_.erase(it);
+    }
+}
+
+bool LoaderApp::IsPidInjected(uint32_t pid) const
+{
+    return std::any_of(instances_.begin(), instances_.end(),
+                       [pid](const InstanceRecord& instance) { return instance.pid == pid; });
+}
+
+void LoaderApp::DllFileState(bool& exists, uint64_t& size, std::string& size_text) const
+{
+    exists = false;
+    size = 0;
+    size_text.clear();
+    if (dll_path_.empty())
+        return;
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(dll_path_.c_str(), GetFileExInfoStandard, &data))
+        return;
+    if ((data.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        return;
+    exists = true;
+    size = (static_cast<uint64_t>(data.nFileSizeHigh) << 32) | static_cast<uint64_t>(data.nFileSizeLow);
+    FormatByteSize(size, size_text);
+}
+
+std::string LoaderApp::BusyText() const
+{
+    switch (static_cast<BusyKind>(shared_->busy_kind.load()))
+    {
+    case BusyKind::Inject:
+        return "Injecting Module.dll...";
+    case BusyKind::Execute:
+        return "Executing script...";
+    case BusyKind::Ping:
+        return "Pinging instances...";
+    case BusyKind::Legacy:
+        return "Sending script over legacy channel...";
+    case BusyKind::None:
+    default:
+        return "Ready";
+    }
+}
+
+std::string LoaderApp::LastInjectMessage() const
+{
+    std::lock_guard<std::mutex> lock(shared_->message_mutex);
+    return shared_->last_inject_message;
+}
+
+void LoaderApp::StartInject(uint32_t pid)
+{
+    if (pid == 0)
+        return;
+    if (shared_->busy.exchange(true))
+        return;
+    shared_->busy_kind.store(static_cast<int>(BusyKind::Inject));
+    shared_->last_inject_state.store(-1);
+    {
+        std::lock_guard<std::mutex> lock(shared_->message_mutex);
+        shared_->last_inject_message.clear();
+    }
+    pending_select_pid_ = pid;
+    pending_select_until_ = GetTickCount64() + 60000;
+
+    const std::wstring dll = dll_path_;
+    std::shared_ptr<SharedState> shared = shared_;
+    std::thread(
+        [shared, pid, dll]()
+        {
+            shared->log.add(LogLevel::Info, "Injecting " + Utf8FromWide(FileNameOf(dll)) + " into PID " +
+                                                std::to_string(pid) + "...");
+            const InjectResult result = InjectModule(
+                pid, dll,
+                [&shared](const std::string& step) { shared->log.add(LogLevel::Info, step); });
+            if (result.ok)
+            {
+                const std::string message =
+                    "Injected into PID " + std::to_string(pid) + " \u00B7 waiting for the instance to register";
+                shared->log.add(LogLevel::Success, "Attached to PID " + std::to_string(pid) +
+                                                       " \u2014 module services are starting.");
+                shared->last_inject_state.store(1);
+                std::lock_guard<std::mutex> lock(shared->message_mutex);
+                shared->last_inject_message = message;
+            }
+            else
+            {
+                shared->log.add(LogLevel::Error, "Injection failed for PID " + std::to_string(pid) + ": " +
+                                                     result.error);
+                shared->last_inject_state.store(0);
+                std::lock_guard<std::mutex> lock(shared->message_mutex);
+                shared->last_inject_message = result.error;
+            }
+            shared->busy_kind.store(static_cast<int>(BusyKind::None));
+            shared->busy.store(false);
+        })
+        .detach();
+}
+
+void LoaderApp::StartExecute()
+{
+    const std::string script = editor_.GetText();
+    if (TrimCopy(script).empty())
+    {
+        shared_->log.add(LogLevel::Warn, "Nothing to execute: the editor is empty.");
+        return;
+    }
+    if (script.size() > 8u * 1024u * 1024u)
+    {
+        shared_->log.add(LogLevel::Error,
+                         "Script is " + std::to_string(script.size()) + " bytes; the instance protocol caps scripts at 8 MB.");
+        return;
+    }
+
+    std::vector<InstanceRecord> targets;
+    if (target_all_)
+    {
+        targets = instances_;
+    }
+    else
+    {
+        for (const InstanceRecord& instance : instances_)
+        {
+            if (selected_instances_.count(instance.id) != 0)
+                targets.push_back(instance);
+        }
+    }
+
+    if (targets.empty())
+    {
+        if (!instances_.empty())
+        {
+            shared_->log.add(LogLevel::Warn,
+                             "No target instance selected \u2014 tick an instance on the left or switch the target mode to All.");
+            return;
+        }
+        // No registered instance at all: fall back to the legacy shared port.
+        if (shared_->busy.exchange(true))
+            return;
+        shared_->busy_kind.store(static_cast<int>(BusyKind::Legacy));
+        std::shared_ptr<SharedState> shared = shared_;
+        shared->log.add(LogLevel::Info, "No registered instance; trying legacy 127.0.0.1:6969...");
+        std::thread(
+            [shared, script]()
+            {
+                std::string error;
+                if (SendLegacyScript(script, error))
+                    shared->log.add(LogLevel::Success, "Sent " + std::to_string(script.size()) +
+                                                           " bytes over the legacy channel (fire-and-forget, no result).");
+                else
+                    shared->log.add(LogLevel::Error, "Legacy send failed: " + error);
+                shared->busy_kind.store(static_cast<int>(BusyKind::None));
+                shared->busy.store(false);
+            })
+            .detach();
+        return;
+    }
+
+    if (shared_->busy.exchange(true))
+        return;
+    shared_->busy_kind.store(static_cast<int>(BusyKind::Execute));
+    std::shared_ptr<SharedState> shared = shared_;
+    shared->log.add(LogLevel::Info, "Executing " + std::to_string(script.size()) + " bytes on " +
+                                        std::to_string(targets.size()) +
+                                        (targets.size() == 1 ? " instance..." : " instances..."));
+
+    std::thread(
+        [shared, targets, script]()
+        {
+            // One worker per target so a slow instance cannot hold up the rest.
+            std::vector<std::thread> workers;
+            workers.reserve(targets.size());
+            for (const InstanceRecord& target : targets)
+            {
+                workers.emplace_back(
+                    [shared, target, script]()
+                    {
+                        const ControlResult result = ExecuteOnInstance(target, script);
+                        const std::string prefix = InstancePrefix(target);
+                        switch (result.outcome)
+                        {
+                        case ControlOutcome::Success:
+                            shared->log.add(LogLevel::Success, prefix + result.message);
+                            break;
+                        case ControlOutcome::Queued:
+                            shared->log.add(LogLevel::Info, prefix + result.message);
+                            break;
+                        case ControlOutcome::Rejected:
+                            shared->log.add(LogLevel::Warn, prefix + result.message);
+                            break;
+                        case ControlOutcome::Failed:
+                            shared->log.add(LogLevel::Error, prefix + result.message);
+                            break;
+                        case ControlOutcome::TransportError:
+                            shared->log.add(LogLevel::Error,
+                                            prefix + "No control response \u2014 " + result.message);
+                            break;
+                        }
+                    });
+            }
+            for (std::thread& worker : workers)
+                worker.join();
+            shared->busy_kind.store(static_cast<int>(BusyKind::None));
+            shared->busy.store(false);
+        })
+        .detach();
+}
+
+void LoaderApp::StartPing()
+{
+    if (instances_.empty())
+    {
+        shared_->log.add(LogLevel::Warn, "No instances to ping.");
+        return;
+    }
+    if (shared_->busy.exchange(true))
+        return;
+    shared_->busy_kind.store(static_cast<int>(BusyKind::Ping));
+    std::shared_ptr<SharedState> shared = shared_;
+    const std::vector<InstanceRecord> targets = instances_;
+    shared->log.add(LogLevel::Info, "Pinging " + std::to_string(targets.size()) +
+                                        (targets.size() == 1 ? " instance..." : " instances..."));
+    std::thread(
+        [shared, targets]()
+        {
+            for (const InstanceRecord& target : targets)
+            {
+                const ControlResult result = PingInstance(target);
+                const std::string prefix = InstancePrefix(target);
+                if (result.outcome == ControlOutcome::Success)
+                {
+                    std::string detail = result.message;
+                    const nlohmann::json json = nlohmann::json::parse(result.message, nullptr, false);
+                    if (!json.is_discarded() && json.is_object())
+                    {
+                        const std::string version = JsonFieldText(json, "version");
+                        const std::string ordinal = JsonFieldText(json, "ordinal");
+                        const std::string instance_id = JsonFieldText(json, "instanceId");
+                        detail = "pong \u00B7 " + (version.empty() ? std::string("version ?") : "v" + version);
+                        if (!ordinal.empty())
+                            detail += " \u00B7 ordinal " + ordinal;
+                        if (!instance_id.empty())
+                            detail += " \u00B7 " + instance_id;
+                    }
+                    shared->log.add(LogLevel::Success, prefix + detail);
+                }
+                else
+                {
+                    shared->log.add(LogLevel::Error, prefix + "Ping failed \u2014 " +
+                                                         (result.message.empty() ? "no response" : result.message));
+                }
+            }
+            shared->busy_kind.store(static_cast<int>(BusyKind::None));
+            shared->busy.store(false);
+        })
+        .detach();
+}
+
+void LoaderApp::RequestAction(PendingAction action)
+{
+    if (dirty_ && action != PendingAction::None)
+    {
+        pending_ = action;
+        open_confirm_ = true;
+        return;
+    }
+    ExecuteAction(action);
+}
+
+void LoaderApp::ExecuteAction(PendingAction action)
+{
+    switch (action)
+    {
+    case PendingAction::OpenScript:
+        OpenScriptFromDialog();
+        break;
+    case PendingAction::ClearScript:
+        editor_.SetText("");
+        script_path_.clear();
+        script_name_ = "untitled.lua";
+        dirty_ = false;
+        shared_->log.add(LogLevel::Info, "Editor cleared.");
+        break;
+    case PendingAction::CloseApp:
+        force_close_ = true;
+        if (hwnd_)
+            PostMessageW(hwnd_, WM_CLOSE, 0, 0);
+        break;
+    case PendingAction::None:
+    default:
+        break;
+    }
+}
+
+bool LoaderApp::OpenScriptFromDialog()
+{
+    std::wstring path = script_path_;
+    if (!PickOpenFile(hwnd_, FileKind::LuaScript, path))
+        return false;
+    std::string text;
+    std::string error;
+    if (!ReadTextFileUtf8(path, text, error))
+    {
+        shared_->log.add(LogLevel::Error, "Could not open " + Utf8FromWide(path) + ": " + error);
+        return false;
+    }
+    editor_.SetText(text);
+    script_path_ = path;
+    script_name_ = Utf8FromWide(FileNameOf(path));
+    dirty_ = false;
+    config_.lastScriptPath = path;
+    shared_->log.add(LogLevel::Info, "Opened " + Utf8FromWide(path) + " (" + std::to_string(text.size()) + " bytes)");
+    if (text.size() > 8u * 1024u * 1024u)
+        shared_->log.add(LogLevel::Warn, "This script is larger than the 8 MB instance limit and cannot be executed.");
+    return true;
+}
+
+bool LoaderApp::SaveScript(bool save_as)
+{
+    std::wstring path = script_path_;
+    if (save_as || path.empty())
+    {
+        const std::wstring suggested = path.empty() ? WideFromUtf8(script_name_) : FileNameOf(path);
+        if (!PickSaveFile(hwnd_, FileKind::LuaScript, path, suggested))
+            return false;
+    }
+    const std::string text = editor_.GetText();
+    std::string error;
+    if (!WriteTextFileUtf8(path, text, error))
+    {
+        shared_->log.add(LogLevel::Error, "Could not save " + Utf8FromWide(path) + ": " + error);
+        return false;
+    }
+    script_path_ = path;
+    script_name_ = Utf8FromWide(FileNameOf(path));
+    dirty_ = false;
+    config_.lastScriptPath = path;
+    shared_->log.add(LogLevel::Success, "Saved " + Utf8FromWide(path) + " (" + std::to_string(text.size()) + " bytes)");
+    return true;
+}
+
+// ===========================================================================
+// Widgets
+// ===========================================================================
+
+ImVec2 LoaderApp::TextSize(const char* text) const
+{
+    if (!font_ui_ || !text || !text[0])
+        return ImVec2(0.0f, 0.0f);
+    return font_ui_->CalcTextSizeA(font_ui_->FontSize, FLT_MAX, 0.0f, text);
+}
+
+ImVec2 LoaderApp::ButtonSize(const char* label, const char* icon, float height) const
+{
+    const ImVec2 label_size = TextSize(label);
+    const ImVec2 icon_size = TextSize(icon);
+    const float gap = (icon_size.x > 0.0f && label_size.x > 0.0f) ? S(7.0f) : 0.0f;
+    return ImVec2(icon_size.x + gap + label_size.x + S(28.0f), height);
+}
+
+bool LoaderApp::Button(const char* id, const char* label, const ImVec2& size, ButtonKind kind, bool enabled,
+                       const char* icon)
+{
+    ImGui::BeginDisabled(!enabled);
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton(id, size);
+    const bool hovered = ImGui::IsItemHovered();
+    const bool held = ImGui::IsItemActive();
+    ImGui::EndDisabled();
+
+    ImU32 background = 0;
+    ImU32 foreground = ColText;
+    ImU32 border = 0;
+    switch (kind)
+    {
+    case ButtonKind::Primary:
+        background = !enabled ? IM_COL32(34, 42, 54, 255)
+                              : held      ? IM_COL32(66, 140, 224, 255)
+                              : hovered   ? IM_COL32(112, 182, 255, 255)
+                                          : ColAccent;
+        foreground = enabled ? ColAccentInk : IM_COL32(116, 124, 138, 255);
+        break;
+    case ButtonKind::Ghost:
+        background = (hovered && enabled) ? IM_COL32(255, 255, 255, 10) : IM_COL32(0, 0, 0, 0);
+        foreground = !enabled ? ColTextFaint : hovered ? ColText : ColTextDim;
+        break;
+    case ButtonKind::Danger:
+        background = held ? IM_COL32(58, 26, 28, 255)
+                          : (hovered && enabled) ? IM_COL32(38, 22, 25, 255)
+                                                 : IM_COL32(17, 17, 22, 255);
+        foreground = !enabled ? ColTextFaint : hovered ? ColError : ColTextDim;
+        border = (hovered && enabled) ? WithAlpha(ColError, 110) : ColBorder;
+        break;
+    case ButtonKind::Normal:
+    default:
+        background = held ? IM_COL32(36, 36, 46, 255)
+                          : (hovered && enabled) ? IM_COL32(27, 27, 35, 255)
+                                                 : IM_COL32(17, 17, 22, 255);
+        foreground = enabled ? (hovered ? ColText : ColTextSoft) : ColTextFaint;
+        border = (hovered && enabled) ? ColBorderHi : ColBorder;
+        break;
+    }
+
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    if ((background & 0xFF000000u) != 0)
+        draw_list->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), background, S(6.0f));
+    if (border != 0)
+        draw_list->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y), border, S(6.0f), 0, 1.0f);
+
+    const ImVec2 label_size = TextSize(label);
+    const ImVec2 icon_size = TextSize(icon);
+    const float gap = (icon_size.x > 0.0f && label_size.x > 0.0f) ? S(7.0f) : 0.0f;
+    const float total_width = icon_size.x + gap + label_size.x;
+    const float text_x = pos.x + (size.x - total_width) * 0.5f + (held && enabled ? S(0.5f) : 0.0f);
+    if (icon_size.x > 0.0f)
+        draw_list->AddText(font_ui_, font_ui_->FontSize,
+                           ImVec2(text_x, pos.y + (size.y - icon_size.y) * 0.5f), foreground, icon);
+    if (label_size.x > 0.0f)
+        draw_list->AddText(font_ui_, font_ui_->FontSize,
+                           ImVec2(text_x + icon_size.x + gap, pos.y + (size.y - label_size.y) * 0.5f), foreground,
+                           label);
+    return clicked && enabled;
+}
+
+bool LoaderApp::MiniButton(const char* id, const char* label, bool enabled)
+{
+    const ImVec2 label_size = TextSize(label);
+    const ImVec2 size(label_size.x + S(18.0f), S(22.0f));
+    return Button(id, label, size, ButtonKind::Ghost, enabled);
+}
+
+bool LoaderApp::Checkbox(const char* id, bool checked, const char* label)
+{
+    const float box = S(15.0f);
+    const ImVec2 label_size = TextSize(label);
+    const float gap = (label && label[0]) ? S(7.0f) : 0.0f;
+    const ImVec2 size(box + gap + label_size.x, std::max(box, label_size.y) + S(4.0f));
+    const ImVec2 pos = ImGui::GetCursorScreenPos();
+    const bool clicked = ImGui::InvisibleButton(id, size);
+    const bool hovered = ImGui::IsItemHovered();
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 box_pos(pos.x, pos.y + (size.y - box) * 0.5f);
+    DrawCheckGlyph(draw_list, box_pos, box, checked, hovered);
+    if (label && label[0])
+        draw_list->AddText(font_ui_, font_ui_->FontSize,
+                           ImVec2(box_pos.x + box + gap, pos.y + (size.y - label_size.y) * 0.5f),
+                           hovered ? ColText : ColTextDim, label);
+    return clicked;
+}
+
+int LoaderApp::Segmented(const char* id, int active, const char* left_label, const char* right_label, float height)
+{
+    ImGui::PushID(id);
+    const float gap = S(2.0f);
+    const float left_width = TextSize(left_label).x + S(24.0f);
+    const float right_width = TextSize(right_label).x + S(24.0f);
+    const ImVec2 start = ImGui::GetCursorScreenPos();
+    int clicked = -1;
+    for (int i = 0; i < 2; ++i)
+    {
+        const float width = i == 0 ? left_width : right_width;
+        const ImVec2 pos(i == 0 ? start.x : start.x + left_width + gap, start.y);
+        const ImVec2 size(width, height);
+        ImGui::SetCursorScreenPos(pos);
+        const bool pressed = ImGui::InvisibleButton(i == 0 ? "##left" : "##right", size);
+        const bool hovered = ImGui::IsItemHovered();
+        ImDrawList* draw_list = ImGui::GetWindowDrawList();
+        const bool is_active = active == i;
+        const ImDrawFlags corners = i == 0 ? ImDrawFlags_RoundCornersLeft : ImDrawFlags_RoundCornersRight;
+        const ImU32 background = is_active ? IM_COL32(31, 31, 42, 255)
+                                           : hovered ? IM_COL32(20, 20, 27, 255)
+                                                     : IM_COL32(13, 13, 18, 255);
+        draw_list->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), background, S(6.0f), corners);
+        draw_list->AddRect(pos, ImVec2(pos.x + size.x, pos.y + size.y),
+                           is_active ? IM_COL32(62, 64, 82, 255) : ColBorder, S(6.0f), corners, 1.0f);
+        const char* label = i == 0 ? left_label : right_label;
+        const ImVec2 label_size = TextSize(label);
+        draw_list->AddText(font_ui_, font_ui_->FontSize,
+                           ImVec2(pos.x + (size.x - label_size.x) * 0.5f, pos.y + (size.y - label_size.y) * 0.5f),
+                           is_active ? ColText : hovered ? ColTextSoft : ColTextDim, label);
+        if (pressed)
+            clicked = i;
+    }
+    ImGui::PopID();
+    return clicked;
+}
+
+float LoaderApp::BadgeWidth(const char* text) const
+{
+    const float font_size = font_ui_->FontSize * 0.74f;
+    return font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text).x + S(14.0f);
+}
+
+float LoaderApp::Badge(ImDrawList* draw_list, const ImVec2& top_left, const char* text, ImU32 color,
+                       float height) const
+{
+    const float font_size = font_ui_->FontSize * 0.74f;
+    const ImVec2 text_size = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text);
+    const float width = text_size.x + S(14.0f);
+    const ImVec2 bottom_right(top_left.x + width, top_left.y + height);
+    draw_list->AddRectFilled(top_left, bottom_right, WithAlpha(color, 26), height * 0.5f);
+    draw_list->AddRect(top_left, bottom_right, WithAlpha(color, 80), height * 0.5f, 0, 1.0f);
+    draw_list->AddText(font_ui_, font_size,
+                       ImVec2(top_left.x + S(7.0f), top_left.y + (height - text_size.y) * 0.5f), color, text);
+    return width;
+}
+
+float LoaderApp::SectionLabel(ImDrawList* draw_list, const ImVec2& pos, const char* text) const
+{
+    const float font_size = font_ui_->FontSize * 0.76f;
+    const ImVec2 text_size = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, text);
+    draw_list->AddText(font_ui_, font_size, pos, ColTextDim, text);
+    return text_size.x;
+}
+
+void LoaderApp::DrawCheckGlyph(ImDrawList* draw_list, const ImVec2& top_left, float box_size, bool checked,
+                               bool hovered) const
+{
+    const ImVec2 bottom_right(top_left.x + box_size, top_left.y + box_size);
+    if (checked)
+    {
+        draw_list->AddRectFilled(top_left, bottom_right, ColAccent, S(4.0f));
+        const ImVec2 p1(top_left.x + box_size * 0.24f, top_left.y + box_size * 0.52f);
+        const ImVec2 p2(top_left.x + box_size * 0.43f, top_left.y + box_size * 0.71f);
+        const ImVec2 p3(top_left.x + box_size * 0.77f, top_left.y + box_size * 0.30f);
+        draw_list->AddLine(p1, p2, ColAccentInk, S(2.0f));
+        draw_list->AddLine(p2, p3, ColAccentInk, S(2.0f));
+    }
+    else
+    {
+        draw_list->AddRectFilled(top_left, bottom_right, hovered ? IM_COL32(24, 24, 32, 255) : IM_COL32(12, 12, 17, 255),
+                                 S(4.0f));
+        draw_list->AddRect(top_left, bottom_right, hovered ? ColBorderHi : IM_COL32(48, 48, 62, 255), S(4.0f), 0,
+                           1.0f);
+    }
+}
+
+std::string LoaderApp::Ellipsize(const std::string& text, float max_width, float font_size) const
+{
+    return EllipsizeWithFont(font_ui_, font_size > 0.0f ? font_size : font_ui_->FontSize, text, max_width);
+}
+
+// ===========================================================================
+// Layout
+// ===========================================================================
+
+void LoaderApp::BuildUi()
+{
+    const ImVec2 display = ImGui::GetIO().DisplaySize;
+    const float width = display.x;
+    const float height = display.y;
+
+    const uint64_t now = GetTickCount64();
+    if (now >= next_refresh_tick_)
+    {
+        RefreshProcesses();
+        RefreshInstances();
+        next_refresh_tick_ = now + kRefreshIntervalMs;
+    }
+    if (shared_->last_inject_state.load() == 0)
+    {
+        pending_select_pid_ = 0;
+        pending_select_until_ = 0;
+    }
+    if (pending_select_pid_ != 0 && pending_select_until_ != 0 && now >= pending_select_until_)
+    {
+        pending_select_pid_ = 0;
+        pending_select_until_ = 0;
+    }
+
+    const size_t revision = shared_->log.revision();
+    if (revision != log_revision_)
+    {
+        log_view_ = shared_->log.snapshot();
+        log_revision_ = revision;
+        if (auto_scroll_)
+            log_scroll_to_bottom_ = true;
+    }
+
+    ImGui::SetNextWindowPos(ImVec2(0.0f, 0.0f));
+    ImGui::SetNextWindowSize(display);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::Begin("##Aurion_root", nullptr,
+                 ImGuiWindowFlags_NoDecoration | ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
+                     ImGuiWindowFlags_NoScrollWithMouse | ImGuiWindowFlags_NoSavedSettings |
+                     ImGuiWindowFlags_NoBringToFrontOnFocus);
+    ImGui::PopStyleVar();
+
+    const float top_height = S(56.0f);
+    const float status_height = S(28.0f);
+    const float sidebar_width = std::min<float>(S(346.0f), width * 0.38f);
+    const float body_height = height - top_height - status_height;
+
+    BuildTopBar(ImVec2(0.0f, 0.0f), ImVec2(width, top_height));
+    BuildSidebar(ImVec2(0.0f, top_height), ImVec2(sidebar_width, body_height));
+    BuildMain(ImVec2(sidebar_width + 1.0f, top_height), ImVec2(width - sidebar_width - 1.0f, body_height));
+    BuildStatusBar(ImVec2(0.0f, height - status_height), ImVec2(width, status_height));
+    BuildModals();
+    HandleShortcuts();
+
+    ImGui::End();
+}
+
+void LoaderApp::HandleShortcuts()
+{
+    if (open_confirm_ || modal_open_ || pending_ != PendingAction::None || dll_input_active_)
+        return;
+    const ImGuiIO& io = ImGui::GetIO();
+    const bool ctrl = io.KeyCtrl && !io.KeyAlt;
+    if (!ctrl)
+        return;
+    if (ImGui::IsKeyPressed(ImGuiKey_O, false))
+    {
+        RequestAction(PendingAction::OpenScript);
+        return;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_S, false))
+    {
+        SaveScript(io.KeyShift);
+        return;
+    }
+    if (ImGui::IsKeyPressed(ImGuiKey_Enter, false) || ImGui::IsKeyPressed(ImGuiKey_KeypadEnter, false))
+        StartExecute();
+}
+
+void LoaderApp::BuildTopBar(const ImVec2& pos, const ImVec2& size)
+{
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 origin(ImGui::GetWindowPos().x + pos.x, ImGui::GetWindowPos().y + pos.y);
+    const ImVec2 end(origin.x + size.x, origin.y + size.y);
+    draw_list->AddRectFilled(origin, end, ColPanel);
+    draw_list->AddLine(ImVec2(origin.x, end.y), end, ColBorder, 1.0f);
+
+    const float mid_y = origin.y + size.y * 0.5f;
+
+    // Logo mark: rounded tile with a diamond cut-out.
+    const float mark = S(28.0f);
+    const ImVec2 mark_pos(origin.x + S(18.0f), mid_y - mark * 0.5f);
+    const ImVec2 mark_end(mark_pos.x + mark, mark_pos.y + mark);
+    draw_list->AddRectFilled(mark_pos, mark_end, WithAlpha(ColAccent, 30), S(8.0f));
+    draw_list->AddRect(mark_pos, mark_end, WithAlpha(ColAccent, 110), S(8.0f), 0, 1.0f);
+    const ImVec2 center(mark_pos.x + mark * 0.5f, mark_pos.y + mark * 0.5f);
+    const float radius = mark * 0.24f;
+    draw_list->AddQuadFilled(ImVec2(center.x, center.y - radius), ImVec2(center.x + radius, center.y),
+                             ImVec2(center.x, center.y + radius), ImVec2(center.x - radius, center.y), ColAccent);
+    draw_list->AddCircleFilled(center, radius * 0.34f, ColAccentInk, 12);
+
+    // Wordmark + version.
+    const float bold_size = font_bold_->FontSize;
+    const ImVec2 brand_size = font_bold_->CalcTextSizeA(bold_size, FLT_MAX, 0.0f, "Aurion");
+    float text_x = mark_end.x + S(11.0f);
+    draw_list->AddText(font_bold_, bold_size, ImVec2(text_x, mid_y - brand_size.y * 0.5f), ColText, "Aurion");
+    text_x += brand_size.x + S(6.0f);
+    const ImVec2 sub_size = font_bold_->CalcTextSizeA(bold_size, FLT_MAX, 0.0f, "Loader");
+    draw_list->AddText(font_bold_, bold_size, ImVec2(text_x, mid_y - sub_size.y * 0.5f), ColTextDim, "Loader");
+    text_x += sub_size.x + S(12.0f);
+    const std::string version = std::string("v") + kLoaderVersion;
+    const float tiny_size = font_ui_->FontSize * 0.76f;
+    const ImVec2 version_size = font_ui_->CalcTextSizeA(tiny_size, FLT_MAX, 0.0f, version.c_str());
+    draw_list->AddText(font_ui_, tiny_size, ImVec2(text_x, mid_y - version_size.y * 0.5f), ColTextFaint,
+                       version.c_str());
+
+    // Status chips, laid out right to left.
+    struct Chip
+    {
+        std::string label;
+        std::string value;
+        ImU32 dot;
+    };
+    std::vector<Chip> chips;
+    chips.push_back({"ROBLOX", std::to_string(processes_.size()), processes_.empty() ? ColTextFaint : ColSuccess});
+    chips.push_back({"INSTANCES", std::to_string(instances_.size()), instances_.empty() ? ColTextFaint : ColAccent});
+    chips.push_back({"ACCESS", elevated_ ? "admin" : "limited", elevated_ ? ColSuccess : ColWarn});
+
+    const float label_size = font_ui_->FontSize * 0.76f;
+    const float value_size = font_ui_->FontSize * 0.9f;
+    const float chip_height = S(28.0f);
+    const float dot_radius = S(3.2f);
+    float cursor_x = end.x - S(16.0f);
+    for (int i = static_cast<int>(chips.size()) - 1; i >= 0; --i)
+    {
+        const Chip& chip = chips[static_cast<size_t>(i)];
+        const float label_width = font_ui_->CalcTextSizeA(label_size, FLT_MAX, 0.0f, chip.label.c_str()).x;
+        const float value_width = font_ui_->CalcTextSizeA(value_size, FLT_MAX, 0.0f, chip.value.c_str()).x;
+        const float inner_pad = S(11.0f);
+        const float chip_width = inner_pad * 2.0f + dot_radius * 2.0f + S(7.0f) + label_width + S(6.0f) + value_width;
+        const ImVec2 chip_pos(cursor_x - chip_width, mid_y - chip_height * 0.5f);
+        const ImVec2 chip_end(chip_pos.x + chip_width, chip_pos.y + chip_height);
+        draw_list->AddRectFilled(chip_pos, chip_end, IM_COL32(15, 15, 20, 255), chip_height * 0.5f);
+        draw_list->AddRect(chip_pos, chip_end, ColBorder, chip_height * 0.5f, 0, 1.0f);
+
+        const ImVec2 dot_pos(chip_pos.x + inner_pad + dot_radius, mid_y);
+        draw_list->AddCircleFilled(dot_pos, dot_radius, chip.dot, 12);
+        const float label_x = dot_pos.x + dot_radius + S(7.0f);
+        const ImVec2 label_text = font_ui_->CalcTextSizeA(label_size, FLT_MAX, 0.0f, chip.label.c_str());
+        draw_list->AddText(font_ui_, label_size, ImVec2(label_x, mid_y - label_text.y * 0.5f), ColTextFaint,
+                           chip.label.c_str());
+        const float value_x = label_x + label_width + S(6.0f);
+        const ImVec2 value_text = font_ui_->CalcTextSizeA(value_size, FLT_MAX, 0.0f, chip.value.c_str());
+        draw_list->AddText(font_ui_, value_size, ImVec2(value_x, mid_y - value_text.y * 0.5f), ColText,
+                           chip.value.c_str());
+        cursor_x -= chip_width + S(8.0f);
+    }
+}
+
+void LoaderApp::BuildSidebar(const ImVec2& pos, const ImVec2& size)
+{
+    ImGui::SetCursorPos(pos);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Vec4(IM_COL32(9, 9, 12, 255)));
+    ImGui::BeginChild("##sidebar", size, false,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetWindowPos();
+    const float pad = S(14.0f);
+    const float content_width = size.x - pad * 2.0f;
+    const float row_head = S(26.0f);
+    float y = pad;
+
+    // ---- Roblox processes ----
+    SectionLabel(draw_list, ImVec2(origin.x + pad, origin.y + y + S(3.0f)), "ROBLOX PROCESS");
+    {
+        const ImVec2 button_size = ButtonSize("Refresh", Icon::kRefresh, S(24.0f));
+        ImGui::SetCursorPos(ImVec2(size.x - pad - button_size.x, y));
+        if (Button("##refresh", "Refresh", button_size, ButtonKind::Ghost, true, Icon::kRefresh))
+        {
+            RefreshProcesses();
+            RefreshInstances();
+            next_refresh_tick_ = GetTickCount64() + kRefreshIntervalMs;
+        }
+    }
+    y += row_head;
+
+    const size_t max_process_rows = 3;
+    const float process_row_height = S(54.0f);
+    const float process_list_height =
+        processes_.empty()
+            ? S(76.0f)
+            : process_row_height * static_cast<float>(std::min<size_t>(processes_.size(), max_process_rows)) + S(8.0f);
+
+    ImGui::SetCursorPos(ImVec2(pad, y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Vec4(ColInput));
+    {
+        ImGuiWindowFlags list_flags = ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove;
+        if (processes_.size() <= max_process_rows)
+            list_flags |= ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse;
+        ImGui::BeginChild("##processes", ImVec2(content_width, process_list_height), true, list_flags);
+    }
+    {
+        ImDrawList* list_draw = ImGui::GetWindowDrawList();
+        const ImVec2 list_origin = ImGui::GetWindowPos();
+        const float list_width = ImGui::GetWindowSize().x;
+        const float font_size = font_ui_->FontSize;
+        if (processes_.empty())
+        {
+            const char* line1 = "No Roblox process found";
+            const char* line2 = "Start Roblox, then press Refresh.";
+            const ImVec2 size1 = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, line1);
+            const ImVec2 size2 = font_ui_->CalcTextSizeA(font_size * 0.82f, FLT_MAX, 0.0f, line2);
+            const float center_x = list_origin.x + list_width * 0.5f;
+            const float center_y = list_origin.y + process_list_height * 0.5f;
+            list_draw->AddText(font_ui_, font_size, ImVec2(center_x - size1.x * 0.5f, center_y - size1.y - S(1.0f)),
+                               ColTextDim, line1);
+            list_draw->AddText(font_ui_, font_size * 0.82f,
+                               ImVec2(center_x - size2.x * 0.5f, center_y + S(2.0f)), ColTextFaint, line2);
+        }
+        else
+        {
+            uint32_t double_click_pid = 0;
+            const float row_width = list_width - S(8.0f);
+            const float bar_height = process_row_height - S(2.0f);
+            for (size_t i = 0; i < processes_.size(); ++i)
+            {
+                const RobloxProcess& process = processes_[i];
+                const float local_y = S(4.0f) + static_cast<float>(i) * process_row_height;
+                ImGui::PushID(static_cast<int>(process.pid));
+                ImGui::SetCursorPos(ImVec2(S(4.0f), local_y));
+                const bool clicked = ImGui::InvisibleButton("##process_row", ImVec2(row_width, bar_height));
+                const bool hovered = ImGui::IsItemHovered();
+                if (hovered && ImGui::IsMouseDoubleClicked(ImGuiMouseButton_Left))
+                    double_click_pid = process.pid;
+                ImGui::PopID();
+                if (clicked)
+                    selected_pid_ = process.pid;
+
+                const ImVec2 row_pos(list_origin.x + S(4.0f), list_origin.y + local_y);
+                const ImVec2 row_end(row_pos.x + row_width, row_pos.y + bar_height);
+                const bool selected = selected_pid_ == process.pid;
+                const bool injected = IsPidInjected(process.pid);
+                if (selected)
+                    list_draw->AddRectFilled(row_pos, row_end, WithAlpha(ColAccent, 26), S(6.0f));
+                else if (hovered)
+                    list_draw->AddRectFilled(row_pos, row_end, IM_COL32(255, 255, 255, 9), S(6.0f));
+                if (selected)
+                    list_draw->AddRectFilled(row_pos, ImVec2(row_pos.x + S(3.0f), row_end.y), ColAccent, S(2.0f));
+
+                const float text_x = row_pos.x + S(13.0f);
+                const float text_y = row_pos.y + S(8.0f);
+                char pid_text[40]{};
+                snprintf(pid_text, sizeof(pid_text), "PID %lu", static_cast<unsigned long>(process.pid));
+                list_draw->AddText(font_ui_, font_size, ImVec2(text_x, text_y), ColText, pid_text);
+                const float pid_width = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, pid_text).x;
+
+                if (!process.versionHash.empty())
+                {
+                    const std::string ver =
+                        Utf8FromWide(process.versionHash.substr(0, std::min<size_t>(8, process.versionHash.size())));
+                    const float ver_size = font_size * 0.74f;
+                    const ImVec2 ver_text = font_ui_->CalcTextSizeA(ver_size, FLT_MAX, 0.0f, ver.c_str());
+                    const float chip_height = ver_text.y + S(6.0f);
+                    const ImVec2 chip_pos(text_x + pid_width + S(8.0f), text_y + S(1.0f));
+                    const ImVec2 chip_end(chip_pos.x + ver_text.x + S(12.0f), chip_pos.y + chip_height);
+                    list_draw->AddRectFilled(chip_pos, chip_end, IM_COL32(22, 22, 29, 255), S(4.0f));
+                    list_draw->AddText(font_ui_, ver_size,
+                                       ImVec2(chip_pos.x + S(6.0f), chip_pos.y + (chip_height - ver_text.y) * 0.5f),
+                                       ColTextDim, ver.c_str());
+                }
+
+                const char* badge_text = injected ? "INJECTED" : "READY";
+                const ImU32 badge_color = injected ? ColSuccess : ColTextDim;
+                const float badge_height = font_size * 0.74f + S(8.0f);
+                Badge(list_draw,
+                      ImVec2(row_end.x - S(10.0f) - BadgeWidth(badge_text), text_y), badge_text, badge_color,
+                      badge_height);
+
+                const std::wstring window_title =
+                    process.windowTitle.empty() ? std::wstring(L"No visible window") : process.windowTitle;
+                const std::string title_text =
+                    EllipsizeWithFont(font_ui_, font_size * 0.84f, Utf8FromWide(window_title),
+                                      row_width - S(13.0f) - S(12.0f));
+                list_draw->AddText(font_ui_, font_size * 0.84f, ImVec2(text_x, text_y + S(26.0f)), ColTextDim,
+                                   title_text.c_str());
+            }
+
+            if (double_click_pid != 0 && !shared_->busy.load() && !IsPidInjected(double_click_pid) &&
+                pending_select_pid_ != double_click_pid)
+            {
+                bool dll_exists = false;
+                uint64_t dll_size = 0;
+                std::string dll_size_text;
+                DllFileState(dll_exists, dll_size, dll_size_text);
+                if (dll_exists)
+                    StartInject(double_click_pid);
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+    y += process_list_height + S(14.0f);
+
+    // ---- Module ----
+    SectionLabel(draw_list, ImVec2(origin.x + pad, origin.y + y + S(3.0f)), "MODULE");
+    y += row_head;
+
+    const float input_height = S(34.0f);
+    const float browse_width = S(78.0f);
+    const float input_width = content_width - browse_width - S(8.0f);
+    ImGui::SetCursorPos(ImVec2(pad, y));
+    ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,
+                        ImVec2(S(10.0f), (input_height - font_ui_->FontSize) * 0.5f));
+    ImGui::PushStyleColor(ImGuiCol_FrameBg, Vec4(ColInput));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgHovered, Vec4(IM_COL32(11, 11, 15, 255)));
+    ImGui::PushStyleColor(ImGuiCol_FrameBgActive, Vec4(IM_COL32(10, 10, 14, 255)));
+    ImGui::SetNextItemWidth(input_width);
+    const bool edited = ImGui::InputTextWithHint("##dll_path", "Path to Module.dll", dll_buffer_, sizeof(dll_buffer_));
+    const bool input_active = ImGui::IsItemActive();
+    dll_input_active_ = input_active;
+    const bool input_hovered = ImGui::IsItemHovered();
+    const ImVec2 input_min = ImGui::GetItemRectMin();
+    const ImVec2 input_max = ImGui::GetItemRectMax();
+    ImGui::PopStyleColor(3);
+    ImGui::PopStyleVar();
+    draw_list->AddRect(input_min, input_max,
+                       input_active ? WithAlpha(ColAccent, 170) : input_hovered ? ColBorderHi : ColBorder, S(6.0f), 0,
+                       1.0f);
+    if (edited)
+    {
+        dll_path_ = WideFromUtf8(dll_buffer_);
+        config_.dllPath = dll_path_;
+    }
+
+    ImGui::SetCursorPos(ImVec2(pad + input_width + S(8.0f), y));
+    if (Button("##browse_dll", "Browse", ImVec2(browse_width, input_height), ButtonKind::Normal))
+    {
+        std::wstring picked = dll_path_;
+        if (PickOpenFile(hwnd_, FileKind::Dll, picked))
+        {
+            SetDllPath(picked);
+            SaveConfig(config_);
+            shared_->log.add(LogLevel::Info, "Module DLL set to " + Utf8FromWide(picked));
+        }
+    }
+    y += input_height + S(8.0f);
+
+    bool dll_exists = false;
+    uint64_t dll_size = 0;
+    std::string dll_size_text;
+    DllFileState(dll_exists, dll_size, dll_size_text);
+    {
+        const float info_size = font_ui_->FontSize * 0.82f;
+        const std::string info =
+            dll_exists ? "File found \u00B7 " + dll_size_text : "File not found \u2014 pick the built Module.dll";
+        draw_list->AddText(font_ui_, info_size, ImVec2(origin.x + pad + S(2.0f), origin.y + y),
+                           dll_exists ? ColTextDim : ColWarn, info.c_str());
+    }
+    y += S(24.0f);
+
+    const bool busy = shared_->busy.load();
+    bool target_injected = false;
+    for (const RobloxProcess& process : processes_)
+    {
+        if (process.pid == selected_pid_)
+        {
+            target_injected = IsPidInjected(process.pid);
+            break;
+        }
+    }
+    const bool has_target = selected_pid_ != 0;
+    const bool awaiting_registration =
+        has_target && !target_injected && pending_select_pid_ == selected_pid_ && pending_select_until_ != 0;
+    const bool can_inject = has_target && dll_exists && !busy && !target_injected && !awaiting_registration;
+    const char* inject_label = "Inject Module.dll";
+    if (busy)
+        inject_label = static_cast<BusyKind>(shared_->busy_kind.load()) == BusyKind::Inject ? "Injecting..." : "Busy...";
+    else if (!has_target)
+        inject_label = "Select a Roblox process";
+    else if (target_injected)
+        inject_label = "Already injected";
+    else if (awaiting_registration)
+        inject_label = "Waiting for instance...";
+    else if (!dll_exists)
+        inject_label = "Module.dll not found";
+
+    ImGui::SetCursorPos(ImVec2(pad, y));
+    if (Button("##inject", inject_label, ImVec2(content_width, S(40.0f)),
+               can_inject ? ButtonKind::Primary : ButtonKind::Normal, can_inject))
+    {
+        StartInject(selected_pid_);
+    }
+    y += S(40.0f) + S(9.0f);
+
+    const int inject_state = shared_->last_inject_state.load();
+    if (inject_state >= 0)
+    {
+        const std::string message = Ellipsize(LastInjectMessage(), content_width - S(4.0f), font_ui_->FontSize * 0.82f);
+        draw_list->AddText(font_ui_, font_ui_->FontSize * 0.82f, ImVec2(origin.x + pad + S(2.0f), origin.y + y),
+                           inject_state == 1 ? ColSuccess : ColError, message.c_str());
+    }
+    y += S(24.0f);
+
+    // ---- Instances ----
+    {
+        const float label_width =
+            SectionLabel(draw_list, ImVec2(origin.x + pad, origin.y + y + S(3.0f)), "INSTANCES");
+        const float tiny_size = font_ui_->FontSize * 0.76f;
+        const std::string count_text = std::to_string(instances_.size());
+        draw_list->AddText(font_ui_, tiny_size,
+                           ImVec2(origin.x + pad + label_width + S(8.0f), origin.y + y + S(3.0f)), ColTextFaint,
+                           count_text.c_str());
+
+        float mini_x = size.x - pad;
+        {
+            const char* ping_label = "Ping";
+            const float width = TextSize(ping_label).x + S(18.0f);
+            mini_x -= width;
+            ImGui::SetCursorPos(ImVec2(mini_x, y - S(1.0f)));
+            if (MiniButton("##ping", ping_label, !busy && !instances_.empty()))
+                StartPing();
+            mini_x -= S(4.0f);
+        }
+        {
+            const bool all_selected =
+                !instances_.empty() && selected_instances_.size() >= instances_.size();
+            const char* toggle_label = all_selected ? "None" : "All";
+            const float width = TextSize(toggle_label).x + S(18.0f);
+            mini_x -= width;
+            ImGui::SetCursorPos(ImVec2(mini_x, y - S(1.0f)));
+            if (MiniButton("##toggle_all", toggle_label, !instances_.empty()))
+            {
+                if (all_selected)
+                {
+                    selected_instances_.clear();
+                }
+                else
+                {
+                    for (const InstanceRecord& instance : instances_)
+                        selected_instances_.insert(instance.id);
+                }
+            }
+        }
+    }
+    y += row_head;
+
+    const float instances_height = std::max<float>(size.y - pad - y, S(84.0f));
+    ImGui::SetCursorPos(ImVec2(pad, y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Vec4(ColInput));
+    ImGui::BeginChild("##instances", ImVec2(content_width, instances_height), true,
+                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+    {
+        ImDrawList* list_draw = ImGui::GetWindowDrawList();
+        const ImVec2 list_origin = ImGui::GetWindowPos();
+        const float list_width = ImGui::GetContentRegionAvail().x;
+        const float font_size = font_ui_->FontSize;
+        const float row_height = S(50.0f);
+        if (instances_.empty())
+        {
+            const char* line1 = "No active instances";
+            const char* line2 = "Inject Module.dll to register one.";
+            const ImVec2 size1 = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, line1);
+            const ImVec2 size2 = font_ui_->CalcTextSizeA(font_size * 0.82f, FLT_MAX, 0.0f, line2);
+            const float center_x = list_origin.x + list_width * 0.5f;
+            const float center_y = list_origin.y + S(48.0f);
+            list_draw->AddText(font_ui_, font_size, ImVec2(center_x - size1.x * 0.5f, center_y - size1.y - S(1.0f)),
+                               ColTextDim, line1);
+            list_draw->AddText(font_ui_, font_size * 0.82f,
+                               ImVec2(center_x - size2.x * 0.5f, center_y + S(2.0f)), ColTextFaint, line2);
+        }
+        else
+        {
+            const float row_width = list_width - S(8.0f);
+            const float bar_height = row_height - S(2.0f);
+            for (size_t i = 0; i < instances_.size(); ++i)
+            {
+                const InstanceRecord& instance = instances_[i];
+                const float local_y = S(4.0f) + static_cast<float>(i) * row_height;
+                bool checked = selected_instances_.count(instance.id) != 0;
+                ImGui::PushID(instance.id.c_str());
+                ImGui::SetCursorPos(ImVec2(S(4.0f), local_y));
+                const bool clicked = ImGui::InvisibleButton("##instance_row", ImVec2(row_width, bar_height));
+                const bool hovered = ImGui::IsItemHovered();
+                ImGui::PopID();
+                if (clicked)
+                {
+                    if (checked)
+                        selected_instances_.erase(instance.id);
+                    else
+                        selected_instances_.insert(instance.id);
+                    checked = !checked;
+                }
+
+                const ImVec2 row_pos(list_origin.x + S(4.0f), list_origin.y + local_y);
+                const ImVec2 row_end(row_pos.x + row_width, row_pos.y + bar_height);
+                if (hovered)
+                    list_draw->AddRectFilled(row_pos, row_end, IM_COL32(255, 255, 255, 8), S(6.0f));
+
+                const float box_size = S(16.0f);
+                DrawCheckGlyph(list_draw,
+                               ImVec2(row_pos.x + S(12.0f), row_pos.y + (bar_height - box_size) * 0.5f), box_size,
+                               checked, hovered);
+
+                const float text_x = row_pos.x + S(40.0f);
+                const float text_y = row_pos.y + S(7.0f);
+                char pid_text[40]{};
+                snprintf(pid_text, sizeof(pid_text), "PID %lu", static_cast<unsigned long>(instance.pid));
+                list_draw->AddText(font_ui_, font_size, ImVec2(text_x, text_y), ColText, pid_text);
+                if (!instance.username.empty())
+                {
+                    const float pid_width = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, pid_text).x;
+                    const std::string user =
+                        EllipsizeWithFont(font_ui_, font_size * 0.86f, instance.username,
+                                          row_end.x - S(12.0f) - (text_x + pid_width + S(8.0f)));
+                    list_draw->AddText(font_ui_, font_size * 0.86f,
+                                       ImVec2(text_x + pid_width + S(8.0f), text_y + S(1.0f)), ColTextDim,
+                                       user.c_str());
+                }
+
+                std::string meta = "port " + std::to_string(instance.port);
+                if (!instance.placeId.empty() && instance.placeId != "0")
+                    meta += " \u00B7 place " + instance.placeId;
+                meta += " \u00B7 " + (instance.version.empty() ? std::string("Aurion") : "Aurion " + instance.version);
+                meta = EllipsizeWithFont(font_ui_, font_size * 0.8f, meta, row_width - S(40.0f) - S(12.0f));
+                list_draw->AddText(font_ui_, font_size * 0.8f, ImVec2(text_x, text_y + S(24.0f)), ColTextFaint,
+                                   meta.c_str());
+            }
+        }
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+
+    ImGui::EndChild();
+}
+
+void LoaderApp::BuildMain(const ImVec2& pos, const ImVec2& size)
+{
+    ImGui::SetCursorPos(pos);
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Vec4(ColBg));
+    ImGui::BeginChild("##main", size, false,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 origin = ImGui::GetWindowPos();
+    const float pad = S(16.0f);
+    const float content_width = size.x - pad * 2.0f;
+    const float content_height = size.y - pad * 2.0f;
+    const float control_height = S(34.0f);
+    const bool busy = shared_->busy.load();
+    float y = pad;
+
+    // ---- Toolbar: [file name] ......... [Open][Save][Save As][Clear] [Selected|All] [Execute] ----
+    const ImVec2 execute_size = ButtonSize("Execute", Icon::kPlay, control_height);
+    const ImVec2 clear_size = ButtonSize("Clear", Icon::kDelete, control_height);
+    const ImVec2 save_as_size = ButtonSize("Save As", nullptr, control_height);
+    const ImVec2 save_size = ButtonSize("Save", Icon::kSave, control_height);
+    const ImVec2 open_size = ButtonSize("Open", Icon::kOpen, control_height);
+    const float seg_gap = S(2.0f);
+    const float seg_left_width = TextSize("Selected").x + S(24.0f);
+    const float seg_right_width = TextSize("All").x + S(24.0f);
+    const float seg_width = seg_left_width + seg_gap + seg_right_width;
+
+    float right_x = pad + content_width;
+    right_x -= execute_size.x;
+    const float execute_x = right_x;
+    right_x -= S(10.0f);
+    const float seg_x = right_x - seg_width;
+    right_x = seg_x - S(12.0f);
+    right_x -= clear_size.x;
+    const float clear_x = right_x;
+    right_x -= S(6.0f);
+    right_x -= save_as_size.x;
+    const float save_as_x = right_x;
+    right_x -= S(6.0f);
+    right_x -= save_size.x;
+    const float save_x = right_x;
+    right_x -= S(6.0f);
+    right_x -= open_size.x;
+    const float open_x = right_x;
+
+    {
+        const float name_x = pad + S(2.0f);
+        const float name_max = open_x - S(14.0f) - name_x;
+        const float name_font_size = font_bold_->FontSize * 0.94f;
+        const std::string display =
+            EllipsizeWithFont(font_bold_, name_font_size, script_name_, std::max<float>(name_max - S(14.0f), S(20.0f)));
+        const ImVec2 name_size = font_bold_->CalcTextSizeA(name_font_size, FLT_MAX, 0.0f, display.c_str());
+        draw_list->AddText(font_bold_, name_font_size,
+                           ImVec2(origin.x + name_x, origin.y + y + (control_height - name_size.y) * 0.5f), ColText,
+                           display.c_str());
+        if (dirty_)
+            draw_list->AddCircleFilled(
+                ImVec2(origin.x + name_x + name_size.x + S(8.0f), origin.y + y + control_height * 0.5f), S(3.2f),
+                ColAccent, 12);
+    }
+
+    ImGui::SetCursorPos(ImVec2(open_x, y));
+    if (Button("##open_script", "Open", open_size, ButtonKind::Normal, true, Icon::kOpen))
+        RequestAction(PendingAction::OpenScript);
+    ImGui::SetCursorPos(ImVec2(save_x, y));
+    if (Button("##save_script", "Save", save_size, ButtonKind::Normal, true, Icon::kSave))
+        SaveScript(false);
+    ImGui::SetCursorPos(ImVec2(save_as_x, y));
+    if (Button("##save_as_script", "Save As", save_as_size, ButtonKind::Normal))
+        SaveScript(true);
+    ImGui::SetCursorPos(ImVec2(clear_x, y));
+    if (Button("##clear_script", "Clear", clear_size, ButtonKind::Danger, true, Icon::kDelete))
+        RequestAction(PendingAction::ClearScript);
+    ImGui::SetCursorPos(ImVec2(seg_x, y));
+    {
+        const int clicked = Segmented("##target_mode", target_all_ ? 1 : 0, "Selected", "All", control_height);
+        if (clicked == 0)
+            target_all_ = false;
+        else if (clicked == 1)
+            target_all_ = true;
+    }
+    ImGui::SetCursorPos(ImVec2(execute_x, y));
+    if (Button("##execute", "Execute", execute_size, ButtonKind::Primary, !busy, Icon::kPlay))
+        StartExecute();
+
+    y += control_height + S(12.0f);
+
+    // ---- Editor + output geometry ----
+    const float output_header_height = S(26.0f);
+    const float output_total_height = std::clamp(content_height * 0.27f, S(150.0f), S(250.0f));
+    const float output_body_height = output_total_height - output_header_height - S(6.0f);
+    const float output_y = pad + content_height - output_total_height;
+    const float editor_height = output_y - S(12.0f) - y;
+
+    // ---- Code editor ----
+    ImGui::SetCursorPos(ImVec2(pad, y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Vec4(IM_COL32(9, 9, 11, 255)));
+    ImGui::BeginChild("##editor_shell", ImVec2(content_width, editor_height), true,
+                      ImGuiWindowFlags_NoScrollbar | ImGuiWindowFlags_NoScrollWithMouse |
+                          ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+    {
+        ImGui::PushFont(font_mono_);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(8.0f), S(8.0f)));
+        editor_.Render("##Aurion_code", ImVec2(content_width, editor_height), false);
+        ImGui::PopStyleVar();
+        ImGui::PopFont();
+        if (editor_.IsTextChanged())
+            dirty_ = true;
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar();
+
+    // ---- Output header ----
+    {
+        const float label_width = SectionLabel(draw_list, ImVec2(origin.x + pad + S(2.0f), origin.y + output_y + S(5.0f)), "OUTPUT");
+        const float tiny_size = font_ui_->FontSize * 0.76f;
+        const std::string count_text = std::to_string(log_view_.size());
+        draw_list->AddText(font_ui_, tiny_size,
+                           ImVec2(origin.x + pad + S(2.0f) + label_width + S(8.0f), origin.y + output_y + S(5.0f)),
+                           ColTextFaint, count_text.c_str());
+
+        const float mid_y = output_y + output_header_height * 0.5f;
+        const char* clear_label = "Clear";
+        const float clear_width = TextSize(clear_label).x + S(18.0f);
+        const float clear_log_x = pad + content_width - clear_width;
+        ImGui::SetCursorPos(ImVec2(clear_log_x, mid_y - S(11.0f)));
+        if (MiniButton("##clear_log", clear_label))
+        {
+            shared_->log.clear();
+            log_scroll_to_bottom_ = true;
+        }
+
+        const ImVec2 follow_label = TextSize("Follow");
+        const float follow_width = S(15.0f) + S(7.0f) + follow_label.x;
+        ImGui::SetCursorPos(ImVec2(clear_log_x - S(12.0f) - follow_width, mid_y - S(11.0f)));
+        if (Checkbox("##follow_log", auto_scroll_, "Follow"))
+        {
+            auto_scroll_ = !auto_scroll_;
+            config_.autoScroll = auto_scroll_;
+            if (auto_scroll_)
+                log_scroll_to_bottom_ = true;
+        }
+    }
+
+    // ---- Output log ----
+    const float log_y = output_y + output_header_height + S(6.0f);
+    ImGui::SetCursorPos(ImVec2(pad, log_y));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(12.0f), S(9.0f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(0.0f, S(3.0f)));
+    ImGui::PushStyleColor(ImGuiCol_ChildBg, Vec4(ColInput));
+    ImGui::BeginChild("##output_log", ImVec2(content_width, output_body_height), true,
+                      ImGuiWindowFlags_NoSavedSettings | ImGuiWindowFlags_NoMove);
+    {
+        ImGui::PushFont(font_mono_);
+        if (log_view_.empty())
+        {
+            ImGui::PushStyleColor(ImGuiCol_Text, Vec4(ColTextFaint));
+            ImGui::TextUnformatted("No output yet. Inject Module.dll, then run a script with Ctrl+Enter.");
+            ImGui::PopStyleColor();
+        }
+        else
+        {
+            for (const LogEntry& entry : log_view_)
+            {
+                ImGui::PushStyleColor(ImGuiCol_Text, Vec4(ColTextFaint));
+                ImGui::TextUnformatted(entry.time.c_str());
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0.0f, S(10.0f));
+
+                const char* tag = "INFO";
+                ImU32 tag_color = ColTextDim;
+                ImU32 body_color = ColTextSoft;
+                switch (entry.level)
+                {
+                case LogLevel::Success:
+                    tag = " OK ";
+                    tag_color = ColSuccess;
+                    body_color = ColText;
+                    break;
+                case LogLevel::Warn:
+                    tag = "WARN";
+                    tag_color = ColWarn;
+                    body_color = IM_COL32(232, 213, 163, 255);
+                    break;
+                case LogLevel::Error:
+                    tag = " ERR";
+                    tag_color = ColError;
+                    body_color = IM_COL32(255, 176, 170, 255);
+                    break;
+                case LogLevel::Info:
+                default:
+                    break;
+                }
+                ImGui::PushStyleColor(ImGuiCol_Text, Vec4(tag_color));
+                ImGui::TextUnformatted(tag);
+                ImGui::PopStyleColor();
+                ImGui::SameLine(0.0f, S(10.0f));
+                ImGui::PushStyleColor(ImGuiCol_Text, Vec4(body_color));
+                ImGui::PushTextWrapPos(0.0f);
+                ImGui::TextUnformatted(entry.text.c_str(), entry.text.c_str() + entry.text.size());
+                ImGui::PopTextWrapPos();
+                ImGui::PopStyleColor();
+            }
+        }
+        if (log_scroll_to_bottom_)
+        {
+            ImGui::SetScrollY(ImGui::GetScrollMaxY());
+            log_scroll_to_bottom_ = false;
+        }
+        ImGui::PopFont();
+    }
+    ImGui::EndChild();
+    ImGui::PopStyleColor();
+    ImGui::PopStyleVar(2);
+
+    ImGui::EndChild();
+}
+
+void LoaderApp::BuildStatusBar(const ImVec2& pos, const ImVec2& size)
+{
+    ImDrawList* draw_list = ImGui::GetWindowDrawList();
+    const ImVec2 origin(ImGui::GetWindowPos().x + pos.x, ImGui::GetWindowPos().y + pos.y);
+    const ImVec2 end(origin.x + size.x, origin.y + size.y);
+    draw_list->AddRectFilled(origin, end, ColPanel);
+    draw_list->AddLine(origin, ImVec2(end.x, origin.y), ColBorder, 1.0f);
+
+    const float mid_y = origin.y + size.y * 0.5f;
+    const bool busy = shared_->busy.load();
+    draw_list->AddCircleFilled(ImVec2(origin.x + S(18.0f), mid_y), S(3.2f), busy ? ColAccent : ColSuccess, 12);
+
+    const float font_size = font_ui_->FontSize * 0.82f;
+    const std::string status = BusyText();
+    const ImVec2 status_size = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, status.c_str());
+    draw_list->AddText(font_ui_, font_size, ImVec2(origin.x + S(28.0f), mid_y - status_size.y * 0.5f),
+                       busy ? ColText : ColTextDim, status.c_str());
+
+    const size_t selected = target_all_ ? instances_.size() : std::min(selected_instances_.size(), instances_.size());
+    std::string right = "Targets: ";
+    if (target_all_)
+        right += "all instances (" + std::to_string(instances_.size()) + ")";
+    else
+        right += std::to_string(selected) + " of " + std::to_string(instances_.size()) + " selected";
+    right += "   \u00B7   Ctrl+Enter execute   \u00B7   Ctrl+S save";
+    const ImVec2 right_size = font_ui_->CalcTextSizeA(font_size, FLT_MAX, 0.0f, right.c_str());
+    draw_list->AddText(font_ui_, font_size, ImVec2(end.x - S(16.0f) - right_size.x, mid_y - right_size.y * 0.5f),
+                       ColTextFaint, right.c_str());
+}
+
+void LoaderApp::BuildModals()
+{
+    if (open_confirm_)
+    {
+        ImGui::OpenPopup("Unsaved changes");
+        open_confirm_ = false;
+        modal_open_ = true;
+    }
+    ImGui::SetNextWindowPos(ImVec2(ImGui::GetIO().DisplaySize.x * 0.5f, ImGui::GetIO().DisplaySize.y * 0.5f),
+                            ImGuiCond_Appearing, ImVec2(0.5f, 0.5f));
+    ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(S(22.0f), S(18.0f)));
+    ImGui::PushStyleVar(ImGuiStyleVar_ItemSpacing, ImVec2(S(10.0f), S(14.0f)));
+    if (ImGui::BeginPopupModal("Unsaved changes", nullptr,
+                               ImGuiWindowFlags_AlwaysAutoResize | ImGuiWindowFlags_NoSavedSettings |
+                                   ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoMove))
+    {
+        ImGui::PushStyleColor(ImGuiCol_Text, Vec4(ColTextDim));
+        ImGui::PushTextWrapPos(S(380.0f));
+        const std::string body = script_name_ + " has changes that are not on disk yet.";
+        ImGui::TextUnformatted(body.c_str());
+        ImGui::PopTextWrapPos();
+        ImGui::PopStyleColor();
+
+        const ImVec2 button_size(S(96.0f), S(34.0f));
+        if (Button("##modal_save", "Save", button_size, ButtonKind::Primary))
+        {
+            if (SaveScript(false))
+            {
+                ImGui::CloseCurrentPopup();
+                const PendingAction action = pending_;
+                pending_ = PendingAction::None;
+                ExecuteAction(action);
+            }
+        }
+        ImGui::SameLine();
+        if (Button("##modal_discard", "Discard", ImVec2(S(104.0f), S(34.0f)), ButtonKind::Danger))
+        {
+            ImGui::CloseCurrentPopup();
+            const PendingAction action = pending_;
+            pending_ = PendingAction::None;
+            dirty_ = false;
+            ExecuteAction(action);
+        }
+        ImGui::SameLine();
+        if (Button("##modal_cancel", "Cancel", button_size, ButtonKind::Normal) ||
+            ImGui::IsKeyPressed(ImGuiKey_Escape, false))
+        {
+            ImGui::CloseCurrentPopup();
+            pending_ = PendingAction::None;
+        }
+        ImGui::EndPopup();
+    }
+    ImGui::PopStyleVar(2);
+    modal_open_ = ImGui::IsPopupOpen("##any_popup", ImGuiPopupFlags_AnyPopupId | ImGuiPopupFlags_AnyPopupLevel);
+}

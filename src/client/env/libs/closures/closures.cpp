@@ -1,0 +1,376 @@
+#include "client/env/libs/closures/closures.hpp"
+
+#include "client/env/env.hpp"
+#include "client/env/libs/debug/Debug.hpp"
+#include "core/execution/execution.hpp"
+#include "core/scheduler/scheduler.hpp"
+
+#include <lapi.h>
+#include <lualib.h>
+
+namespace Closures
+{
+std::unordered_set<Closure*> HiddenClosures;
+std::vector<HiddenLevel> HiddenLevels;
+
+static Proto* ResolveProtoOrigin(Proto* p)
+{
+    std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
+    while (p)
+    {
+        auto it = ClonedProtoOrigins.find(p);
+        if (it == ClonedProtoOrigins.end() || !it->second || it->second == p)
+            break;
+        p = it->second;
+    }
+    return p;
+}
+
+void ApplyProtoBackup(Proto* target, const ProtoHookBackup& backup)
+{
+    target->code = backup.code;
+    target->sizecode = backup.sizecode;
+    target->codeentry = backup.codeentry;
+    target->execdata = backup.execdata;
+    target->exectarget = backup.exectarget;
+    target->execflags = backup.execflags;
+    target->k = backup.k;
+    target->sizek = backup.sizek;
+    target->p = backup.p;
+    target->sizep = backup.sizep;
+    target->lineinfo = backup.lineinfo;
+    target->sizelineinfo = backup.sizelineinfo;
+    target->abslineinfo = backup.abslineinfo;
+    target->linegaplog2 = backup.linegaplog2;
+    target->maxstacksize = backup.maxstacksize;
+    target->numparams = backup.numparams;
+    target->is_vararg = backup.is_vararg;
+    target->userdata = backup.userdata;
+}
+
+static void PatchSingleProto(lua_State* L, Proto* target, int hookStackIdx)
+{
+    lua_pushvalue(L, hookStackIdx);
+    const int newHookRef = lua_ref(L, -1);
+    lua_pop(L, 1);
+
+    bool needsPatch = false;
+    {
+        std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
+        auto it = HookedProtos.find(target);
+        needsPatch = (it == HookedProtos.end() || it->second.DispatcherRef == LUA_NOREF);
+    }
+
+    if (needsPatch)
+    {
+        ProtoHookBackup fresh;
+        fresh.HookRef = newHookRef;
+        fresh.code = target->code;
+        fresh.sizecode = target->sizecode;
+        fresh.codeentry = target->codeentry;
+        fresh.execdata = target->execdata;
+        fresh.exectarget = target->exectarget;
+        fresh.execflags = target->execflags;
+        fresh.k = target->k;
+        fresh.sizek = target->sizek;
+        fresh.p = target->p;
+        fresh.sizep = target->sizep;
+        fresh.lineinfo = target->lineinfo;
+        fresh.sizelineinfo = target->sizelineinfo;
+        fresh.abslineinfo = target->abslineinfo;
+        fresh.linegaplog2 = target->linegaplog2;
+        fresh.maxstacksize = target->maxstacksize;
+        fresh.numparams = target->numparams;
+        fresh.is_vararg = target->is_vararg;
+        fresh.userdata = target->userdata.Get();
+
+        // Compile outside the map lock: luau_load can raise and longjmp past
+        // any C++ lock guard still in scope.
+        std::string bytecode = Execution::CompileScript(
+            ("local f = debug.info(1, \"f\"); return __lunarium_hookfunction_dispatch(f, ...)"));
+        if (luau_load(L, ("=hookproto"), bytecode.data(), bytecode.size(), 0) != LUA_OK)
+        {
+            lua_unref(L, newHookRef);
+            lua_error(L);
+        }
+
+        Closure* loader = clvalue(index2addr(L, -1));
+        Proto* disp = loader->l.p;
+        fresh.DispatcherRef = lua_ref(L, -1);
+        lua_pop(L, 1);
+
+        bool applied = false;
+        int oldHookRef = LUA_NOREF;
+        {
+            std::unique_lock<std::shared_mutex> lk(HookRecordsMutex);
+            auto it = HookedProtos.find(target);
+            if (it == HookedProtos.end() || it->second.DispatcherRef == LUA_NOREF)
+            {
+                if (it != HookedProtos.end())
+                {
+                    oldHookRef = it->second.HookRef;
+                    HookedProtos.erase(it);
+                }
+                ProtoHookBackup patched;
+                patched.DispatcherRef = fresh.DispatcherRef;
+                patched.HookRef = fresh.HookRef;
+                patched.code = fresh.code;
+                patched.sizecode = fresh.sizecode;
+                patched.codeentry = fresh.codeentry;
+                patched.execdata = fresh.execdata;
+                patched.exectarget = fresh.exectarget;
+                patched.execflags = fresh.execflags;
+                patched.k = fresh.k;
+                patched.sizek = fresh.sizek;
+                patched.p = fresh.p;
+                patched.sizep = fresh.sizep;
+                patched.lineinfo = fresh.lineinfo;
+                patched.sizelineinfo = fresh.sizelineinfo;
+                patched.abslineinfo = fresh.abslineinfo;
+                patched.linegaplog2 = fresh.linegaplog2;
+                patched.maxstacksize = fresh.maxstacksize;
+                patched.numparams = fresh.numparams;
+                patched.is_vararg = fresh.is_vararg;
+                patched.userdata = fresh.userdata;
+                // Field swap and map entry happen under one lock so a
+                // concurrent hookproto/restoreproto cannot interleave the two.
+                target->code = disp->code;
+                target->sizecode = disp->sizecode;
+                target->codeentry = disp->codeentry;
+                target->execdata = disp->execdata;
+                target->exectarget = disp->exectarget;
+                target->execflags = disp->execflags;
+                target->k = disp->k;
+                target->sizek = disp->sizek;
+                target->p = disp->p;
+                target->sizep = disp->sizep;
+                target->lineinfo = disp->lineinfo;
+                target->sizelineinfo = disp->sizelineinfo;
+                target->abslineinfo = disp->abslineinfo;
+                target->linegaplog2 = disp->linegaplog2;
+                target->maxstacksize = disp->maxstacksize;
+                target->numparams = disp->numparams;
+                target->is_vararg = disp->is_vararg;
+                HookedProtos[target] = patched;
+                HookProtoRecords[target] = patched.HookRef;
+                applied = true;
+            }
+        }
+        if (applied)
+        {
+            task_scheduler::SetProtoCapabilities(target, &MaxCapabilities);
+            if (oldHookRef != LUA_NOREF)
+                lua_unref(L, oldHookRef);
+            return;
+        }
+        // Another thread installed its dispatcher while we compiled; drop ours
+        // and fall through to refresh the hook ref on the live entry.
+        lua_unref(L, fresh.DispatcherRef);
+    }
+
+    int oldHookRef = LUA_NOREF;
+    bool stillHooked = false;
+    {
+        std::unique_lock<std::shared_mutex> lk(HookRecordsMutex);
+        auto it = HookedProtos.find(target);
+        if (it != HookedProtos.end())
+        {
+            oldHookRef = it->second.HookRef;
+            it->second.HookRef = newHookRef;
+            HookProtoRecords[target] = newHookRef;
+            stillHooked = true;
+        }
+    }
+    if (!stillHooked)
+    {
+        lua_unref(L, newHookRef);
+        return;
+    }
+    if (oldHookRef != LUA_NOREF)
+        lua_unref(L, oldHookRef);
+}
+
+static bool RestoreSingleProto(lua_State* L, Proto* target)
+{
+    ProtoHookBackup backup{};
+    {
+        std::unique_lock<std::shared_mutex> lk(HookRecordsMutex);
+        auto it = HookedProtos.find(target);
+        if (it == HookedProtos.end())
+            return false;
+        backup = it->second;
+        HookProtoRecords.erase(target);
+        HookedProtos.erase(it);
+        ApplyProtoBackup(target, backup);
+    }
+
+    if (backup.HookRef != LUA_NOREF)
+        lua_unref(L, backup.HookRef);
+    if (backup.DispatcherRef != LUA_NOREF)
+        lua_unref(L, backup.DispatcherRef);
+    return true;
+}
+
+int hookproto(lua_State* L)
+{
+    luaL_checktype(L, 2, LUA_TFUNCTION);
+
+    // debug.getproto inactive protos are ProtoProxy userdata; accept them.
+    if (Proto* proxyProto = Debug::debug_proto_proxy_proto(L, 1))
+    {
+        Proto* direct = proxyProto;
+        Proto* origin = ResolveProtoOrigin(direct);
+        PatchSingleProto(L, origin, 2);
+        if (direct != origin)
+            PatchSingleProto(L, direct, 2);
+        return 0;
+    }
+
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+
+    Closure* protoCl = to_closure(L, 1);
+    if (!protoCl || protoCl->isC || !protoCl->l.p)
+        luaL_argerror(L, 1, ("Lua proto expected"));
+
+    Proto* direct = protoCl->l.p;
+    Proto* origin = ResolveProtoOrigin(direct);
+    PatchSingleProto(L, origin, 2);
+    if (direct != origin)
+        PatchSingleProto(L, direct, 2);
+    return 0;
+}
+
+static bool IsHookedProto(Proto* proto)
+{
+    if (!proto)
+        return false;
+    std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
+    return HookedProtos.contains(proto);
+}
+
+int isprotohooked(lua_State* L)
+{
+    Proto* proxyProto = Debug::debug_proto_proxy_proto(L, 1);
+    if (proxyProto)
+    {
+        Proto* origin = ResolveProtoOrigin(proxyProto);
+        const bool proxyHooked = IsHookedProto(origin) || IsHookedProto(proxyProto);
+        lua_pushboolean(L, proxyHooked ? 1 : 0);
+        return 1;
+    }
+
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    Closure* protoCl = to_closure(L, 1);
+    Proto* origin = (protoCl && !protoCl->isC && protoCl->l.p) ? ResolveProtoOrigin(protoCl->l.p) : nullptr;
+    const bool hooked = IsHookedProto(origin);
+    lua_pushboolean(L, hooked ? 1 : 0);
+    return 1;
+}
+
+int restoreproto(lua_State* L)
+{
+    if (Proto* proxyProto = Debug::debug_proto_proxy_proto(L, 1))
+    {
+        Proto* direct = proxyProto;
+        Proto* origin = ResolveProtoOrigin(direct);
+        const bool restoredOrigin = RestoreSingleProto(L, origin);
+        const bool restoredDirect = (direct != origin) ? RestoreSingleProto(L, direct) : false;
+        if (!restoredOrigin && !restoredDirect)
+            luaL_error(L, ("restoreproto: proto is not hooked"));
+        return 0;
+    }
+
+    luaL_checktype(L, 1, LUA_TFUNCTION);
+    Closure* protoCl = to_closure(L, 1);
+    if (!protoCl || protoCl->isC || !protoCl->l.p)
+        luaL_argerror(L, 1, ("Lua proto expected"));
+
+    Proto* direct = protoCl->l.p;
+    Proto* origin = ResolveProtoOrigin(direct);
+    const bool restoredOrigin = RestoreSingleProto(L, origin);
+    const bool restoredDirect = (direct != origin) ? RestoreSingleProto(L, direct) : false;
+    if (!restoredOrigin && !restoredDirect)
+        luaL_error(L, ("restoreproto: proto is not hooked"));
+    return 0;
+}
+
+void register_lib(lua_State* L)
+{
+    funcnameinc = 0;
+    // NOTE: no ResetLibraryState() here. register_lib also runs for actor
+    // / secondary lua states and the records are process-wide — resetting
+    // here used to wipe every live newcclosure/hookfunction record of the
+    // main state mid-session ("newcclosure: missing wrapped function").
+    // Fresh-state init resets explicitly in initalizeEnvironment instead.
+
+    lua_pushcclosurek(L, Closures::HookLuaDispatcher, LuaHookDispatcherName, 0, DispatchContinuation);
+    lua_setglobal(L, LuaHookDispatcherName);
+
+    Environment->make_global(L, "loadstring", Closures::loadstring, funcnameinc++);
+    Environment->make_global(L, "hookfunction", Closures::hookfunction, funcnameinc++);
+    Environment->make_global(L, "hookfunc", Closures::hookfunction, funcnameinc++);
+    Environment->make_global(L, "replaceclosure", Closures::hookfunction, funcnameinc++);
+    Environment->make_global(L, "newcclosure", Closures::newcclosure, funcnameinc++);
+    Environment->make_global(L, "newlclosure", Closures::newlclosure, funcnameinc++);
+    Environment->make_global(L, "isnewcclosure", Closures::isnewcclosure, funcnameinc++);
+    Environment->make_global(L, "iscustomcclosure", Closures::isnewcclosure, funcnameinc++);
+    Environment->make_global(L, "getwrappedoriginal", Closures::getwrappedoriginal, funcnameinc++);
+    Environment->make_global(L, "restorefunction", Closures::restorefunction, funcnameinc++);
+    Environment->make_global(L, "restorefunc", Closures::restorefunction, funcnameinc++);
+    Environment->make_global(L, "isfunctionhooked", Closures::isfunctionhooked, funcnameinc++);
+    Environment->make_global(L, "hookproto", Closures::hookproto, funcnameinc++);
+    Environment->make_global(L, "restoreproto", Closures::restoreproto, funcnameinc++);
+    Environment->make_global(L, "isprotohooked", Closures::isprotohooked, funcnameinc++);
+    Environment->make_global(L, "clonefunction", Closures::clonefunction, funcnameinc++);
+    Environment->make_global(L, "iscclosure", Closures::iscclosure, funcnameinc++);
+    Environment->make_global(L, "islclosure", Closures::islclosure, funcnameinc++);
+    Environment->make_global(L, "isourclosure", Closures::is_executor_closure, funcnameinc++);
+    Environment->make_global(L, "checkclosure", Closures::is_executor_closure, funcnameinc++);
+    Environment->make_global(L, "isexecutorclosure", Closures::is_executor_closure, funcnameinc++);
+    Environment->make_global(L, "isexecutorfunction", Closures::is_executor_closure, funcnameinc++);
+    Environment->make_global(L, "gettenv", Closures::gettenv, funcnameinc++);
+    Environment->make_global(L, "compareclosures", Closures::compareclosures, funcnameinc++);
+    Environment->make_global(L, "comparefunctions", Closures::compareclosures, funcnameinc++);
+    Environment->make_global(L, "comparefunction", Closures::compareclosures, funcnameinc++);
+    Environment->make_global(L, "hooksignal", Closures::hooksignal, funcnameinc++);
+    Environment->make_global(L, "restoresignal", Closures::restoresignal, funcnameinc++);
+    Environment->make_global(L, "issignalhooked", Closures::issignalhooked, funcnameinc++);
+    Environment->make_global(L, "is_signal_hooked", Closures::issignalhooked, funcnameinc++);
+    Environment->make_global(L, "setstackhidden", Closures::setstackhidden, funcnameinc++);
+    Environment->make_global(L, "sethiddenstack", Closures::setstackhidden, funcnameinc++);
+    Environment->make_global(L, "set_stack_hidden", Closures::setstackhidden, funcnameinc++);
+    Environment->make_global(L, "ishiddenstack", Closures::ishiddenstack, funcnameinc++);
+    Environment->make_global(L, "isstackhidden", Closures::ishiddenstack, funcnameinc++);
+    Environment->make_global(L, "is_stack_hidden", Closures::ishiddenstack, funcnameinc++);
+    Environment->make_global(L, "setname", Closures::setname, funcnameinc++);
+
+    // detection fix: Function Environment[3] Metamethods - DIRECT reads
+    // getfenv of the frame at debug.info(2, "f") in the xpcall message
+    // handler. Depending on where the error unwound to, that frame can
+    // be the protected call itself (pcall/xpcall continuation) or the
+    // error/assert builtin that raised — all of which share the script's
+    // env table. Pin them to bare keyless tables: they never resolve
+    // globals through their own env (C functions read LUA_GLOBALSINDEX,
+    // the thread's gt), so behavior is unchanged while getfenv of them
+    // can no longer echo the probe's marker back.
+    // cleared per registration so pointer reuse from a torn-down state
+    // can't shadow a fresh state's closures.
+    HardenedErrorFrames.clear();
+    HardenErrorFrameLibs(L);
+
+    // setstackhidden -> VM. Process-global pointer, same filter for
+    // every state, so re-registering is idempotent. Everything that
+    // builds a trace (lua_debugtrace, luaL_traceback) now drops frames
+    // that were marked hidden.
+    lua_setframehiddenfilter(&FrameHiddenFilter);
+
+    EnsureInvokeSecurityHook(L);
+
+    // Installed on-demand by hookmetamethod / setstackhidden so native debug.info
+    // stays untouched for scripts that do not hook metamethods or hide frames.
+    // ensure_debug_info_hook(L);
+    // ensure_debug_traceback_hook(L);
+    // ensure_error_hook(L);
+    // ensure_fenv_globals(L);
+}
+} // namespace Closures
