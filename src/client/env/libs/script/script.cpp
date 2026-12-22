@@ -1124,17 +1124,18 @@ std::vector<GCObject*> CollectGCObjectsOfType(lua_State* L, int targetType)
 
     struct GCOTypeContext
     {
-        lua_State* luaThread;
         int targetType;
         std::vector<GCObject*>* objects;
-    } ctx{L, targetType, &objects};
+    } ctx{targetType, &objects};
 
+    // No isdead filter: callers hold GCPauseGuard so sweeping cannot run
+    // during the walk, visitpage already skips freed (LUA_TNIL) blocks, and
+    // a freshly allocated reachable object can carry the other white bit
+    // mid-cycle (same reason getloadedmodules/PushGCObjects do not filter).
     luaM_visitgco(L, &ctx,
                   [](void* rawCtx, lua_Page*, GCObject* gcObj) -> bool
                   {
                       auto* c = static_cast<GCOTypeContext*>(rawCtx);
-                      if (isdead(c->luaThread->global, gcObj))
-                          return false;
                       if (gcObj->gch.tt == c->targetType)
                           c->objects->push_back(gcObj);
                       return false;

@@ -637,6 +637,21 @@ static void RegisterSnakeCaseAliases(lua_State* L)
         lua_setglobal(L, alias[0]);
     }
 }
+// assert() returns all of its arguments in Luau, so a call such as
+// table.find(list, assert(value, "message")) forwards the message as the
+// optional init argument. Treat a non-numeric third argument as absent so
+// table.find keeps its two-argument semantics instead of throwing.
+static int TableFindCompat(lua_State* L)
+{
+    if (lua_gettop(L) > 2 && !lua_isnumber(L, 3))
+        lua_settop(L, 2);
+
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
+    return lua_gettop(L);
+}
+
 // Roblox's table library is frozen in the client globals, so expose a shadow
 // copy in the executor environment with the readonly alias that newer scripts
 // and UNC testers probe.
@@ -658,6 +673,18 @@ static void InstallTableReadonlyAlias(lua_State* L)
         lua_pushvalue(L, -2);
         lua_insert(L, -2);
         lua_rawset(L, Shadow);
+    }
+
+    lua_getfield(L, Shadow, "find");
+    if (lua_isfunction(L, -1))
+    {
+        lua_pushcclosure(L, TableFindCompat, "find", 1);
+        Environment->TrackClosure(clvalue(index2addr(L, -1)));
+        lua_setfield(L, Shadow, "find");
+    }
+    else
+    {
+        lua_pop(L, 1);
     }
 
     Environment->make_table_function(L, "isreadonly", Metatable::isreadonly, Metatable::funcnameinc++);
