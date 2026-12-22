@@ -642,7 +642,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             WithIcon(Item(L"Inject Module.dll", L"", ActLoaderInject, 0, a.selectedPid != 0), Icon::Bolt),
             WithIcon(Item(L"Script Hub", L"Ctrl+Shift+H", ActScriptHub), Icon::Compass),
             a.processes.empty()
-                ? WithIcon(Item(L"Launch Roblox", L"", ActRobloxLaunch), Icon::Roblox)
+                ? WithIcon(Item(L"Launch", L"", ActRobloxLaunch), Icon::Roblox)
                 : WithIcon(Item(L"Close Roblox", L"", ActRobloxClose), Icon::X),
             a.RobloxInstalled()
                 ? WithIcon(Item(L"Delete Roblox", L"", ActRobloxDelete), Icon::Trash)

@@ -544,7 +544,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
     // clears processes when the client exits, flipping it back to Launch.
     const bool robloxRunning = !processes.empty();
     const bool robloxInstalled = RobloxInstalled();
-    const wchar_t* launchLabel = robloxRunning ? L"Close Roblox" : L"Launch Roblox";
+    const wchar_t* launchLabel = robloxRunning ? L"Close Roblox" : L"Launch";
     const float launchTw = compactRoblox ? 0.0f : g.MeasureW(launchLabel, labelSize, 500, false);
     const wchar_t* manageLabel = robloxInstalled ? L"Delete Roblox" : L"Download Roblox";
     const float manageTw = compactRoblox ? 0.0f : g.MeasureW(manageLabel, labelSize, 500, false);
@@ -651,6 +651,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
             g.FillRound(r, 7.0f, hot ? Col::ChipHot : Col::Chip);
             g.StrokeRound(r, 7.0f, Col::GlassLineSoft, 1.0f);
             Color ic = hot ? Col::Text : Hex(0xC8C8C8);
+            if (icon == Icon::Roblox) ic = hot ? Hex(0x66CCFF) : Hex(0x00A2FF);
             if (compactRoblox) {
                 DrawIcon(g, icon, R(Cx(r) - 6.5f, Cy(r) - 6.5f, 13, 13), ic, 1.55f);
             } else {
