@@ -199,6 +199,13 @@ inline void start()
         });
 }
 
+inline void RequestStop()
+{
+    // Loader-lock safe: only flips flags, never joins the worker.
+    stop_requested.store(true);
+    enabled.store(false);
+}
+
 inline void StopWorker()
 {
     stop_requested.store(true);

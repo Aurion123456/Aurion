@@ -29,6 +29,10 @@ struct ComponentStatus
     std::string name;
     bool ok = false;
     bool heartbeat = false;
+    // True only while the watchdog itself marked this component failed for a
+    // missed heartbeat. Manual SetComponent(false) failures on heartbeat-enabled
+    // components must not be auto-cleared by the next watchdog tick.
+    bool watchdogStale = false;
     uint64_t staleAfterMs = 0;
     uint64_t lastBeatMs = 0;
     std::string detail;

@@ -24,6 +24,7 @@
 #include <atomic>
 #include <cstdio>
 #include <cstdlib>
+#include <exception>
 #include <filesystem>
 #include <thread>
 
@@ -135,7 +136,9 @@ LuauPatchResult LuauLoadDtc()
 }
 
 void MainThread(HMODULE hModule)
+try
 {
+    g_luauPatchResult.store(LuauLoadDtc(), std::memory_order_release);
     LogFile::Init();
     Health::Initialize();
     Health::RegisterComponent("Communication", true, 15000);
@@ -224,6 +227,16 @@ void MainThread(HMODULE hModule)
     Health::SetComponent("Updater", true, "background check started");
     module::core::graphics::ui::c_ui::queue_toast("Aurion V1", "Welcome to Aurion V1");
 }
+catch (const std::exception& e)
+{
+    LOG_ERROR("Module", "Main thread failed: %s", e.what());
+    Health::SetState(Health::State::Failed, e.what());
+}
+catch (...)
+{
+    LOG_ERROR("Module", "Main thread failed with an unknown exception");
+    Health::SetState(Health::State::Failed, "unknown exception");
+}
 
 // Called by the emulator (see Aurion::emu_api::ATTACH_EXPORT) on its loader
 // thread right after LoadLibraryW. Attach stores the table, then the module
@@ -236,7 +249,22 @@ extern "C" __declspec(dllexport) void Aurion_emu_attach(const Aurion::emu_api::A
     if (!module)
         return;
     if (!g_mainStarted.exchange(true, std::memory_order_acq_rel))
-        std::thread(MainThread, module).detach();
+    {
+        try
+        {
+            std::thread(MainThread, module).detach();
+        }
+        catch (const std::exception& e)
+        {
+            g_mainStarted.store(false, std::memory_order_release);
+            LOG_ERROR("Module", "Failed to start main thread: %s", e.what());
+        }
+        catch (...)
+        {
+            g_mainStarted.store(false, std::memory_order_release);
+            LOG_ERROR("Module", "Failed to start main thread");
+        }
+    }
 }
 
 // The shipped emulator resolves ATTACH_EXPORT="orion_emu_attach" from its
@@ -254,8 +282,6 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     if (ul_reason_for_call == DLL_PROCESS_ATTACH)
     {
         g_module.store(hModule, std::memory_order_release);
-        g_luauPatchResult.store(LuauLoadDtc(), std::memory_order_release);
-
         DisableThreadLibraryCalls(hModule);
 
 #ifdef _DEBUG
@@ -268,7 +294,9 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
         // (joining under the loader lock can deadlock); each loop checks
         // this flag within one sleep iteration.
         Shared::ModuleUnloading.store(true, std::memory_order_release);
-        antiafk::StopWorker();
+        // Signal only: joining a worker that may be inside LOGF/CRT while the
+        // loader lock is held can deadlock process shutdown.
+        antiafk::RequestStop();
     }
 
     return TRUE;

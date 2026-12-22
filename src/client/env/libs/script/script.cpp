@@ -702,10 +702,10 @@ int getloadedmodules(lua_State* L)
                           ++cL->top;
 
                           const char* tn = luaL_typename(cL, -1);
-                          if (tn && strcmp(tn, ("Instance")) == 0 && lua_objlen(cL, -1) >= sizeof(uintptr_t))
+                          uintptr_t script_addr = 0;
+                          if (tn && strcmp(tn, ("Instance")) == 0 && ReadUserdataPointer(cL, -1, script_addr))
                           {
-                              const uintptr_t script_addr = *reinterpret_cast<uintptr_t*>(lua_touserdata(cL, -1));
-                              if (script_addr && !c->seenScripts.count(script_addr))
+                              if (!c->seenScripts.count(script_addr))
                               {
                                   char classBuf[64];
                                   bool isModule = false;
@@ -751,9 +751,9 @@ int getloadedmodules(lua_State* L)
                       if (!lua_isnil(cL, -1))
                       {
                           lua_getfield(cL, -1, ("script"));
-                          if (lua_isuserdata(cL, -1))
+                          uintptr_t script_addr = 0;
+                          if (lua_isuserdata(cL, -1) && ReadUserdataPointer(cL, -1, script_addr))
                           {
-                              uintptr_t script_addr = *reinterpret_cast<uintptr_t*>(lua_touserdata(cL, -1));
                               if (c->seenScripts.insert(script_addr).second)
                               {
                                   char classBuf[64];
@@ -814,10 +814,10 @@ int getloadedmodules(lua_State* L)
         {
             lua_rawgeti(L, resultIdx, i);
             bool keep = false;
-            if (lua_isuserdata(L, -1) && lua_objlen(L, -1) >= sizeof(uintptr_t))
+            uintptr_t scriptAddr = 0;
+            if (ReadUserdataPointer(L, -1, scriptAddr))
             {
-                const uintptr_t scriptAddr = *reinterpret_cast<uintptr_t*>(lua_touserdata(L, -1));
-                if (scriptAddr && IsModuleScriptLoaded(scriptAddr))
+                if (IsModuleScriptLoaded(scriptAddr))
                 {
                     char classBuf[64];
                     keep = ReadInstanceClassName(scriptAddr, classBuf, sizeof(classBuf)) &&
@@ -876,10 +876,8 @@ __forceinline int getscripts(lua_State* L)
                           gCtx->L->top++;
                           if (!strcmp(luaL_typename(gCtx->L, -1), ("Instance")))
                           {
-                              const uintptr_t instAddr =
-                                  lua_objlen(gCtx->L, -1) >= sizeof(uintptr_t)
-                                      ? *reinterpret_cast<const uintptr_t*>(lua_touserdata(gCtx->L, -1))
-                                      : 0;
+                              uintptr_t instAddr = 0;
+                              ReadUserdataPointer(gCtx->L, -1, instAddr);
                               char classBuf[64];
                               const char* cls = nullptr;
                               bool poppedCls = false;
@@ -968,8 +966,9 @@ __forceinline int getscripts(lua_State* L)
         for (int i = 1; i <= Context.n; ++i)
         {
             lua_rawgeti(L, resultIndex, i);
-            if (lua_type(L, -1) == LUA_TUSERDATA && lua_objlen(L, -1) >= sizeof(uintptr_t))
-                seen.insert(*reinterpret_cast<const uintptr_t*>(lua_touserdata(L, -1)));
+            uintptr_t seenAddr = 0;
+            if (ReadUserdataPointer(L, -1, seenAddr))
+                seen.insert(seenAddr);
             lua_pop(L, 1);
         }
 
@@ -987,9 +986,9 @@ __forceinline int getscripts(lua_State* L)
                     for (int i = 1; i <= count; ++i)
                     {
                         lua_rawgeti(L, -1, i);
-                        if (lua_type(L, -1) == LUA_TUSERDATA && lua_objlen(L, -1) >= sizeof(uintptr_t))
+                        uintptr_t addr = 0;
+                        if (ReadUserdataPointer(L, -1, addr))
                         {
-                            const uintptr_t addr = *reinterpret_cast<const uintptr_t*>(lua_touserdata(L, -1));
                             char classBuf[64];
                             bool include = false;
                             if (addr && ReadInstanceClassName(addr, classBuf, sizeof(classBuf)))
@@ -1038,9 +1037,9 @@ __forceinline int getscripts(lua_State* L)
         {
             lua_rawgeti(L, resultIndex, i);
             bool keep = false;
-            if (lua_type(L, -1) == LUA_TUSERDATA && lua_objlen(L, -1) >= sizeof(uintptr_t))
+            uintptr_t addr = 0;
+            if (ReadUserdataPointer(L, -1, addr))
             {
-                const uintptr_t addr = *reinterpret_cast<const uintptr_t*>(lua_touserdata(L, -1));
                 char classBuf[64]{};
                 bool haveClass = false;
                 if (addr && ReadInstanceClassName(addr, classBuf, sizeof(classBuf)))

@@ -45,6 +45,7 @@
 #include <new>
 #include <string>
 #include <thread>
+#include <vector>
 
 namespace
 {
@@ -454,8 +455,6 @@ static void InstallScopedRequire(lua_State* L)
             }
         }
     }
-    if (!haveOriginal)
-        g_OriginalRequireFunction = nullptr;
     lua_settop(L, Top);
 }
 
@@ -841,13 +840,17 @@ static void StartHangWatchdogOnce()
                             {
                                 CONTEXT ctx{};
                                 ctx.ContextFlags = CONTEXT_CONTROL;
-                                if (GetThreadContext(hThread, &ctx))
+                                const bool gotContext = GetThreadContext(hThread, &ctx) != 0;
+                                // Resume before resolving the module path: the
+                                // loader lock it walks may be held by the very
+                                // game thread that was just suspended.
+                                ResumeThread(hThread);
+                                if (gotContext)
                                 {
                                     outRip = static_cast<uintptr_t>(ctx.Rip);
                                     outRsp = static_cast<uintptr_t>(ctx.Rsp);
                                     DescribeAddress(outRip, desc, descSz);
                                 }
-                                ResumeThread(hThread);
                             }
                         };
                         sampleRip(rip, rsp, ripDesc, sizeof(ripDesc));
@@ -979,9 +982,10 @@ static void StartHangWatchdogOnce()
                                             {
                                                 gotSecond = true;
                                                 tRip2 = static_cast<uintptr_t>(tctx2.Rip);
-                                                DescribeAddress(tRip2, tDesc2, sizeof(tDesc2));
                                             }
                                             ResumeThread(hT);
+                                            if (gotSecond)
+                                                DescribeAddress(tRip2, tDesc2, sizeof(tDesc2));
                                         }
                                         LOGF("Watchdog", "  Thread tid=%lu rip1=%s rip2=%s [%s] moduleStack=[%s]",
                                              static_cast<unsigned long>(te.th32ThreadID), tDesc, tDesc2,
@@ -1329,8 +1333,12 @@ static void InstallExploitScriptContext(lua_State* L)
         lua_pop(L, 1);
     }
 
-    void* ud = lua_touserdata(L, -1);
-    if (ud && L->userdata->Script.expired())
+    const int lsTop = lua_gettop(L);
+    void* ud = lua_type(L, lsTop) == LUA_TUSERDATA ? lua_touserdata(L, lsTop) : nullptr;
+    const TValue* lsTv = luaA_toobject(L, lsTop);
+    const Udata* lsUserdata = (lsTv && ttisuserdata(lsTv)) ? uvalue(lsTv) : nullptr;
+    if (ud && lsUserdata && lsUserdata->tag < LUA_UTAG_LIMIT &&
+        lsUserdata->len == sizeof(std::shared_ptr<void>) && L->userdata->Script.expired())
     {
         // Share the instance userdata's own control block (allocated by the
         // client) instead of fabricating a foreign shared_ptr: destroying a
@@ -1903,11 +1911,18 @@ void task_scheduler::TeleportHandler()
             Shared::LastWaitingHybridScriptsJob = 0;
             continue;
         }
-        // Publish the new table only after the job points at it, then retire
-        // the previous copy so a still-running old job never reads freed slots.
+        // Publish the new table only after the job points at it. A game thread
+        // may have loaded the previous vtable pointer just before the swap and
+        // can still dispatch through it, so the small allocation is retired
+        // instead of freed out from under that in-flight call.
         Shared::HybridJobVtable = resolvedVFtable;
         if (allocatedNew && oldVFtable)
-            delete[] oldVFtable;
+        {
+            static std::mutex retiredMutex;
+            static std::vector<uintptr_t*> retiredVtables;
+            std::lock_guard<std::mutex> lock(retiredMutex);
+            retiredVtables.push_back(oldVFtable);
+        }
         LOGF("TaskScheduler", "Installed job step callback; original=%p", Shared::OriginalStepFunction);
 
         while (!Shared::ModuleUnloading.load(std::memory_order_acquire))

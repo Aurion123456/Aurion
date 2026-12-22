@@ -26,8 +26,8 @@ namespace
 // AURION_RELEASE_REPO (owner/repo) are tried before these defaults.
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/weshsava69009-create/Aurion/releases/latest/download/Module.dll";
-constexpr uint64_t kModuleSize = 7449088;
-constexpr char kModuleSha256[] = "10629f5fca438e9567915d2585a1ebcde815e84344c37bacf79deb3039a17e8f";
+constexpr uint64_t kModuleSize = 7460352;
+constexpr char kModuleSha256[] = "faffb74e57394a2a6142926301c7ca05cc5dde608c259c2b7161f7e72d8c00f3";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/weshsava69009-create/Aurion/releases/latest/download/decompiler.exe";

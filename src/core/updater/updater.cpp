@@ -2,6 +2,7 @@
 
 #include "core/diagnostics/log.hpp"
 #include "core/features/feature_gates.hpp"
+#include "core/globals.hpp"
 #include "core/module_info.hpp"
 
 #include <Windows.h>
@@ -836,6 +837,8 @@ void StartBackgroundCheck()
                 } guard;
                 try
                 {
+                    if (Shared::ModuleUnloading.load(std::memory_order_acquire))
+                        return;
                     RunUpdateCheck(true);
                 }
                 catch (...)
@@ -895,6 +898,8 @@ void TriggerUpdate(bool applyIfFound)
                 } guard;
                 try
                 {
+                    if (Shared::ModuleUnloading.load(std::memory_order_acquire))
+                        return;
                     if (IsUpdateAvailable())
                     {
                         if (applyIfFound)

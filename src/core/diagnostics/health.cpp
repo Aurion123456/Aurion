@@ -1,6 +1,7 @@
 #include "core/diagnostics/health.hpp"
 
 #include "core/diagnostics/log.hpp"
+#include "core/globals.hpp"
 
 #include <Windows.h>
 
@@ -47,9 +48,11 @@ ComponentStatus* FindComponentLocked(Manager& manager, const std::string& name)
 void WatchdogLoop()
 {
     std::vector<std::string> staleThisRound;
-    for (;;)
+    while (!Shared::ModuleUnloading.load(std::memory_order_acquire))
     {
         Sleep(2000);
+        if (Shared::ModuleUnloading.load(std::memory_order_acquire))
+            break;
 
         staleThisRound.clear();
         std::vector<std::string> recovered;
@@ -72,6 +75,7 @@ void WatchdogLoop()
                     if (component.ok)
                     {
                         component.ok = false;
+                        component.watchdogStale = true;
                         char detail[128]{};
                         snprintf(detail, sizeof(detail), "no heartbeat for %llu ms",
                                  static_cast<unsigned long long>(now - component.lastBeatMs));
@@ -79,9 +83,10 @@ void WatchdogLoop()
                         newlyStale.push_back(component.name);
                     }
                 }
-                else if (!component.ok)
+                else if (!component.ok && component.watchdogStale)
                 {
                     component.ok = true;
+                    component.watchdogStale = false;
                     component.detail.clear();
                     recovered.push_back(component.name);
                 }
@@ -102,7 +107,7 @@ void WatchdogLoop()
             bool anyStale = false;
             for (const auto& component : manager.snapshot.components)
             {
-                if (component.heartbeat && component.staleAfterMs != 0 && !component.ok)
+                if (component.watchdogStale)
                 {
                     anyStale = true;
                     break;
@@ -255,6 +260,7 @@ void SetComponent(const std::string& name, bool ok, const std::string& detail)
             component = &manager.snapshot.components.back();
         }
         wasOk = component->ok;
+        component->watchdogStale = false;
         if (component->ok != ok || component->detail != detail)
         {
             component->ok = ok;
@@ -291,6 +297,7 @@ void Heartbeat(const std::string& name)
     if (!component->ok && component->heartbeat)
     {
         component->ok = true;
+        component->watchdogStale = false;
         component->detail.clear();
     }
 }
