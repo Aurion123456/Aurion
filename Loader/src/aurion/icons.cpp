@@ -257,10 +257,25 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         break;
     }
     case Icon::Roblox: {
+        // Solid tilted Roblox square with a cut-out square center, matching the
+        // Launch Roblox mark (clockwise tilt, thick frame, small hole).
         float cx = m.X(12), cy = m.Y(12);
-        g.SetRotate(cx, cy, -12.0f);
-        float side = m.U(13.6);
-        g.StrokeRound(R(cx - side * 0.5f, cy - side * 0.5f, side, side), m.U(2.6), c, stroke * 1.95f);
+        g.SetRotate(cx, cy, 16.0f);
+        const float half = m.U(16.4f) * 0.5f;
+        const float hole = m.U(4.6f) * 0.5f;
+        Geo geo(g);
+        geo.sink->SetFillMode(D2D1_FILL_MODE_ALTERNATE);
+        geo.Begin(cx - half, cy - half, true)
+            .Line(cx + half, cy - half)
+            .Line(cx + half, cy + half)
+            .Line(cx - half, cy + half)
+            .End(true);
+        geo.Begin(cx - hole, cy - hole, true)
+            .Line(cx + hole, cy - hole)
+            .Line(cx + hole, cy + hole)
+            .Line(cx - hole, cy + hole)
+            .End(true);
+        geo.Fill(g, c);
         g.ResetTransform();
         break;
     }
