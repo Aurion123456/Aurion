@@ -16,6 +16,9 @@ bool IsInstanceNamecallFunction(lua_CFunction function);
 bool IsInstanceMetamethodFunction(lua_CFunction function);
 void EnsureExtraIndexHook(lua_State* L, int udIndex);
 void ClearNamecallYieldEntries();
+// Drops every per-session hook table (metamethod overrides, executor-created
+// instance set, namecall yield stacks, hooked-global markers). Call on reset.
+void ResetHooksState();
 
 namespace BlockList
 {

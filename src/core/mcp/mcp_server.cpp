@@ -12,6 +12,7 @@
 #include "core/diagnostics/log.hpp"
 #include "core/diagnostics/secure_file.hpp"
 #include "core/features/feature_gates.hpp"
+#include "core/globals.hpp"
 #include "core/instances/instance_manager.hpp"
 #include "core/module_info.hpp"
 #include "renderer/ui/ui.hpp"
@@ -42,6 +43,22 @@ namespace
 {
 using json = nlohmann::json;
 
+bool JsonBool(const json& obj, const char* key, bool fallback = false)
+{
+    if (!obj.is_object())
+        return fallback;
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_boolean() ? it->get<bool>() : fallback;
+}
+
+std::string JsonString(const json& obj, const char* key, const char* fallback = "")
+{
+    if (!obj.is_object())
+        return fallback;
+    const auto it = obj.find(key);
+    return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string(fallback);
+}
+
 constexpr uint16_t kFirstPort = 38210;
 constexpr uint16_t kLastPort = 38229;
 constexpr size_t kMaxResultChars = 200000;
@@ -65,6 +82,10 @@ std::mutex g_stateMutex;
 std::string g_token;
 std::unique_ptr<httplib::Server> g_server;
 std::thread g_listenThread;
+std::thread g_watcherThread;
+std::mutex g_lifecycleMutex;
+std::atomic<bool> g_watcherStarted{false};
+std::atomic<bool> g_watcherStop{false};
 std::atomic<long long> g_jobCounter{0};
 std::mutex g_auditMutex;
 std::deque<AuditEntry> g_audit;
@@ -955,7 +976,7 @@ bool NativeExecuteOnInstances(const json& args, std::string& text)
         return false;
     }
     const std::string code = args["code"].get<std::string>();
-    std::string mode = args.value("mode", std::string("current"));
+    std::string mode = JsonString(args, "mode", "current");
     std::transform(mode.begin(), mode.end(), mode.begin(),
                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
 
@@ -1209,12 +1230,12 @@ bool RunTool(const ToolDef& tool, const json& arguments, std::string& text)
             text = "Malformed poll response";
             return false;
         }
-        if (state.value("missing", false))
+        if (JsonBool(state, "missing"))
         {
             text = "Job vanished (the game state was reset, e.g. by a teleport)";
             return false;
         }
-        if (state.value("done", false))
+        if (JsonBool(state, "done"))
         {
             finished = true;
             break;
@@ -1227,12 +1248,12 @@ bool RunTool(const ToolDef& tool, const json& arguments, std::string& text)
     json result;
     if (finished)
     {
-        if (!state.value("ok", false))
+        if (!JsonBool(state, "ok"))
         {
-            text = state.value("err", std::string("tool failed"));
+            text = JsonString(state, "err", "tool failed");
             return false;
         }
-        result = json::parse(state.value("result", std::string("null")), nullptr, false);
+        result = json::parse(JsonString(state, "result", "null"), nullptr, false);
         if (result.is_discarded())
             result = json::object();
         // Tool-level errors come back as {error = "..."}; surface them as errors.
@@ -1294,10 +1315,16 @@ json ToolsList()
 // Returns a response, or null json for a notification (no reply body).
 json HandleMessage(const json& msg)
 {
-    if (!msg.is_object() || msg.value("jsonrpc", "") != "2.0" || !msg.contains("method") || !msg["method"].is_string())
-        return RpcError(msg.is_object() && msg.contains("id") ? msg["id"] : json(nullptr), -32600, "Invalid Request");
+    if (!msg.is_object())
+        return RpcError(nullptr, -32600, "Invalid Request");
+    const json requestId = msg.contains("id") ? msg["id"] : json(nullptr);
+    const auto jsonrpcIt = msg.find("jsonrpc");
+    const auto methodIt = msg.find("method");
+    if (jsonrpcIt == msg.end() || !jsonrpcIt->is_string() || jsonrpcIt->get<std::string>() != "2.0" ||
+        methodIt == msg.end() || !methodIt->is_string())
+        return RpcError(requestId, -32600, "Invalid Request");
 
-    const std::string method = msg["method"].get<std::string>();
+    const std::string method = methodIt->get<std::string>();
     const bool hasId = msg.contains("id");
     if (!hasId)
         return nullptr; // notification, e.g. notifications/initialized
@@ -1383,7 +1410,7 @@ void AuditMessage(const json& msg, const json& reply, std::chrono::steady_clock:
         status = 200;
         if (reply.contains("error"))
             outcome = "rpc_error";
-        else if (reply.contains("result") && reply["result"].is_object() && reply["result"].value("isError", false))
+        else if (reply.contains("result") && reply["result"].is_object() && JsonBool(reply["result"], "isError"))
             outcome = "tool_error";
         else
             outcome = "ok";
@@ -1391,83 +1418,130 @@ void AuditMessage(const json& msg, const json& reply, std::chrono::steady_clock:
     RecordAudit(method, tool, outcome, status, ElapsedMs(started));
 }
 
+std::string DumpJson(const json& value)
+{
+    try
+    {
+        return value.dump(-1, ' ', false, json::error_handler_t::replace);
+    }
+    catch (...)
+    {
+        return "{\"jsonrpc\":\"2.0\",\"id\":null,\"error\":{\"code\":-32603,\"message\":\"Internal error\"}}";
+    }
+}
+
+json SafeHandleMessage(const json& msg)
+{
+    try
+    {
+        return HandleMessage(msg);
+    }
+    catch (const std::exception& e)
+    {
+        LOG_WARN("Mcp", "Request handler threw: %s", e.what());
+    }
+    catch (...)
+    {
+        LOG_WARN("Mcp", "Request handler threw an unknown exception");
+    }
+    json id = nullptr;
+    if (msg.is_object() && msg.contains("id"))
+        id = msg["id"];
+    return RpcError(id, -32603, "Internal error");
+}
+
 void HandlePost(const httplib::Request& req, httplib::Response& res)
 {
     const auto started = std::chrono::steady_clock::now();
-    std::string token;
+    try
     {
-        std::lock_guard<std::mutex> lock(g_stateMutex);
-        token = g_token;
-    }
-
-    if (!IsLoopbackHost(req.get_header_value("Host")) ||
-        (req.has_header("Origin") && !IsLoopbackHost(req.get_header_value("Origin"))))
-    {
-        res.status = 403;
-        res.set_content("{\"error\":\"forbidden host\"}", "application/json");
-        RecordAudit("http", "-", "forbidden_host", 403, ElapsedMs(started));
-        return;
-    }
-
-    const std::string auth = req.get_header_value("Authorization");
-    static const std::string prefix = "Bearer ";
-    if (auth.size() <= prefix.size() || auth.compare(0, prefix.size(), prefix) != 0 ||
-        !ConstantTimeEquals(auth.substr(prefix.size()), token))
-    {
-        res.status = 401;
-        res.set_header("WWW-Authenticate", "Bearer");
-        res.set_content("{\"error\":\"unauthorized\"}", "application/json");
-        RecordAudit("http", "-", "unauthorized", 401, ElapsedMs(started));
-        return;
-    }
-
-    if (!AllowRequest())
-    {
-        res.status = 429;
-        res.set_header("Retry-After", "1");
-        res.set_content("{\"error\":\"rate limit exceeded\"}", "application/json");
-        RecordAudit("http", "-", "rate_limited", 429, ElapsedMs(started));
-        return;
-    }
-
-    json body = json::parse(req.body, nullptr, false);
-    if (body.is_discarded())
-    {
-        res.status = 400;
-        res.set_content(RpcError(nullptr, -32700, "Parse error").dump(), "application/json");
-        RecordAudit("http", "-", "parse_error", 400, ElapsedMs(started));
-        return;
-    }
-
-    if (body.is_array())
-    {
-        json replies = json::array();
-        for (const auto& m : body)
+        std::string token;
         {
-            const auto msgStarted = std::chrono::steady_clock::now();
-            json r = HandleMessage(m);
-            AuditMessage(m, r, msgStarted);
-            if (!r.is_null())
-                replies.push_back(std::move(r));
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            token = g_token;
         }
-        if (replies.empty())
+
+        if (!IsLoopbackHost(req.get_header_value("Host")) ||
+            (req.has_header("Origin") && !IsLoopbackHost(req.get_header_value("Origin"))))
+        {
+            res.status = 403;
+            res.set_content("{\"error\":\"forbidden host\"}", "application/json");
+            RecordAudit("http", "-", "forbidden_host", 403, ElapsedMs(started));
+            return;
+        }
+
+        const std::string auth = req.get_header_value("Authorization");
+        static const std::string prefix = "Bearer ";
+        if (auth.size() <= prefix.size() || auth.compare(0, prefix.size(), prefix) != 0 ||
+            !ConstantTimeEquals(auth.substr(prefix.size()), token))
+        {
+            res.status = 401;
+            res.set_header("WWW-Authenticate", "Bearer");
+            res.set_content("{\"error\":\"unauthorized\"}", "application/json");
+            RecordAudit("http", "-", "unauthorized", 401, ElapsedMs(started));
+            return;
+        }
+
+        if (!AllowRequest())
+        {
+            res.status = 429;
+            res.set_header("Retry-After", "1");
+            res.set_content("{\"error\":\"rate limit exceeded\"}", "application/json");
+            RecordAudit("http", "-", "rate_limited", 429, ElapsedMs(started));
+            return;
+        }
+
+        json body = json::parse(req.body, nullptr, false);
+        if (body.is_discarded())
+        {
+            res.status = 400;
+            res.set_content(RpcError(nullptr, -32700, "Parse error").dump(), "application/json");
+            RecordAudit("http", "-", "parse_error", 400, ElapsedMs(started));
+            return;
+        }
+
+        if (body.is_array())
+        {
+            json replies = json::array();
+            for (const auto& m : body)
+            {
+                const auto msgStarted = std::chrono::steady_clock::now();
+                json r = SafeHandleMessage(m);
+                AuditMessage(m, r, msgStarted);
+                if (!r.is_null())
+                    replies.push_back(std::move(r));
+            }
+            if (replies.empty())
+            {
+                res.status = 202;
+                return;
+            }
+            res.set_content(DumpJson(replies), "application/json");
+            return;
+        }
+
+        const auto msgStarted = std::chrono::steady_clock::now();
+        json reply = SafeHandleMessage(body);
+        AuditMessage(body, reply, msgStarted);
+        if (reply.is_null())
         {
             res.status = 202;
             return;
         }
-        res.set_content(replies.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
-        return;
+        res.set_content(DumpJson(reply), "application/json");
     }
-
-    const auto msgStarted = std::chrono::steady_clock::now();
-    json reply = HandleMessage(body);
-    AuditMessage(body, reply, msgStarted);
-    if (reply.is_null())
+    catch (const std::exception& e)
     {
-        res.status = 202;
-        return;
+        LOG_WARN("Mcp", "HTTP handler threw: %s", e.what());
+        res.status = 500;
+        res.set_content("{\"error\":\"internal error\"}", "application/json");
     }
-    res.set_content(reply.dump(-1, ' ', false, json::error_handler_t::replace), "application/json");
+    catch (...)
+    {
+        LOG_WARN("Mcp", "HTTP handler threw an unknown exception");
+        res.status = 500;
+        res.set_content("{\"error\":\"internal error\"}", "application/json");
+    }
 }
 
 void WriteInfoFile(uint16_t port)
@@ -1574,6 +1648,54 @@ void StartServer()
     EventLog::Emit("MCP start", "port=" + std::to_string(bound));
 }
 
+void WatcherLoop()
+{
+    uint64_t lastStartAttemptMs = 0;
+    bool disabledReported = false;
+    while (!g_watcherStop.load(std::memory_order_acquire) &&
+           !Shared::ModuleUnloading.load(std::memory_order_acquire))
+    {
+        Health::Heartbeat("MCP");
+        const bool want = FeatureGates::McpEnabled();
+        const uint64_t now = GetTickCount64();
+        if (want && (!g_running.load() || !g_listenAlive.load()))
+        {
+            disabledReported = false;
+            if (g_running.load() && !g_listenAlive.load())
+            {
+                LOG_WARN("Mcp", "Listen loop died; restarting MCP server");
+                StopServer();
+            }
+            if (now - lastStartAttemptMs >= 5000 || now < lastStartAttemptMs)
+            {
+                lastStartAttemptMs = now;
+                StartServer();
+            }
+        }
+        else if (!want && g_running.load())
+        {
+            disabledReported = false;
+            StopServer();
+        }
+        else if (!want && !disabledReported)
+        {
+            disabledReported = true;
+            Health::SetComponent("MCP", true, "disabled");
+        }
+        for (int i = 0; i < 10; ++i)
+        {
+            if (g_watcherStop.load(std::memory_order_acquire) ||
+                Shared::ModuleUnloading.load(std::memory_order_acquire))
+                break;
+            Sleep(50);
+        }
+    }
+    StopServer();
+    if (!Shared::ModuleUnloading.load(std::memory_order_acquire))
+        Health::SetComponent("MCP", true, "stopped");
+}
+} // namespace
+
 void StopServer()
 {
     httplib::Server* raw = nullptr;
@@ -1599,46 +1721,37 @@ void StopServer()
         EventLog::Emit("MCP stop", "port=" + std::to_string(stoppedPort));
 }
 
-void WatcherLoop()
-{
-    uint64_t lastStartAttemptMs = 0;
-    while (true)
-    {
-        Health::Heartbeat("MCP");
-        const bool want = FeatureGates::McpEnabled();
-        const uint64_t now = GetTickCount64();
-        if (want && (!g_running.load() || !g_listenAlive.load()))
-        {
-            if (g_running.load() && !g_listenAlive.load())
-            {
-                LOG_WARN("Mcp", "Listen loop died; restarting MCP server");
-                StopServer();
-            }
-            if (now - lastStartAttemptMs >= 5000 || now < lastStartAttemptMs)
-            {
-                lastStartAttemptMs = now;
-                StartServer();
-            }
-        }
-        else if (!want && g_running.load())
-        {
-            StopServer();
-        }
-        else if (!want)
-        {
-            Health::SetComponent("MCP", true, "disabled");
-        }
-        Sleep(500);
-    }
-}
-} // namespace
-
 void Initialize()
 {
-    static std::atomic<bool> started{false};
-    if (started.exchange(true))
+    std::lock_guard<std::mutex> lock(g_lifecycleMutex);
+    if (g_watcherStarted.load(std::memory_order_acquire))
         return;
-    std::thread(WatcherLoop).detach();
+    g_watcherStop.store(false, std::memory_order_release);
+    try
+    {
+        g_watcherThread = std::thread(WatcherLoop);
+        g_watcherStarted.store(true, std::memory_order_release);
+    }
+    catch (const std::system_error& e)
+    {
+        LOGF("Mcp", "Could not start MCP watcher thread: %s", e.what());
+        Health::SetComponent("MCP", false, "watcher thread start failed");
+    }
+}
+
+void Shutdown()
+{
+    g_watcherStop.store(true, std::memory_order_release);
+    std::thread toJoin;
+    {
+        std::lock_guard<std::mutex> lock(g_lifecycleMutex);
+        if (g_watcherThread.joinable() && g_watcherThread.get_id() != std::this_thread::get_id())
+            toJoin = std::move(g_watcherThread);
+        g_watcherStarted.store(false, std::memory_order_release);
+    }
+    if (toJoin.joinable())
+        toJoin.join();
+    StopServer();
 }
 
 bool IsRunning()

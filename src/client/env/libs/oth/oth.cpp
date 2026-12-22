@@ -1589,5 +1589,6 @@ void ResetLibrary()
     s_gc.drop();
     g_activeFakeFrames.clear();
     g_trampolineCallStates.clear();
+    g_borrowedUd.clear();
 }
 } // namespace Oth

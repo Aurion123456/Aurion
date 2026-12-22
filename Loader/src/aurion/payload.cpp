@@ -20,14 +20,14 @@ namespace AurionPayload
 {
 namespace
 {
-// Pinned defaults: GitHub Releases latest/download URLs never expire. The v1.0.6
+// Pinned defaults: GitHub Releases latest/download URLs never expire. The v1.0.7
 // release carries Module.dll and decompiler.exe; rebuild + publish both when
 // the pin changes. Runtime overrides AURION_PAYLOAD_CDN (https base) and
 // AURION_RELEASE_REPO (owner/repo) are tried before these defaults.
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/latest/download/Module.dll";
-constexpr uint64_t kModuleSize = 7471104;
-constexpr char kModuleSha256[] = "f61a7264324c4ad5223b882db8bf97cc5e1cec0581662c630ef186e8338d4a67";
+constexpr uint64_t kModuleSize = 7915520;
+constexpr char kModuleSha256[] = "c681c3fd4be76351ac5b3c1ba69ba06a813f1b94556bc38a8b0a848cbf22f720";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/latest/download/decompiler.exe";

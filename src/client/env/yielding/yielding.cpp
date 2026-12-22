@@ -93,7 +93,15 @@ bool SubmitJob(std::function<void()> job)
         if (g_workers.empty())
             return false;
     }
-    g_jobs.push_back(std::move(job));
+    try
+    {
+        g_jobs.push_back(std::move(job));
+    }
+    catch (...)
+    {
+        LOGF("Yielding", "Could not queue yield job (allocation failed)");
+        return false;
+    }
     g_poolCv.notify_one();
     return true;
 }

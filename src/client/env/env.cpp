@@ -65,12 +65,36 @@ void EnvironmentAPI::make_table_function(lua_State* L, const char* name, lua_CFu
 // Scoped ScriptContext require bypass: enabled only while one of our own
 // scripts is inside require(), so the client-wide byte reads clear to
 // integrity scanners between calls.
+// POD-only guarded write: MSVC forbids __try in functions that need object
+// unwinding, so keep the SEH scope in its own helper (mirrors SafeReadFlag).
+static bool SafeWriteFlag(uintptr_t Address, const void* In, size_t Size)
+{
+    if (!Address || !In || !Size)
+        return false;
+    MEMORY_BASIC_INFORMATION Info{};
+    if (VirtualQuery(reinterpret_cast<void*>(Address), &Info, sizeof(Info)) == 0)
+        return false;
+    if (Info.State != MEM_COMMIT || (Info.Protect & (PAGE_NOACCESS | PAGE_GUARD)))
+        return false;
+    __try
+    {
+        memcpy(reinterpret_cast<void*>(Address), In, Size);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
 static int SetRequireBypass(lua_State* L)
 {
     const bool Enable = lua_toboolean(L, 1) != 0;
     const uintptr_t ScriptContext = task_scheduler::GetScriptContext(Shared::LastDataModel);
     if (ScriptContext)
-        *reinterpret_cast<BOOLEAN*>(ScriptContext + Offsets::ExtraSpace::RequireBypass) = Enable ? TRUE : FALSE;
+    {
+        const BOOLEAN Value = Enable ? TRUE : FALSE;
+        SafeWriteFlag(ScriptContext + Offsets::ExtraSpace::RequireBypass, &Value, sizeof(Value));
+    }
     return 0;
 }
 static int SetSharedGlobal(lua_State* L)
@@ -133,6 +157,7 @@ void EnvironmentAPI::ResetState()
         Shared::ExecutionRequests.clear();
     }
     DrawingImmediate::ClearAll();
+    ResetHooksState();
 }
 
 #include "client/env/libs/actor/actor.hpp"

@@ -2221,6 +2221,19 @@ void EnsureExtraIndexHook(lua_State* L, int udIndex)
     lua_pop(L, 2);
 }
 
+void ResetHooksState()
+{
+    ClearNamecallYieldEntries();
+    {
+        std::unique_lock<std::shared_mutex> lk(g_extraIndexMutex);
+        g_extraIndexOriginals.clear();
+    }
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_executorCreatedMutex);
+        g_executorCreatedInstances.clear();
+    }
+}
+
 bool IsInstanceNamecallFunction(lua_CFunction function)
 {
     return function == namecall_hook || function == original_namecall;

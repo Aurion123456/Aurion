@@ -20,9 +20,29 @@
 
 namespace
 {
-std::mutex ClipboardMutex;
-std::string ClipboardValue;
-bool ClipboardHasValue = false;
+std::wstring Utf8ToWide(const std::string& text)
+{
+    if (text.empty())
+        return {};
+    const int needed = MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), nullptr, 0);
+    if (needed <= 0)
+        return {};
+    std::wstring wide(static_cast<size_t>(needed), L'\0');
+    MultiByteToWideChar(CP_UTF8, 0, text.data(), static_cast<int>(text.size()), wide.data(), needed);
+    return wide;
+}
+
+std::string WideToUtf8(const std::wstring& wide)
+{
+    if (wide.empty())
+        return {};
+    const int needed = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0, nullptr, nullptr);
+    if (needed <= 0)
+        return {};
+    std::string text(static_cast<size_t>(needed), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), text.data(), needed, nullptr, nullptr);
+    return text;
+}
 
 // MessageBox must stay off the game thread (debUNC requires Heartbeat to keep
 // firing while the dialog is open) and return the button actually clicked.
@@ -372,34 +392,54 @@ int Input::setclipboard(lua_State* L)
     if (!text)
         return 0;
 
-    {
-        std::lock_guard<std::mutex> lock(ClipboardMutex);
-        ClipboardValue.assign(text, len);
-        ClipboardHasValue = true;
-    }
+    // The OS clipboard is the single source of truth; no process-side cache,
+    // so external clipboard changes are visible to getclipboard immediately.
+    const std::string utf8(text, len);
+    const std::wstring wide = Utf8ToWide(utf8);
 
-    // Best-effort mirror to the OS clipboard. One attempt, no retry loop: a
+    // Best-effort write to the OS clipboard. One attempt, no retry loop: a
     // held clipboard must never stall the script thread waiting on WaitFor.
     if (OpenClipboard(nullptr))
     {
         EmptyClipboard();
-        if (len > 0 && len < static_cast<size_t>(-1))
+        if (!wide.empty())
         {
-            HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, len + 1);
-            if (hMem)
+            const size_t wideBytes = (wide.size() + 1) * sizeof(wchar_t);
+            HGLOBAL hWide = GlobalAlloc(GMEM_MOVEABLE, wideBytes);
+            if (hWide)
             {
-                char* pMem = static_cast<char*>(GlobalLock(hMem));
-                if (pMem)
+                wchar_t* pWide = static_cast<wchar_t*>(GlobalLock(hWide));
+                if (pWide)
                 {
-                    std::memcpy(pMem, text, len);
-                    pMem[len] = '\0';
-                    GlobalUnlock(hMem);
-                    if (!SetClipboardData(CF_TEXT, hMem))
-                        GlobalFree(hMem);
+                    std::memcpy(pWide, wide.c_str(), wideBytes);
+                    GlobalUnlock(hWide);
+                    if (!SetClipboardData(CF_UNICODETEXT, hWide))
+                        GlobalFree(hWide);
                 }
                 else
                 {
-                    GlobalFree(hMem);
+                    GlobalFree(hWide);
+                }
+            }
+            // Legacy CF_TEXT mirror for ANSI-only paste targets.
+            if (len > 0 && len < static_cast<size_t>(-1))
+            {
+                HGLOBAL hMem = GlobalAlloc(GMEM_MOVEABLE, len + 1);
+                if (hMem)
+                {
+                    char* pMem = static_cast<char*>(GlobalLock(hMem));
+                    if (pMem)
+                    {
+                        std::memcpy(pMem, text, len);
+                        pMem[len] = '\0';
+                        GlobalUnlock(hMem);
+                        if (!SetClipboardData(CF_TEXT, hMem))
+                            GlobalFree(hMem);
+                    }
+                    else
+                    {
+                        GlobalFree(hMem);
+                    }
                 }
             }
         }
@@ -410,50 +450,54 @@ int Input::setclipboard(lua_State* L)
 
 int Input::getclipboard(lua_State* L)
 {
-    std::string cached;
-    bool hasCached = false;
+    std::string value;
+    if (OpenClipboard(nullptr))
     {
-        std::lock_guard<std::mutex> lock(ClipboardMutex);
-        hasCached = ClipboardHasValue;
-        if (hasCached)
-            cached = ClipboardValue;
-    }
-    if (hasCached)
-    {
-        lua_pushlstring(L, cached.data(), cached.size());
-        return 1;
-    }
-
-    if (!OpenClipboard(nullptr))
-    {
-        lua_pushstring(L, (""));
-        return 1;
-    }
-
-    HANDLE hData = GetClipboardData(CF_TEXT);
-    if (hData)
-    {
-        const char* pszText = static_cast<const char*>(GlobalLock(hData));
-        if (pszText)
+        if (HANDLE hData = GetClipboardData(CF_UNICODETEXT))
         {
-            const SIZE_T size = GlobalSize(hData);
-            size_t textLen = 0;
-            if (size > 0)
+            const wchar_t* pWide = static_cast<const wchar_t*>(GlobalLock(hData));
+            if (pWide)
             {
-                const char* end = pszText + size;
-                while (pszText + textLen < end && pszText[textLen] != '\0')
-                    ++textLen;
+                const SIZE_T bytes = GlobalSize(hData);
+                size_t wideLen = 0;
+                const size_t capacity = bytes / sizeof(wchar_t);
+                while (wideLen < capacity && pWide[wideLen] != L'\0')
+                    ++wideLen;
+                value = WideToUtf8(std::wstring(pWide, wideLen));
+                GlobalUnlock(hData);
             }
-            std::string value(pszText, textLen);
-            GlobalUnlock(hData);
-            CloseClipboard();
-            lua_pushlstring(L, value.data(), value.size());
-            return 1;
         }
+        else if (HANDLE hText = GetClipboardData(CF_TEXT))
+        {
+            const char* pszText = static_cast<const char*>(GlobalLock(hText));
+            if (pszText)
+            {
+                const SIZE_T size = GlobalSize(hText);
+                size_t textLen = 0;
+                if (size > 0)
+                {
+                    const char* end = pszText + size;
+                    while (pszText + textLen < end && pszText[textLen] != '\0')
+                        ++textLen;
+                }
+                // CF_TEXT is in the system ANSI code page; widen then encode UTF-8
+                // so non-ASCII text survives the Luau string boundary.
+                if (textLen > 0)
+                {
+                    const int needed = MultiByteToWideChar(CP_ACP, 0, pszText, static_cast<int>(textLen), nullptr, 0);
+                    if (needed > 0)
+                    {
+                        std::wstring wide(static_cast<size_t>(needed), L'\0');
+                        MultiByteToWideChar(CP_ACP, 0, pszText, static_cast<int>(textLen), wide.data(), needed);
+                        value = WideToUtf8(wide);
+                    }
+                }
+                GlobalUnlock(hText);
+            }
+        }
+        CloseClipboard();
     }
-
-    CloseClipboard();
-    lua_pushstring(L, (""));
+    lua_pushlstring(L, value.data(), value.size());
     return 1;
 }
 

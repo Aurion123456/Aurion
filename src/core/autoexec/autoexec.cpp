@@ -247,39 +247,50 @@ std::vector<AutoExec::ScriptEntry> AutoExec::ListScripts(uint64_t currentPlaceId
     if (Shared::autoexecute_folder.empty())
         return result;
 
-    auto scanDir = [&](const std::filesystem::path& dir, uint64_t pid)
+    try
     {
-        std::error_code ec;
-        if (!std::filesystem::is_directory(dir, ec) || ec)
-            return;
-
-        std::vector<ScriptEntry> local;
-        for (std::filesystem::directory_iterator
-                 It(dir, std::filesystem::directory_options::skip_permission_denied, ec),
-             End;
-             !ec && It != End; It.increment(ec))
+        auto scanDir = [&](const std::filesystem::path& dir, uint64_t pid)
         {
-            std::error_code entryErr;
-            if (!It->is_regular_file(entryErr) || entryErr)
-                continue;
-            const auto& p = It->path();
-            if (IsScriptFile(p))
-            {
-                local.push_back({FileNameForLog(p), PathToUtf8(p), pid, true});
-            }
-            else if (IsDisabledScriptFile(p))
-            {
-                local.push_back({FileNameForLog(p.stem()), PathToUtf8(p), pid, false});
-            }
-        }
-        std::sort(local.begin(), local.end(),
-                  [](const ScriptEntry& a, const ScriptEntry& b) { return a.name < b.name; });
-        result.insert(result.end(), local.begin(), local.end());
-    };
+            std::error_code ec;
+            if (!std::filesystem::is_directory(dir, ec) || ec)
+                return;
 
-    scanDir(Shared::autoexecute_folder, 0);
-    if (currentPlaceId != 0)
-        scanDir(Shared::autoexecute_folder / std::to_string(currentPlaceId), currentPlaceId);
+            std::vector<ScriptEntry> local;
+            for (std::filesystem::directory_iterator
+                     It(dir, std::filesystem::directory_options::skip_permission_denied, ec),
+                 End;
+                 !ec && It != End; It.increment(ec))
+            {
+                std::error_code entryErr;
+                if (!It->is_regular_file(entryErr) || entryErr)
+                    continue;
+                const auto& p = It->path();
+                if (IsScriptFile(p))
+                {
+                    local.push_back({FileNameForLog(p), PathToUtf8(p), pid, true});
+                }
+                else if (IsDisabledScriptFile(p))
+                {
+                    local.push_back({FileNameForLog(p.stem()), PathToUtf8(p), pid, false});
+                }
+            }
+            std::sort(local.begin(), local.end(),
+                      [](const ScriptEntry& a, const ScriptEntry& b) { return a.name < b.name; });
+            result.insert(result.end(), local.begin(), local.end());
+        };
+
+        scanDir(Shared::autoexecute_folder, 0);
+        if (currentPlaceId != 0)
+            scanDir(Shared::autoexecute_folder / std::to_string(currentPlaceId), currentPlaceId);
+    }
+    catch (const std::exception& Exception)
+    {
+        LOG_ERROR("AutoExec", "Listing scripts failed: %s", Exception.what());
+    }
+    catch (...)
+    {
+        LOG_ERROR("AutoExec", "Listing scripts failed");
+    }
     return result;
 }
 
@@ -287,34 +298,49 @@ bool AutoExec::SetScriptEnabled(const std::string& fullPath, bool enabled)
 {
     if (fullPath.empty() || Shared::autoexecute_folder.empty())
         return false;
-    std::filesystem::path src = Utf8ToPath(fullPath);
-    std::error_code ec;
-    if (!std::filesystem::is_regular_file(src, ec) || ec)
-        return false;
-    if (!IsScriptFile(src) && !IsDisabledScriptFile(src))
-        return false;
-    if (!IsPathInsideDirectory(Shared::autoexecute_folder, src))
-        return false;
-
-    std::filesystem::path dst = src;
-    if (enabled)
+    try
     {
-        if (!IsDisabledScriptFile(src))
-            return true;
-        dst = src.parent_path() / src.stem();
-    }
-    else
-    {
-        if (IsDisabledScriptFile(src))
-            return true;
-        dst = src;
-        dst += ".disabled";
-    }
-    if (dst == src || std::filesystem::exists(dst, ec))
-        return false;
+        std::filesystem::path src = Utf8ToPath(fullPath);
+        std::error_code ec;
+        if (!std::filesystem::is_regular_file(src, ec) || ec)
+            return false;
+        if (!IsScriptFile(src) && !IsDisabledScriptFile(src))
+            return false;
+        if (!IsPathInsideDirectory(Shared::autoexecute_folder, src))
+            return false;
 
-    std::filesystem::rename(src, dst, ec);
-    return !ec;
+        std::filesystem::path dst = src;
+        if (enabled)
+        {
+            if (!IsDisabledScriptFile(src))
+                return true;
+            dst = src.parent_path() / src.stem();
+        }
+        else
+        {
+            if (IsDisabledScriptFile(src))
+                return true;
+            dst = src;
+            dst += ".disabled";
+        }
+        if (dst == src)
+            return false;
+        // Non-replacing move: fails atomically if dst appeared after the
+        // IsPathInsideDirectory check, so a racing file is never overwritten.
+        if (!MoveFileExW(src.c_str(), dst.c_str(), 0))
+            return false;
+        return true;
+    }
+    catch (const std::exception& Exception)
+    {
+        LOG_ERROR("AutoExec", "Renaming script failed: %s", Exception.what());
+        return false;
+    }
+    catch (...)
+    {
+        LOG_ERROR("AutoExec", "Renaming script failed");
+        return false;
+    }
 }
 
 bool AutoExec::SaveScript(const std::string& name, const std::string& content, uint64_t placeId)
@@ -322,74 +348,121 @@ bool AutoExec::SaveScript(const std::string& name, const std::string& content, u
     if (Shared::autoexecute_folder.empty() || name.empty() || content.size() > kMaxScriptBytes)
         return false;
 
-    std::string safeName;
-    safeName.reserve(name.size());
-    for (unsigned char c : name)
-    {
-        if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' || c == '|' ||
-            c < 0x20 || c == 0x7F)
-            safeName.push_back('_');
-        else
-            safeName.push_back(static_cast<char>(c));
-    }
-    while (!safeName.empty() && (safeName.back() == ' ' || safeName.back() == '.'))
-        safeName.pop_back();
-    while (!safeName.empty() && (safeName.front() == ' ' || safeName.front() == '.'))
-        safeName.erase(safeName.begin());
-    if (safeName.empty())
-        safeName = "script.lua";
-    if (safeName.size() > 200)
-        safeName.resize(200);
-    if (IsReservedWindowsName(safeName))
-        safeName.insert(0, "_");
-
-    std::filesystem::path targetDir =
-        (placeId != 0) ? (Shared::autoexecute_folder / std::to_string(placeId)) : Shared::autoexecute_folder;
+    std::filesystem::path tempPath;
     std::error_code ec;
-    std::filesystem::create_directories(targetDir, ec);
-    if (ec)
-        return false;
-
-    std::filesystem::path filePath = targetDir / Utf8ToPath(safeName);
-    if (!IsScriptFile(filePath))
-        filePath += ".lua";
-    if (!IsPathInsideDirectory(targetDir, filePath) || filePath.filename().empty())
-        return false;
-
-    std::filesystem::path tempPath = filePath;
-    const uint64_t sequence = g_SaveTempSequence.fetch_add(1, std::memory_order_relaxed);
-    tempPath += L".tmp." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId()) + L"." +
-                std::to_wstring(sequence);
+    try
     {
-        std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
-        if (!out)
-            return false;
-        out.write(content.data(), static_cast<std::streamsize>(content.size()));
-        out.flush();
-        if (!out)
+        std::string safeName;
+        safeName.reserve(name.size());
+        for (unsigned char c : name)
         {
+            if (c == '/' || c == '\\' || c == ':' || c == '*' || c == '?' || c == '"' || c == '<' || c == '>' ||
+                c == '|' || c < 0x20 || c == 0x7F)
+                safeName.push_back('_');
+            else
+                safeName.push_back(static_cast<char>(c));
+        }
+        while (!safeName.empty() && (safeName.back() == ' ' || safeName.back() == '.'))
+            safeName.pop_back();
+        while (!safeName.empty() && (safeName.front() == ' ' || safeName.front() == '.'))
+            safeName.erase(safeName.begin());
+        if (safeName.empty())
+            safeName = "script.lua";
+        if (safeName.size() > 200)
+        {
+            size_t cut = 200;
+            // Never cut inside a multi-byte UTF-8 sequence: back up to the
+            // sequence lead byte and drop the whole character.
+            while (cut > 0 && (static_cast<unsigned char>(safeName[cut]) & 0xC0) == 0x80)
+                --cut;
+            safeName.resize(cut);
+            while (!safeName.empty() && (safeName.back() == ' ' || safeName.back() == '.'))
+                safeName.pop_back();
+            if (safeName.empty())
+                safeName = "script.lua";
+        }
+        if (IsReservedWindowsName(safeName))
+            safeName.insert(0, "_");
+
+        std::filesystem::path targetDir =
+            (placeId != 0) ? (Shared::autoexecute_folder / std::to_string(placeId)) : Shared::autoexecute_folder;
+        std::filesystem::create_directories(targetDir, ec);
+        if (ec)
+            return false;
+
+        std::filesystem::path filePath = targetDir / Utf8ToPath(safeName);
+        if (!IsScriptFile(filePath))
+            filePath += ".lua";
+        if (!IsPathInsideDirectory(targetDir, filePath) || filePath.filename().empty())
+            return false;
+
+        tempPath = filePath;
+        const uint64_t sequence = g_SaveTempSequence.fetch_add(1, std::memory_order_relaxed);
+        tempPath += L".tmp." + std::to_wstring(GetCurrentProcessId()) + L"." + std::to_wstring(GetCurrentThreadId()) +
+                    L"." + std::to_wstring(sequence);
+        {
+            std::ofstream out(tempPath, std::ios::binary | std::ios::trunc);
+            if (!out)
+            {
+                tempPath.clear();
+                return false;
+            }
+            out.write(content.data(), static_cast<std::streamsize>(content.size()));
+            out.flush();
+            if (!out)
+            {
+                out.close();
+                std::filesystem::remove(tempPath, ec);
+                tempPath.clear();
+                return false;
+            }
             out.close();
-            std::filesystem::remove(tempPath, ec);
-            return false;
+            if (out.fail())
+            {
+                std::filesystem::remove(tempPath, ec);
+                tempPath.clear();
+                return false;
+            }
         }
-        out.close();
-        if (out.fail())
+        if (!MoveFileExW(tempPath.c_str(), filePath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
         {
             std::filesystem::remove(tempPath, ec);
             return false;
         }
+        return true;
     }
-    if (!MoveFileExW(tempPath.c_str(), filePath.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
+    catch (const std::exception& Exception)
     {
-        std::filesystem::remove(tempPath, ec);
+        if (!tempPath.empty())
+            std::filesystem::remove(tempPath, ec);
+        LOG_ERROR("AutoExec", "Saving script failed: %s", Exception.what());
         return false;
     }
-    return true;
+    catch (...)
+    {
+        if (!tempPath.empty())
+            std::filesystem::remove(tempPath, ec);
+        LOG_ERROR("AutoExec", "Saving script failed");
+        return false;
+    }
 }
 
 bool AutoExec::ReadScript(const std::string& fullPath, std::string& outSource)
 {
     if (fullPath.empty())
         return false;
-    return ReadScriptFile(Utf8ToPath(fullPath), outSource);
+    try
+    {
+        return ReadScriptFile(Utf8ToPath(fullPath), outSource);
+    }
+    catch (const std::exception& Exception)
+    {
+        LOG_ERROR("AutoExec", "Reading script failed: %s", Exception.what());
+        return false;
+    }
+    catch (...)
+    {
+        LOG_ERROR("AutoExec", "Reading script failed");
+        return false;
+    }
 }

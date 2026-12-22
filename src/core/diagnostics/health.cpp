@@ -22,6 +22,13 @@ struct Manager
     std::mutex mutex;
     Snapshot snapshot;
     std::vector<ComponentStatus> componentOrder;
+    // True while Degraded was entered because a component reported a failure
+    // (watchdog stall or manual SetComponent(false)); recovery via the
+    // component path may clear only this kind of Degraded.
+    bool componentDegraded = false;
+    // Sticky once an external authority (signature/watermark) calls
+    // SetState(Degraded). Component recovery and MarkReady must never erase it.
+    bool externalDegraded = false;
 };
 
 Manager& Mgr()
@@ -43,6 +50,35 @@ ComponentStatus* FindComponentLocked(Manager& manager, const std::string& name)
             return &component;
     }
     return nullptr;
+}
+
+// Recompute Degraded transitions owned by per-component health. Manual
+// failures count exactly like watchdog stalls, and neither can clear a
+// Degraded state that an external trust decision recorded.
+void SyncComponentDegradedLocked(Manager& manager)
+{
+    bool anyFailed = false;
+    for (const auto& component : manager.snapshot.components)
+    {
+        if (!component.ok)
+        {
+            anyFailed = true;
+            break;
+        }
+    }
+    if (anyFailed)
+    {
+        if (manager.snapshot.state == State::Ready)
+        {
+            manager.snapshot.state = State::Degraded;
+            manager.componentDegraded = true;
+        }
+    }
+    else if (manager.componentDegraded && !manager.externalDegraded && manager.snapshot.state == State::Degraded)
+    {
+        manager.snapshot.state = State::Ready;
+        manager.componentDegraded = false;
+    }
 }
 
 void WatchdogLoop()
@@ -92,30 +128,13 @@ void WatchdogLoop()
                 }
             }
 
-            if (!newlyStale.empty() && manager.snapshot.state == State::Ready)
-                manager.snapshot.state = State::Degraded;
+            SyncComponentDegradedLocked(manager);
         }
 
         for (const auto& name : newlyStale)
             LOG_ERROR("Health", "Component '%s' heartbeat stalled", name.c_str());
         for (const auto& name : recovered)
             LOG_INFO("Health", "Component '%s' heartbeat recovered", name.c_str());
-
-        if (!newlyStale.empty() || !recovered.empty())
-        {
-            std::lock_guard<std::mutex> lock(manager.mutex);
-            bool anyStale = false;
-            for (const auto& component : manager.snapshot.components)
-            {
-                if (component.watchdogStale)
-                {
-                    anyStale = true;
-                    break;
-                }
-            }
-            if (!anyStale && manager.snapshot.state == State::Degraded)
-                manager.snapshot.state = State::Ready;
-        }
     }
 }
 } // namespace
@@ -153,6 +172,8 @@ void Initialize()
         std::lock_guard<std::mutex> lock(manager.mutex);
         manager.snapshot.state = State::Starting;
         manager.snapshot.phase = "startup";
+        manager.componentDegraded = false;
+        manager.externalDegraded = false;
     }
 
     std::thread(WatchdogLoop).detach();
@@ -170,6 +191,11 @@ void SetState(State state, const std::string& detail)
         {
             manager.snapshot.state = state;
             manager.snapshot.detail = detail;
+            if (state == State::Degraded)
+            {
+                manager.externalDegraded = true;
+                manager.componentDegraded = false;
+            }
             changed = true;
         }
     }
@@ -194,9 +220,19 @@ void MarkReady(const std::string& clientVersion)
         std::lock_guard<std::mutex> lock(manager.mutex);
         if (!clientVersion.empty())
             manager.snapshot.clientVersion = clientVersion;
-        manager.snapshot.state = State::Ready;
-        manager.snapshot.detail.clear();
         manager.snapshot.readyAtMs = NowMs();
+        if (manager.externalDegraded)
+        {
+            // A failed signature/watermark check keeps the module Degraded
+            // even after a game finishes loading.
+            manager.snapshot.state = State::Degraded;
+        }
+        else
+        {
+            manager.snapshot.state = State::Ready;
+            manager.snapshot.detail.clear();
+            SyncComponentDegradedLocked(manager);
+        }
     }
 }
 
@@ -220,6 +256,7 @@ void RecordReset(const std::string& reason, const std::string& detail)
     {
         std::lock_guard<std::mutex> lock(manager.mutex);
         manager.snapshot.state = State::Resetting;
+        manager.componentDegraded = false;
         manager.snapshot.lastResetReason = reason;
         manager.snapshot.lastResetAtMs = NowMs();
         manager.snapshot.generation += 1;
@@ -260,6 +297,9 @@ void SetComponent(const std::string& name, bool ok, const std::string& detail)
             component = &manager.snapshot.components.back();
         }
         wasOk = component->ok;
+        // An explicit owner report is authoritative: it clears any watchdog
+        // stall inference. Manual failures keep watchdogStale=false, so neither
+        // Heartbeat nor the watchdog loop will auto-clear them.
         component->watchdogStale = false;
         if (component->ok != ok || component->detail != detail)
         {
@@ -269,6 +309,7 @@ void SetComponent(const std::string& name, bool ok, const std::string& detail)
                 component->lastBeatMs = NowMs();
             changed = true;
         }
+        SyncComponentDegradedLocked(manager);
     }
     if (changed && wasOk != ok)
     {
@@ -294,11 +335,14 @@ void Heartbeat(const std::string& name)
         component = &manager.snapshot.components.back();
     }
     component->lastBeatMs = NowMs();
-    if (!component->ok && component->heartbeat)
+    // Only a watchdog-marked stall is cleared by a returning heartbeat. A manual
+    // SetComponent(false) failure stays failed until the component reports ok.
+    if (!component->ok && component->heartbeat && component->watchdogStale)
     {
         component->ok = true;
         component->watchdogStale = false;
         component->detail.clear();
+        SyncComponentDegradedLocked(manager);
     }
 }
 

@@ -21,10 +21,12 @@ namespace
 {
 volatile LONG g_handlingCrash = 0;
 volatile LONG g_handlingContinueCrash = 0;
+// Both VehLogger and WriteCrashNote append to Veh_<pid>.log; one lock keeps
+// their records from interleaving.
 CRITICAL_SECTION g_vehLock;
 INIT_ONCE g_vehLockOnce = INIT_ONCE_STATIC_INIT;
-CRITICAL_SECTION g_noteLock;
-INIT_ONCE g_noteLockOnce = INIT_ONCE_STATIC_INIT;
+LONG g_vehLogCount = 0;
+constexpr LONG kMaxVehLogEntries = 500;
 
 BOOL CALLBACK InitVehLock(PINIT_ONCE, PVOID, PVOID*)
 {
@@ -32,11 +34,26 @@ BOOL CALLBACK InitVehLock(PINIT_ONCE, PVOID, PVOID*)
     return TRUE;
 }
 
-BOOL CALLBACK InitNoteLock(PINIT_ONCE, PVOID, PVOID*)
+struct VehLockGuard
 {
-    InitializeCriticalSection(&g_noteLock);
-    return TRUE;
-}
+    bool locked = false;
+    explicit VehLockGuard(bool tryEnter)
+    {
+        InitOnceExecuteOnce(&g_vehLockOnce, InitVehLock, nullptr, nullptr);
+        if (tryEnter)
+            locked = TryEnterCriticalSection(&g_vehLock) != 0;
+        else
+        {
+            EnterCriticalSection(&g_vehLock);
+            locked = true;
+        }
+    }
+    ~VehLockGuard()
+    {
+        if (locked)
+            LeaveCriticalSection(&g_vehLock);
+    }
+};
 
 thread_local bool tls_inSafeRead = false;
 thread_local bool tls_inCrashHandler = false;
@@ -472,29 +489,29 @@ LONG WINAPI VehLogger(EXCEPTION_POINTERS* ep)
     if (excAddr >= 0xFFFFFFFFFFFF0000ULL)
         return EXCEPTION_CONTINUE_SEARCH;
 
-    static volatile LONG count = 0;
-    if (InterlockedIncrement(&count) > 500)
+    VehLockGuard guard(true);
+    if (!guard.locked)
         return EXCEPTION_CONTINUE_SEARCH;
 
-    InitOnceExecuteOnce(&g_vehLockOnce, InitVehLock, nullptr, nullptr);
-    if (!TryEnterCriticalSection(&g_vehLock))
-        return EXCEPTION_CONTINUE_SEARCH;
+    const bool rotate = ++g_vehLogCount > kMaxVehLogEntries;
+    if (rotate)
+        g_vehLogCount = 1;
 
     CrashHandlerScope handlerScope;
-    static wchar_t folder[MAX_PATH]{};
-    static wchar_t path[MAX_PATH]{};
+    wchar_t folder[MAX_PATH]{};
+    wchar_t path[MAX_PATH]{};
     if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion\\Crashlogs", folder, MAX_PATH))
     {
-        static wchar_t base[MAX_PATH]{};
+        wchar_t base[MAX_PATH]{};
         if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion", base, MAX_PATH))
             CreateDirectoryW(base, nullptr);
         CreateDirectoryW(folder, nullptr);
         swprintf_s(path, L"%s\\Veh_%lu.log", folder, GetCurrentProcessId());
         FILE* file = nullptr;
-        if (_wfopen_s(&file, path, L"a") == 0 && file)
+        if (_wfopen_s(&file, path, rotate ? L"w" : L"a") == 0 && file)
         {
             WriteCrashHeaderIfEmpty(file, "Aurion V1 VEH Log");
-            static char addr[512]{};
+            char addr[512]{};
             GetModuleName(excAddr, addr, sizeof(addr));
             fprintf(file, "\n==== exception tid=%lu code=0x%08lX flags=0x%08lX addr=%s ====\n", GetCurrentThreadId(),
                     code, ep->ExceptionRecord->ExceptionFlags, addr);
@@ -503,15 +520,13 @@ LONG WINAPI VehLogger(EXCEPTION_POINTERS* ep)
             fclose(file);
         }
     }
-    LeaveCriticalSection(&g_vehLock);
 
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
 void WriteCrashNote(const char* reason)
 {
-    InitOnceExecuteOnce(&g_noteLockOnce, InitNoteLock, nullptr, nullptr);
-    EnterCriticalSection(&g_noteLock);
+    VehLockGuard guard(false);
     wchar_t folder[MAX_PATH]{};
     wchar_t path[MAX_PATH]{};
     if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion\\Crashlogs", folder, MAX_PATH))
@@ -532,7 +547,6 @@ void WriteCrashNote(const char* reason)
             fclose(file);
         }
     }
-    LeaveCriticalSection(&g_noteLock);
 }
 
 void TerminateHandler()

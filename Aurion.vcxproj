@@ -144,7 +144,11 @@
     <ClCompile Include="src\core\execution\execution.cpp" />
     <ClCompile Include="src\core\features\feature_gates.cpp" />
     <ClCompile Include="src\core\instances\instance_manager.cpp" />
+    <ClCompile Include="src\core\mcp\mcp_server.cpp" />
     <ClCompile Include="src\core\scheduler\scheduler.cpp" />
+    <ClCompile Include="src\core\trust\build_identity.cpp" />
+    <ClCompile Include="src\core\trust\pe_marker.cpp" />
+    <ClCompile Include="src\core\trust\signature.cpp" />
     <ClCompile Include="src\core\updater\updater.cpp" />
     <ClCompile Include="src\entry.cpp" />
     <ClCompile Include="src\renderer\graphics.cpp" />
@@ -213,11 +217,16 @@
     <ClInclude Include="src\core\features\feature_gates.hpp" />
     <ClInclude Include="src\core\globals.hpp" />
     <ClInclude Include="src\core\instances\instance_manager.hpp" />
+    <ClInclude Include="src\core\mcp\mcp_server.hpp" />
     <ClInclude Include="src\core\roblox\offsets\client.hpp" />
     <ClInclude Include="src\core\roblox\offsets\fflags.hpp" />
     <ClInclude Include="src\core\roblox\offsets\update.hpp" />
     <ClInclude Include="src\core\roblox\security\xorstr.hpp" />
     <ClInclude Include="src\core\scheduler\scheduler.hpp" />
+    <ClInclude Include="src\core\trust\aurion_pubkey.hpp" />
+    <ClInclude Include="src\core\trust\build_identity.hpp" />
+    <ClInclude Include="src\core\trust\pe_marker.hpp" />
+    <ClInclude Include="src\core\trust\signature.hpp" />
     <ClInclude Include="src\handler\tp_handler.hpp" />
     <ClInclude Include="src\renderer\anti_afk.hpp" />
     <ClInclude Include="src\renderer\graphics.hpp" />
@@ -242,6 +251,9 @@
     <Library Include="third_party\curl\lib\libcurl_release.lib" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+  <Target Name="GenerateBuildWatermark" BeforeTargets="ClCompile" Condition="'$(Platform)'=='x64'">
+    <Exec Command="python &quot;$(MSBuildProjectDirectory)\tools\gen_build_watermark.py&quot; --root &quot;$(MSBuildProjectDirectory)&quot;" />
+  </Target>
   <Target Name="DeployLocalDecompiler" AfterTargets="Build" Condition="'$(Platform)'=='x64'">
     <Copy SourceFiles="$(ProjectDir)third_party\tovek\decompiler.exe" DestinationFiles="$(OutDir)decompiler.exe" SkipUnchangedFiles="true" />
     <Copy SourceFiles="$(ProjectDir)third_party\tovek\LICENSE.txt" DestinationFiles="$(OutDir)Tovek-LICENSE.txt" SkipUnchangedFiles="true" />

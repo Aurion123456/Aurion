@@ -18,6 +18,8 @@ bool Logs();
 bool InternalUI();
 bool AutoUpdateEnabled();
 bool AutoExecEnabled();
+// Off by default; enabled by %APPDATA%\Aurion\mcp.on written by the Loader.
+bool McpEnabled();
 
 void SetOthEnabled(bool enabled);
 void SetRaknetEnabled(bool enabled);
@@ -25,4 +27,5 @@ void SetLogsEnabled(bool enabled);
 void SetInternalUIEnabled(bool enabled);
 void SetAutoUpdateEnabled(bool enabled);
 void SetAutoExecEnabled(bool enabled);
+void SetMcpEnabled(bool enabled);
 } // namespace FeatureGates

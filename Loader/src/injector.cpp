@@ -34,26 +34,26 @@ LPTHREAD_START_ROUTINE ThreadStartFromAddress(uintptr_t address)
 class PeImage
 {
   public:
-    bool Load(const std::wstring& path, std::string& error)
+    // Parses the image through an already-open handle so the bytes validated
+    // here are the same bytes the pinned file cannot have replaced before the
+    // remote LoadLibraryW runs.
+    bool Load(HANDLE file, std::string& error)
     {
-        HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
-                                  nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-        if (file == INVALID_HANDLE_VALUE)
-        {
-            error = "cannot open DLL: " + Win32ErrorText(GetLastError());
-            return false;
-        }
         LARGE_INTEGER size{};
         if (!GetFileSizeEx(file, &size))
         {
             error = "cannot size DLL: " + Win32ErrorText(GetLastError());
-            CloseHandle(file);
             return false;
         }
         if (size.QuadPart <= 0 || static_cast<uint64_t>(size.QuadPart) > kMaxDllBytes)
         {
             error = "DLL size is out of range";
-            CloseHandle(file);
+            return false;
+        }
+        LARGE_INTEGER start{};
+        if (!SetFilePointerEx(file, start, nullptr, FILE_BEGIN))
+        {
+            error = "cannot seek DLL: " + Win32ErrorText(GetLastError());
             return false;
         }
         data_.resize(static_cast<size_t>(size.QuadPart));
@@ -65,12 +65,10 @@ class PeImage
             if (!ReadFile(file, data_.data() + total, chunk, &read, nullptr) || read == 0)
             {
                 error = "cannot read DLL: " + Win32ErrorText(GetLastError());
-                CloseHandle(file);
                 return false;
             }
             total += read;
         }
-        CloseHandle(file);
 
         if (data_.size() < 0x40 || data_[0] != 'M' || data_[1] != 'Z')
         {
@@ -92,7 +90,10 @@ class PeImage
         const uint16_t section_count = ReadU16(pe_offset + 6);
         const uint16_t optional_size = ReadU16(pe_offset + 20);
         const size_t optional = static_cast<size_t>(pe_offset) + 24;
-        if (section_count == 0 || section_count > 96 || optional_size < 120 || !InBounds(optional, optional_size))
+        // Export (offset 112) and import (offset 120) data-directory entries
+        // together span 128 bytes; a shorter optional header would make the
+        // import read draw from the section table.
+        if (section_count == 0 || section_count > 96 || optional_size < 128 || !InBounds(optional, optional_size))
         {
             error = "corrupt PE optional header";
             return false;
@@ -375,12 +376,8 @@ std::vector<RobloxProcess> EnumerateRobloxProcesses()
     return result;
 }
 
-bool ParseExportRva(const std::wstring& dllPath, const char* exportName, uint32_t& outRva, std::string& error)
+bool ParseExportRva(const PeImage& image, const char* exportName, uint32_t& outRva, std::string& error)
 {
-    PeImage image;
-    if (!image.Load(dllPath, error))
-        return false;
-
     uint8_t directory[40]{};
     if (!image.ReadRva(image.ExportRva(), directory, sizeof(directory)))
     {
@@ -454,7 +451,7 @@ bool ParseExportRva(const std::wstring& dllPath, const char* exportName, uint32_
 // Remote LoadLibraryW then fails with a bare NULL (thread exit code 0),
 // which told users only "did not map" — on machines without the VC++
 // redistributable (older builds) the missing name is the whole diagnosis.
-static void ReportMissingDependencies(const std::wstring& dllPath, const ProgressFn& progress)
+static void ReportMissingDependencies(const PeImage& image, const std::wstring& dllPath, const ProgressFn& progress)
 {
     auto report = [&progress](const std::string& line)
     {
@@ -462,9 +459,7 @@ static void ReportMissingDependencies(const std::wstring& dllPath, const Progres
             progress(line);
     };
 
-    PeImage image;
-    std::string error;
-    if (!image.Load(dllPath, error) || image.ImportRva() == 0)
+    if (image.ImportRva() == 0)
         return;
 
     wchar_t systemDir[MAX_PATH]{};
@@ -533,9 +528,40 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         return result;
     }
 
+    // Pin the DLL for the whole parse -> remote LoadLibraryW window. Opening
+    // with FILE_SHARE_READ only denies write/delete sharing, so the file at
+    // absolute_path cannot be replaced between the preflight PE parse and the
+    // loader reading it.
+    struct DllPin
+    {
+        HANDLE handle = INVALID_HANDLE_VALUE;
+        ~DllPin()
+        {
+            if (handle != INVALID_HANDLE_VALUE)
+                CloseHandle(handle);
+        }
+    } dll_pin;
+    dll_pin.handle = CreateFileW(absolute_path.c_str(), GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING,
+                                 FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (dll_pin.handle == INVALID_HANDLE_VALUE)
+    {
+        result.error = "DLL cannot be opened for injection: " + Win32ErrorText(GetLastError());
+        return result;
+    }
+
+    PeImage pe_image;
+    {
+        std::string load_error;
+        if (!pe_image.Load(dll_pin.handle, load_error))
+        {
+            result.error = "DLL cannot be parsed: " + load_error;
+            return result;
+        }
+    }
+
     uint32_t export_rva = 0;
     std::string export_error;
-    if (!ParseExportRva(absolute_path, "Aurion_emu_attach", export_rva, export_error))
+    if (!ParseExportRva(pe_image, "Aurion_emu_attach", export_rva, export_error))
     {
         result.error = "Module.dll cannot be attached: " + export_error;
         return result;
@@ -546,8 +572,9 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         report(line);
     }
 
-    ReportMissingDependencies(absolute_path, progress);
+    ReportMissingDependencies(pe_image, absolute_path, progress);
 
+    const std::wstring module_file_name = FileNameOf(absolute_path);
     {
         // A mapped Module.dll from a previous inject stays mapped (and stale)
         // until the Roblox process exits; LoadLibraryW on the same path would
@@ -555,7 +582,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         // restart Roblox so the fresh build actually loads.
         uintptr_t existingBase = 0;
         std::string lookupError;
-        if (FindRemoteModuleBase(pid, L"Module.dll", existingBase, lookupError))
+        if (FindRemoteModuleBase(pid, module_file_name, existingBase, lookupError))
         {
             result.error = "Aurion is already loaded in PID " + std::to_string(pid) +
                            " (old build still mapped). Use Close Roblox, then Launch + Inject again.";
@@ -617,21 +644,24 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
     DWORD load_exit = 0;
     GetExitCodeThread(load_thread, &load_exit);
     CloseHandle(load_thread);
-    VirtualFreeEx(process, remote_path, 0, MEM_RELEASE);
     result.loadThreadExit = load_exit;
 
     if (load_wait != WAIT_OBJECT_0)
     {
+        // The remote LoadLibraryW thread may still be reading remote_path;
+        // freeing it now would be a UAF in the target process. Leave the one
+        // small allocation until the process exits.
         result.error = "Timed out waiting for LoadLibraryW inside PID " + std::to_string(pid) +
                        " (the loader thread may still be running).";
         CloseHandle(process);
         return result;
     }
+    VirtualFreeEx(process, remote_path, 0, MEM_RELEASE);
+    remote_path = nullptr;
 
     // The thread exit code is only the low 32 bits of the remote HMODULE, so it
     // cannot prove the load succeeded. Ask the module list for the mapped image
     // instead; a missing entry means DllMain never mapped the DLL (or the load failed).
-    const std::wstring module_file_name = FileNameOf(absolute_path);
     uintptr_t module_base = 0;
     std::string lookup_error;
     bool found = false;

@@ -235,6 +235,8 @@ struct App {
     std::mutex hubMutex;
     std::atomic<bool> hubLoaded{false};
     std::atomic<bool> hubLoading{false};
+    std::atomic<bool> hubStop{false};
+    std::thread hubFetchThread;
     std::wstring hubQuery;
     std::atomic<int> hubNextPage{1};
     std::atomic<bool> hubExhausted{false};
@@ -367,6 +369,7 @@ struct App {
     void StopDiscordRpc();
     void DiscordRpcLoop(std::shared_ptr<LoaderShared> state);
     void StartHubFetch(const std::wstring& query = {}, bool force = false, bool append = false);
+    void StopHubFetch();
     std::wstring RobloxExePath() const;
     void StartPing();
     std::wstring BusyText() const;

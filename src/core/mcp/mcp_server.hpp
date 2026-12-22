@@ -14,6 +14,12 @@ namespace Mcp
 // Starts the watcher thread. Idempotent.
 void Initialize();
 
+// Signals the watcher to stop, joins it, and stops the listener thread.
+void Shutdown();
+
+// Stops the listener thread if it is running. Safe to call when already stopped.
+void StopServer();
+
 bool IsRunning();
 uint16_t Port();
 std::string Url();

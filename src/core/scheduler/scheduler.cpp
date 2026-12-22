@@ -40,12 +40,18 @@
 #include <imgui/imgui.h>
 #include <imgui/imgui_internal.h>
 
+#include <lfunc.h>
+
+#include <algorithm>
 #include <chrono>
+#include <cstdint>
 #include <exception>
 #include <memory>
+#include <mutex>
 #include <new>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace
@@ -340,40 +346,269 @@ static std::recursive_mutex g_RequireBypassMutex;
 static lua_CFunction g_OriginalRequireFunction = nullptr;
 static uintptr_t g_RequireScriptContext = 0;
 
-struct ScopedBypassRestore
+// Per-call require state. A yieldable require suspends the outer Lua frame, so
+// the bypass byte and the original continuation must be tracked per lua_State
+// and per call-frame depth until ScopedRequireContinuation runs. Bypass
+// ownership is reference-counted because two threads can overlap requires on
+// the same ScriptContext; the byte is only restored when the last one leaves.
+struct RequirePendingEntry
 {
-    BOOLEAN* address = nullptr;
-    BOOLEAN previous = FALSE;
+    uint64_t generation = 0;
+    int frameDepth = -1;
+    bool bypassed = false;
+};
 
-    ~ScopedBypassRestore()
+struct RequirePassThroughEntry
+{
+    uint64_t generation = 0;
+    int frameDepth = -1;
+    ptrdiff_t topOffset = 0;
+};
+
+static std::unordered_map<lua_State*, std::vector<RequirePendingEntry>> g_RequirePending;
+static std::unordered_map<lua_State*, std::vector<RequirePassThroughEntry>> g_RequirePassThroughTops;
+static std::unordered_map<Closure*, lua_Continuation> g_RequireOriginalConts;
+static BOOLEAN* g_RequireBypassAddress = nullptr;
+static BOOLEAN g_RequireBypassOriginal = FALSE;
+static uint32_t g_RequireBypassActive = 0;
+
+static bool ReadRequireBypassByte(BOOLEAN* Address, BOOLEAN& Out)
+{
+    if (!Address || !CheckMemory(reinterpret_cast<uintptr_t>(Address)))
+        return false;
+    __try
     {
-        restore();
+        Out = *Address;
+        return true;
     }
-    void restore()
+    __except (EXCEPTION_EXECUTE_HANDLER)
     {
-        if (address)
+        return false;
+    }
+}
+
+static bool WriteRequireBypassByte(BOOLEAN* Address, BOOLEAN Value)
+{
+    if (!Address || !CheckMemory(reinterpret_cast<uintptr_t>(Address)))
+        return false;
+    __try
+    {
+        *Address = Value;
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+static int CurrentRequireFrameDepth(lua_State* L)
+{
+    if (!L || !L->ci || !L->base_ci)
+        return -1;
+    return static_cast<int>(L->ci - L->base_ci);
+}
+
+static void PushRequirePendingLocked(lua_State* L, int FrameDepth)
+{
+    const uint64_t Generation = Shared::StateGeneration.load(std::memory_order_acquire);
+    auto& Entries = g_RequirePending[L];
+    Entries.erase(std::remove_if(Entries.begin(), Entries.end(), [Generation](const RequirePendingEntry& Entry) {
+        return Entry.generation != Generation;
+    }), Entries.end());
+
+    RequirePendingEntry Entry;
+    Entry.generation = Generation;
+    Entry.frameDepth = FrameDepth;
+    if (g_RequireScriptContext)
+    {
+        BOOLEAN* Address = reinterpret_cast<BOOLEAN*>(g_RequireScriptContext + Offsets::ExtraSpace::RequireBypass);
+        if (g_RequireBypassActive > 0 && g_RequireBypassAddress == Address)
         {
-            *address = previous;
-            address = nullptr;
+            ++g_RequireBypassActive;
+            Entry.bypassed = true;
+        }
+        else if (g_RequireBypassActive == 0)
+        {
+            BOOLEAN Previous = FALSE;
+            if (ReadRequireBypassByte(Address, Previous) && WriteRequireBypassByte(Address, TRUE))
+            {
+                g_RequireBypassAddress = Address;
+                g_RequireBypassOriginal = Previous;
+                g_RequireBypassActive = 1;
+                Entry.bypassed = true;
+            }
         }
     }
-};
+    Entries.push_back(Entry);
+}
+
+static bool PopRequirePendingLocked(lua_State* L, int FrameDepth)
+{
+    const uint64_t Generation = Shared::StateGeneration.load(std::memory_order_acquire);
+    auto It = g_RequirePending.find(L);
+    if (It == g_RequirePending.end())
+        return false;
+    auto& Entries = It->second;
+    bool Found = false;
+    while (!Entries.empty())
+    {
+        RequirePendingEntry Entry = Entries.back();
+        if (Entry.generation != Generation)
+        {
+            Entries.pop_back();
+            continue;
+        }
+        if (Entry.frameDepth != FrameDepth)
+            break;
+        Entries.pop_back();
+        Found = true;
+        if (Entry.bypassed && g_RequireBypassActive > 0)
+        {
+            --g_RequireBypassActive;
+            if (g_RequireBypassActive == 0)
+            {
+                if (g_RequireBypassAddress)
+                    WriteRequireBypassByte(g_RequireBypassAddress, g_RequireBypassOriginal);
+                g_RequireBypassAddress = nullptr;
+                g_RequireBypassOriginal = FALSE;
+            }
+        }
+        break;
+    }
+    if (Entries.empty())
+        g_RequirePending.erase(It);
+    return Found;
+}
+
+static void PushRequirePassThroughLocked(lua_State* L, int FrameDepth)
+{
+    const uint64_t Generation = Shared::StateGeneration.load(std::memory_order_acquire);
+    auto& Entries = g_RequirePassThroughTops[L];
+    Entries.erase(std::remove_if(Entries.begin(), Entries.end(), [Generation](const RequirePassThroughEntry& Entry) {
+        return Entry.generation != Generation;
+    }), Entries.end());
+
+    RequirePassThroughEntry Entry;
+    Entry.generation = Generation;
+    Entry.frameDepth = FrameDepth;
+    Entry.topOffset = L->top - L->stack;
+    Entries.push_back(Entry);
+}
+
+static bool PopRequirePassThroughLocked(lua_State* L, int FrameDepth, ptrdiff_t& TopOffset)
+{
+    const uint64_t Generation = Shared::StateGeneration.load(std::memory_order_acquire);
+    auto It = g_RequirePassThroughTops.find(L);
+    if (It == g_RequirePassThroughTops.end())
+        return false;
+    auto& Entries = It->second;
+    bool Found = false;
+    while (!Entries.empty())
+    {
+        RequirePassThroughEntry Entry = Entries.back();
+        if (Entry.generation != Generation)
+        {
+            Entries.pop_back();
+            continue;
+        }
+        if (Entry.frameDepth != FrameDepth)
+            break;
+        Entries.pop_back();
+        TopOffset = Entry.topOffset;
+        Found = true;
+        break;
+    }
+    if (Entries.empty())
+        g_RequirePassThroughTops.erase(It);
+    return Found;
+}
+
+static void ResetScopedRequireState()
+{
+    std::lock_guard<std::recursive_mutex> lock(g_RequireBypassMutex);
+    if (g_RequireBypassActive > 0 && g_RequireBypassAddress)
+        WriteRequireBypassByte(g_RequireBypassAddress, g_RequireBypassOriginal);
+    g_RequireBypassActive = 0;
+    g_RequireBypassAddress = nullptr;
+    g_RequireBypassOriginal = FALSE;
+    g_RequirePending.clear();
+    g_RequirePassThroughTops.clear();
+    g_RequireOriginalConts.clear();
+    g_OriginalRequireFunction = nullptr;
+    g_RequireScriptContext = 0;
+}
+
+// Runs when a require call either completes synchronously inside
+// lua_pcallyieldable or is resumed after a yield. Executor entries restore the
+// bypass byte first and propagate errors; game pass-through entries forward to
+// the original closure continuation (or emulate the null-continuation return).
+static int ScopedRequireContinuation(lua_State* L, int Status)
+{
+    if (!L)
+        return 0;
+    const int FrameDepth = CurrentRequireFrameDepth(L);
+    bool ExecutorEntry = false;
+    {
+        std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
+        ExecutorEntry = PopRequirePendingLocked(L, FrameDepth);
+    }
+    if (ExecutorEntry)
+    {
+        if (Status != LUA_OK)
+        {
+            // luaD_pcall left the error object at the top of this frame.
+            lua_error(L);
+            return 0;
+        }
+        return lua_gettop(L);
+    }
+
+    lua_Continuation OriginalCont = nullptr;
+    ptrdiff_t SavedTop = 0;
+    bool HaveSavedTop = false;
+    {
+        std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
+        if (L->ci > L->base_ci && L->ci->func && ttisfunction(L->ci->func))
+        {
+            Closure* Self = clvalue(L->ci->func);
+            auto It = g_RequireOriginalConts.find(Self);
+            if (It != g_RequireOriginalConts.end())
+                OriginalCont = It->second;
+        }
+        HaveSavedTop = PopRequirePassThroughLocked(L, FrameDepth, SavedTop);
+    }
+    if (OriginalCont)
+        return OriginalCont(L, Status);
+    if (Status != LUA_OK)
+    {
+        if (lua_gettop(L) <= 0)
+            lua_pushliteral(L, "require failed");
+        lua_error(L);
+        return 0;
+    }
+    if (!HaveSavedTop)
+        return 0;
+    const ptrdiff_t Produced = L->top - (L->stack + SavedTop);
+    return Produced > 0 ? static_cast<int>(Produced) : 0;
+}
 
 static int ScopedRequireDispatch(lua_State* L)
 {
     if (!L)
         return 0;
+    const int EntryDepth = CurrentRequireFrameDepth(L);
     const bool FromExecutor = L->userdata && L->userdata->Identity >= 8;
     if (!FromExecutor)
     {
         // The require closure is shared with the game's script environments, so
         // ordinary game calls land here too. Delegate straight to Roblox's C
         // function: wrapping it in lua_pcall (which is not yieldable) made every
-        // module require fail with "thread is not yieldable". Calling the
-        // original directly lets its own continuation resume a yielded require.
+        // module require fail with "thread is not yieldable". Our continuation
+        // forwards to the original closure continuation saved at install.
         lua_CFunction Original = nullptr;
         {
-            std::lock_guard<std::recursive_mutex> lock(g_RequireBypassMutex);
+            std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
             Original = g_OriginalRequireFunction;
         }
         if (!Original)
@@ -382,48 +617,71 @@ static int ScopedRequireDispatch(lua_State* L)
             lua_error(L);
             return 0;
         }
-        return Original(L);
-    }
-    std::unique_lock<std::recursive_mutex> lock(g_RequireBypassMutex);
-    ScopedBypassRestore bypassGuard;
-    if (FromExecutor && g_RequireScriptContext &&
-        CheckMemory(g_RequireScriptContext + Offsets::ExtraSpace::RequireBypass))
-    {
-        BOOLEAN* bypass = reinterpret_cast<BOOLEAN*>(g_RequireScriptContext + Offsets::ExtraSpace::RequireBypass);
-        bypassGuard.previous = *bypass;
-        bypassGuard.address = bypass;
-        *bypass = TRUE;
+        const int Result = Original(L);
+        if (Result < 0 || L->status == LUA_YIELD || L->status == SCHEDULED_REENTRY || L->status == LUA_BREAK)
+        {
+            std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
+            PushRequirePassThroughLocked(L, EntryDepth);
+        }
+        return Result;
     }
 
-    if (!g_OriginalRequireFunction)
+    lua_CFunction Original = nullptr;
+    lua_Continuation OriginalCont = nullptr;
+    Closure* Self = nullptr;
+    if (L->ci > L->base_ci && L->ci->func && ttisfunction(L->ci->func))
+        Self = clvalue(L->ci->func);
     {
-        bypassGuard.restore();
-        lock.unlock();
+        std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
+        Original = g_OriginalRequireFunction;
+        if (Self)
+        {
+            auto [It, Inserted] = g_RequireOriginalConts.try_emplace(Self, nullptr);
+            if (Inserted && Self->c.cont != ScopedRequireContinuation)
+                It->second = Self->c.cont;
+            OriginalCont = It->second;
+            Self->c.cont = ScopedRequireContinuation;
+        }
+    }
+    if (!Original)
+    {
         lua_pushliteral(L, "require is unavailable");
         lua_error(L);
         return 0;
     }
 
-    // Protected call: a failing require must still restore the bypass byte
-    // before the error propagates (a raw call throws past the restore).
-    const int nargs = lua_gettop(L);
-    lua_pushcfunction(L, g_OriginalRequireFunction, ("require"));
-    lua_insert(L, 1);
-    const int status = lua_pcall(L, nargs, LUA_MULTRET, 0);
-    bypassGuard.restore();
-    lock.unlock();
-    if (status != LUA_OK)
     {
-        if (status == LUA_YIELD)
-        {
-            lua_pushliteral(L, "attempt to yield across require boundary");
-            lua_error(L);
-            return 0;
-        }
-        lua_error(L);
-        return 0;
+        std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
+        PushRequirePendingLocked(L, EntryDepth);
     }
-    return lua_gettop(L);
+
+    const int Nargs = lua_gettop(L);
+    lua_rawcheckstack(L, 1);
+    Closure* Inner = nullptr;
+    if (Self)
+    {
+        Inner = luaF_newCclosure(L, Self->nupvalues, Self->env);
+        Inner->stacksize = Self->stacksize;
+        Inner->preload = Self->preload;
+        Inner->c.f = Original;
+        Inner->c.cont = OriginalCont;
+        Inner->c.debugname = Self->c.debugname;
+        for (int i = 0; i < Self->nupvalues; ++i)
+            setobj2n(L, &Inner->c.upvals[i], &Self->c.upvals[i]);
+    }
+    else
+    {
+        Inner = luaF_newCclosure(L, 0, L->gt);
+        Inner->c.f = Original;
+        Inner->c.cont = OriginalCont;
+    }
+    Closures::push_closure(L, Inner);
+    lua_insert(L, 1);
+
+    // Yieldable protected call: errors and yields both reach
+    // ScopedRequireContinuation, which restores the bypass byte before
+    // rethrowing or returning results.
+    return lua_pcallyieldable(L, Nargs, LUA_MULTRET, 0);
 }
 
 static void InstallScopedRequire(lua_State* L)
@@ -436,7 +694,6 @@ static void InstallScopedRequire(lua_State* L)
 
     const int Top = lua_gettop(L);
     lua_getglobal(L, "require");
-    bool haveOriginal = false;
     if (lua_isfunction(L, -1))
     {
         Closure* Require = clvalue(luaA_toobject(L, -1));
@@ -445,14 +702,18 @@ static void InstallScopedRequire(lua_State* L)
             if (Require->c.f == ScopedRequireDispatch)
             {
                 // Re-installing on a state that already carries the wrapper must
-                // keep the original C function captured on the first install.
-                haveOriginal = g_OriginalRequireFunction != nullptr;
+                // keep the original C function and continuation captured first.
+                auto [It, Inserted] = g_RequireOriginalConts.try_emplace(Require, nullptr);
+                if (Inserted && Require->c.cont != ScopedRequireContinuation)
+                    It->second = Require->c.cont;
+                Require->c.cont = ScopedRequireContinuation;
             }
             else
             {
                 g_OriginalRequireFunction = Require->c.f;
+                g_RequireOriginalConts[Require] = Require->c.cont;
                 Require->c.f = ScopedRequireDispatch;
-                haveOriginal = true;
+                Require->c.cont = ScopedRequireContinuation;
             }
         }
     }
@@ -1086,6 +1347,7 @@ void Reset(const char* Reason = "unknown")
     // Old global_State is dying: drop bookkeeping only. Calling lua_unref or
     // Lua pcall against the old registry was faulting on teleport/rejoin.
     RunTeardown("Closures", +[] { Closures::ResetLibraryState(nullptr); });
+    RunTeardown("Hooks", +[] { ResetHooksState(); });
     RunTeardown("Signals", +[] { Signals::ResetLibraryState(); });
     RunTeardown("Reflection", +[] { Reflection::ResetLibraryState(nullptr); });
     RunTeardown("Actor", +[] { Actor::ResetLibraryState(); });
@@ -1109,11 +1371,7 @@ void Reset(const char* Reason = "unknown")
     Shared::SavedTlsIdentity = 0;
     Shared::SavedTlsCaps = 0;
     Shared::SavedTlsValid = false;
-    {
-        std::lock_guard<std::recursive_mutex> requireLock(g_RequireBypassMutex);
-        g_OriginalRequireFunction = nullptr;
-        g_RequireScriptContext = 0;
-    }
+    RunTeardown("ScopedRequire", +[] { ResetScopedRequireState(); });
     {
         std::lock_guard<std::mutex> teleportLock(Shared::TeleportQueueMutex);
         Shared::TeleportQueue.clear();

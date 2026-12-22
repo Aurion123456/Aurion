@@ -1,5 +1,6 @@
 #include "core/updater/updater.hpp"
 
+#include "core/diagnostics/health.hpp"
 #include "core/diagnostics/log.hpp"
 #include "core/features/feature_gates.hpp"
 #include "core/globals.hpp"
@@ -839,12 +840,17 @@ void StartBackgroundCheck()
                 {
                     if (Shared::ModuleUnloading.load(std::memory_order_acquire))
                         return;
-                    RunUpdateCheck(true);
+                    Health::SetComponent("Updater", true, "checking for updates");
+                    const bool checked = RunUpdateCheck(true);
+                    if (Shared::ModuleUnloading.load(std::memory_order_acquire))
+                        return;
+                    Health::SetComponent("Updater", checked, checked ? "update check complete" : "update check failed");
                 }
                 catch (...)
                 {
                     LOGF("Updater", "Unhandled exception during update check");
                     EventLog::Emit("Update", "status=exception");
+                    Health::SetComponent("Updater", false, "update check exception");
                 }
             })
             .detach();
@@ -853,6 +859,7 @@ void StartBackgroundCheck()
     {
         g_CheckRunning.store(false);
         g_Started.store(false);
+        Health::SetComponent("Updater", false, "update check thread failed to start");
         LOGF("Updater", "Failed to start background update check thread");
     }
 }
@@ -910,16 +917,26 @@ void TriggerUpdate(bool applyIfFound)
                     }
                     SetStatusMessage("Checking for updates...");
                     const bool checked = RunUpdateCheck(false);
+                    if (Shared::ModuleUnloading.load(std::memory_order_acquire))
+                        return;
                     if (applyIfFound && IsUpdateAvailable())
+                    {
                         ApplyPendingUpdate();
-                    else if (!IsUpdateAvailable() && GetStatusMessage() == "Checking for updates...")
-                        SetStatusMessage(checked ? "Up to date" : "Update check failed");
+                        Health::SetComponent("Updater", true, "update check complete");
+                    }
+                    else
+                    {
+                        if (!IsUpdateAvailable() && GetStatusMessage() == "Checking for updates...")
+                            SetStatusMessage(checked ? "Up to date" : "Update check failed");
+                        Health::SetComponent("Updater", checked, checked ? "update check complete" : "update check failed");
+                    }
                 }
                 catch (...)
                 {
                     LOGF("Updater", "Unhandled exception during manual update");
                     if (GetStatusMessage() == "Checking for updates...")
                         SetStatusMessage("Update check failed");
+                    Health::SetComponent("Updater", false, "update check exception");
                 }
             })
             .detach();
@@ -927,6 +944,7 @@ void TriggerUpdate(bool applyIfFound)
     catch (...)
     {
         g_CheckRunning.store(false);
+        Health::SetComponent("Updater", false, "update check thread failed to start");
         LOGF("Updater", "Failed to start manual update thread");
         if (GetStatusMessage() == "Checking for updates...")
             SetStatusMessage("Update check failed");

@@ -8,8 +8,12 @@
 #include "core/emulator/emu_bridge.hpp"
 #include "core/globals.hpp"
 #include "core/instances/instance_manager.hpp"
+#include "core/mcp/mcp_server.hpp"
 #include "core/module_info.hpp"
 #include "core/roblox/offsets/client.hpp"
+#include "core/trust/build_identity.hpp"
+#include "core/trust/pe_marker.hpp"
+#include "core/trust/signature.hpp"
 #include "core/updater/updater.hpp"
 #include "handler/tp_handler.hpp"
 #include "renderer/anti_afk.hpp"
@@ -144,6 +148,28 @@ try
     Health::RegisterComponent("Communication", true, 15000);
     Health::RegisterComponent("Instances", true, 10000);
     Health::RegisterComponent("Scheduler", true, 30000);
+    Health::RegisterComponent("MCP", true, 15000);
+    Health::RegisterComponent("Signature", false, 0);
+    Health::RegisterComponent("Updater", false, 0);
+    Health::RegisterComponent("Trust", false, 0);
+
+    BuildIdentity::Initialize();
+    PeMarker::Touch();
+    const bool watermarkIntact = BuildIdentity::IsIntact();
+    Health::SetComponent("Trust", watermarkIntact, BuildIdentity::Details());
+    if (!watermarkIntact)
+    {
+        LOG_ERROR("Module", "Build watermark invariant failed");
+        Health::SetState(Health::State::Degraded, "build watermark invariant failed");
+    }
+    else
+    {
+        LOGF("Module", "Build identity: %s", BuildIdentity::Details().c_str());
+    }
+    Health::SetComponent("MCP", true, "disabled");
+    Health::SetComponent("Signature", true, "verification pending");
+    Health::SetComponent("Updater", true, "update check queued");
+
     LOGF("Module", "Execution diagnostics build started; pid=%lu", GetCurrentProcessId());
     {
         char loadedDetail[192]{};
@@ -224,7 +250,9 @@ try
     module::core::graphics::graphics->initialize();
     Health::SetComponent("Graphics", module::core::graphics::graphics->is_initialized,
                          module::core::graphics::graphics->is_initialized ? "initialized" : "swapchain not ready");
-    Health::SetComponent("Updater", true, "background check started");
+    Mcp::Initialize();
+    Signature::StartBackgroundVerify();
+    Updater::StartBackgroundCheck();
     module::core::graphics::ui::c_ui::queue_toast("Aurion V1", "Welcome to Aurion V1");
 }
 catch (const std::exception& e)
@@ -281,11 +309,13 @@ BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID lpReserv
     else if (ul_reason_for_call == DLL_PROCESS_DETACH)
     {
         // Signal the long-running loops to wind down. Threads stay detached
-        // (joining under the loader lock can deadlock); each loop checks
-        // this flag within one sleep iteration.
+        // (joining under the loader lock can deadlock); each loop, including
+        // the MCP watcher/listener and the signature/updater workers, checks
+        // this flag and exits on its own.
         Shared::ModuleUnloading.store(true, std::memory_order_release);
         // Signal only: joining a worker that may be inside LOGF/CRT while the
-        // loader lock is held can deadlock process shutdown.
+        // loader lock is held can deadlock process shutdown. Mcp::Shutdown()
+        // exists for callers outside the loader lock.
         antiafk::RequestStop();
     }
 

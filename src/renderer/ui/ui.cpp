@@ -167,9 +167,11 @@ void queue_thumb_release(void* srv)
 {
     if (!srv)
         return;
+    // Never drop a release: skipping an entry leaks the SRV. The render thread
+    // drains the whole queue once per frame, so the vector stays bounded by
+    // one frame's worth of thumbnail churn.
     std::lock_guard<std::mutex> lock(g_thumbReleaseMutex);
-    if (g_thumbReleaseQueue.size() < 512)
-        g_thumbReleaseQueue.push_back(srv);
+    g_thumbReleaseQueue.push_back(srv);
 }
 
 void drain_thumb_releases()

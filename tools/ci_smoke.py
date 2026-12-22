@@ -36,10 +36,6 @@ CLIENT_OFFSETS = SRC / "core" / "roblox" / "offsets" / "client.hpp"
 LOCAL_SMOKE = ROOT / "tests" / "local_smoke.lua"
 
 UNREGISTERED_LOCAL_EXCLUSIONS = {
-    "src/core/mcp/mcp_server.cpp",
-    "src/core/trust/build_identity.cpp",
-    "src/core/trust/pe_marker.cpp",
-    "src/core/trust/signature.cpp",
     "src/renderer/ui/monaco_host.cpp",
 }
 

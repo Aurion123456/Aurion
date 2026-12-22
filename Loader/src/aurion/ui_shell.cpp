@@ -237,7 +237,7 @@ void App::RenderStatusBar(Gfx& g) {
         g.Text(R(rx, y, tw + 6, Metrics::StatusH), text, 11.0f, c, 400, false, Align::Near, Align::Center);
         rightX = rx - 14.0f;
     };
-    rightItem(L"Aurion V1 Loader v1.0.6", Hex(0x5E5E5E));
+    rightItem(L"Aurion V1 Loader v1.0.7", Hex(0x5E5E5E));
     rightItem(IsProcessElevated() ? L"Elevated" : L"Standard user", IsProcessElevated() ? Hex(0xBDBDBD) : Hex(0x8A8A8A));
     rightItem(L"Auto-download", Hex(0x7C7C7C));
 }

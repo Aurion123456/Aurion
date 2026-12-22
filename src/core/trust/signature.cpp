@@ -2,6 +2,7 @@
 
 #include "core/diagnostics/health.hpp"
 #include "core/diagnostics/log.hpp"
+#include "core/globals.hpp"
 #include "core/module_info.hpp"
 #include "core/trust/aurion_pubkey.hpp"
 #include "core/trust/build_identity.hpp"
@@ -14,6 +15,7 @@
 #include <nlohmann/json.hpp>
 
 #include <array>
+#include <atomic>
 #include <cctype>
 #include <cstring>
 #include <filesystem>
@@ -152,6 +154,13 @@ bool PublicKeyConfigured()
     return AurionTrust::PublicKeyPem[0] != '\0' &&
            std::string(AurionTrust::PublicKeyPem).find("BEGIN PUBLIC KEY") != std::string::npos;
 }
+
+std::atomic<bool> g_VerifyStarted{false};
+
+bool Unloading()
+{
+    return Shared::ModuleUnloading.load(std::memory_order_acquire);
+}
 } // namespace
 
 bool ParseSidecar(const std::string& jsonText, std::string& outSha256, std::string& outSignatureHex,
@@ -280,75 +289,108 @@ VerificationResult VerifyFileWithSidecar(const std::string& fileBytes, const std
 
 void StartBackgroundVerify()
 {
-    if (!PublicKeyConfigured())
+    if (g_VerifyStarted.exchange(true, std::memory_order_acq_rel))
         return;
+    if (!PublicKeyConfigured())
+    {
+        BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Unsigned);
+        Health::SetComponent("Signature", true, "unsigned (no public key configured)");
+        return;
+    }
 
-    std::thread(
-        []()
-        {
-            try
+    try
+    {
+        std::thread(
+            []()
             {
-                if (!BuildIdentity::Anchors::Signature())
+                try
                 {
-                    LOG_ERROR("Signature", "Watermark signature anchor failed; marking build tampered");
-                    BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Tampered);
-                    Health::SetState(Health::State::Degraded, "watermark signature anchor failed");
-                    return;
-                }
-                const std::filesystem::path dllPath = CurrentModulePath();
-                if (dllPath.empty())
-                {
-                    LOG_WARN("Signature", "Could not resolve active module path for verification");
-                    return;
-                }
+                    if (Unloading())
+                        return;
+                    if (!BuildIdentity::Anchors::Signature())
+                    {
+                        LOG_ERROR("Signature", "Watermark signature anchor failed; marking build tampered");
+                        BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Tampered);
+                        Health::SetComponent("Signature", false, "watermark signature anchor failed");
+                        Health::SetState(Health::State::Degraded, "watermark signature anchor failed");
+                        return;
+                    }
+                    const std::filesystem::path dllPath = CurrentModulePath();
+                    if (dllPath.empty())
+                    {
+                        LOG_WARN("Signature", "Could not resolve active module path for verification");
+                        Health::SetComponent("Signature", false, "module path unavailable");
+                        return;
+                    }
+                    if (Unloading())
+                        return;
 
-                // The loader stages Module.dll in its payload cache and renames
-                // it right after injection; the sidecar is not renamed, so the
-                // lookup accepts either name in the same directory.
-                std::string sidecarText;
-                const std::filesystem::path primarySidecar(dllPath.wstring() + L".sig");
-                const std::filesystem::path stagedSidecar = dllPath.parent_path() / L"Module.dll.sig";
-                bool hasSidecar = ReadWholeFile(primarySidecar, sidecarText, kMaxSidecarBytes);
-                if (!hasSidecar && stagedSidecar != primarySidecar)
-                    hasSidecar = ReadWholeFile(stagedSidecar, sidecarText, kMaxSidecarBytes);
-                if (!hasSidecar)
-                {
-                    LOG_INFO("Signature", "No sidecar signature beside %s; running unsigned",
-                             dllPath.string().c_str());
-                    return;
-                }
+                    // The loader stages Module.dll in its payload cache and renames
+                    // it right after injection; the sidecar is not renamed, so the
+                    // lookup accepts either name in the same directory.
+                    std::string sidecarText;
+                    const std::filesystem::path primarySidecar(dllPath.wstring() + L".sig");
+                    const std::filesystem::path stagedSidecar = dllPath.parent_path() / L"Module.dll.sig";
+                    bool hasSidecar = ReadWholeFile(primarySidecar, sidecarText, kMaxSidecarBytes);
+                    if (!hasSidecar && stagedSidecar != primarySidecar)
+                        hasSidecar = ReadWholeFile(stagedSidecar, sidecarText, kMaxSidecarBytes);
+                    if (Unloading())
+                        return;
+                    if (!hasSidecar)
+                    {
+                        LOG_INFO("Signature", "No sidecar signature beside %s; running unsigned",
+                                 dllPath.string().c_str());
+                        Health::SetComponent("Signature", true, "unsigned (no sidecar)");
+                        return;
+                    }
 
-                std::string dllBytes;
-                if (!ReadWholeFile(dllPath, dllBytes, kMaxModuleBytes))
-                {
-                    LOG_WARN("Signature", "Could not read module file for verification");
-                    return;
-                }
+                    std::string dllBytes;
+                    if (!ReadWholeFile(dllPath, dllBytes, kMaxModuleBytes))
+                    {
+                        LOG_WARN("Signature", "Could not read module file for verification");
+                        Health::SetComponent("Signature", false, "module read failed");
+                        return;
+                    }
+                    if (Unloading())
+                        return;
 
-                const VerificationResult result = VerifyFileWithSidecar(dllBytes, sidecarText);
-                if (!result.valid)
-                {
-                    LOG_ERROR("Signature", "Module signature verification failed: %s", result.reason.c_str());
-                    BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Tampered);
-                    Health::SetState(Health::State::Degraded, "module signature invalid");
-                    return;
+                    const VerificationResult result = VerifyFileWithSidecar(dllBytes, sidecarText);
+                    if (Unloading())
+                        return;
+                    if (!result.valid)
+                    {
+                        LOG_ERROR("Signature", "Module signature verification failed: %s", result.reason.c_str());
+                        BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Tampered);
+                        Health::SetComponent("Signature", false, result.reason);
+                        Health::SetState(Health::State::Degraded, "module signature invalid");
+                        return;
+                    }
+                    if (!result.buildId.empty() && result.buildId != BuildIdentity::BuildId())
+                    {
+                        LOG_ERROR("Signature", "Signature build_id mismatch (sidecar=%s local=%s)", result.buildId.c_str(),
+                                  BuildIdentity::BuildId().c_str());
+                        BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Tampered);
+                        Health::SetComponent("Signature", false, "signature build id mismatch");
+                        Health::SetState(Health::State::Degraded, "signature build id mismatch");
+                        return;
+                    }
+                    LOG_INFO("Signature", "Module release signature verified; official build");
+                    BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Official);
+                    Health::SetComponent("Signature", true, "official signature verified");
                 }
-                if (!result.buildId.empty() && result.buildId != BuildIdentity::BuildId())
+                catch (...)
                 {
-                    LOG_ERROR("Signature", "Signature build_id mismatch (sidecar=%s local=%s)", result.buildId.c_str(),
-                              BuildIdentity::BuildId().c_str());
-                    BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Tampered);
-                    Health::SetState(Health::State::Degraded, "signature build id mismatch");
-                    return;
+                    LOG_ERROR("Signature", "Unhandled exception during module verification");
+                    Health::SetComponent("Signature", false, "verification exception");
                 }
-                LOG_INFO("Signature", "Module release signature verified; official build");
-                BuildIdentity::SetSignatureStatus(BuildIdentity::TrustStatus::Official);
-            }
-            catch (...)
-            {
-                LOG_ERROR("Signature", "Unhandled exception during module verification");
-            }
-        })
-        .detach();
+            })
+            .detach();
+    }
+    catch (...)
+    {
+        g_VerifyStarted.store(false, std::memory_order_release);
+        Health::SetComponent("Signature", false, "verification thread failed to start");
+        LOG_ERROR("Signature", "Failed to start background verification thread");
+    }
 }
 } // namespace Signature

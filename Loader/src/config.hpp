@@ -12,6 +12,10 @@ struct LoaderConfig
     int windowY = 0;
     int windowW = 1000;
     int windowH = 650;
+    bool mcpEnabled = false;
+    int mcpPort = 8765;
+    bool mcpReadOnly = true;
+    int mcpBind = 0;
 };
 
 // %LOCALAPPDATA%\Aurion\loader.ini - same folder as the module's port token
@@ -19,3 +23,9 @@ struct LoaderConfig
 std::wstring ConfigFilePath();
 LoaderConfig LoadConfig();
 void SaveConfig(const LoaderConfig& config);
+
+// %APPDATA%\Aurion\mcp.on is the module-side MCP gate. The loader owns the
+// marker so the MCP setting survives reloads and takes effect on the next
+// watcher poll.
+std::wstring McpMarkerPath();
+void SetMcpMarker(bool enabled);

@@ -3,7 +3,7 @@
 #include "core/roblox/security/xorstr.hpp"
 
 #ifndef AURION_VERSION
-#define AURION_VERSION "1.0.6"
+#define AURION_VERSION "1.0.7"
 #endif
 
 namespace ModuleInfo

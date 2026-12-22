@@ -288,7 +288,7 @@ void App::Init(HWND h) {
         Tog(L"rememberAccount", L"Remember account", L"Keep the Roblox session between launches.", false),
         Tog(L"syncLicense", L"Sync license automatically", L"Refresh the Aurion V1 license in the background.", true),
         Tog(L"showAccountChip", L"Show account chip on Home", L"Display the ACCOUNT TIME card.", true),
-        ActR(L"licenseManage", L"Loader build", L"Aurion V1 Loader v1.0.6 \u2014 Module.dll injection and PDX script execution.", L"Active"),
+        ActR(L"licenseManage", L"Loader build", L"Aurion V1 Loader v1.0.7 \u2014 Module.dll injection and PDX script execution.", L"Active"),
     });
 
     for (auto& c : categories) StoreDefaults(*this, c.rows);
@@ -621,7 +621,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Join the Discord", L"", ActDiscord),
             Item(L"Open Logs Folder", L"", ActOpenLogs),
             Sep(),
-            Item(L"Aurion V1 Loader v1.0.6", L"", 0, 0, false),
+            Item(L"Aurion V1 Loader v1.0.7", L"", 0, 0, false),
         };
         break;
     case 8: // Layout customize
@@ -909,7 +909,7 @@ void App::Do(int action, int arg) {
         Toast(L"Discord invite copied to clipboard.");
         break;
     case ActAbout:
-        Toast(L"Aurion V1 Loader v1.0.6 \u2014 native Aurion V1 interface");
+        Toast(L"Aurion V1 Loader v1.0.7 \u2014 native Aurion V1 interface");
         break;
     case ActOpenLogs:
         Toast(L"Logs folder: C:\\Aurion V1\\logs");
@@ -946,6 +946,11 @@ void App::Do(int action, int arg) {
             }
         }
         selectedTheme = L"Aurion V1";
+        config.mcpEnabled = IsOn(L"mcpEnable");
+        config.mcpPort = Num(L"mcpPort");
+        config.mcpReadOnly = IsOn(L"mcpReadOnly");
+        config.mcpBind = Num(L"mcpBind");
+        SetMcpMarker(config.mcpEnabled);
         settingsScroll = 0;
         RebuildSettingsRows();
         Toast(L"Preferences reset to defaults.");
@@ -961,7 +966,10 @@ void App::Do(int action, int arg) {
         if (action == ActSetToggle) {
             bool on = !IsOn(row.id);
             toggles[row.id] = on;
-            if (row.id == L"alwaysOnTop" && hwnd) {
+            if (row.id == L"mcpEnable") {
+                config.mcpEnabled = on;
+                SetMcpMarker(on);
+            } else if (row.id == L"alwaysOnTop" && hwnd) {
                 SetWindowPos(hwnd, on ? HWND_TOPMOST : HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
             } else if (row.id == L"capturePrivacy" && hwnd) {
                 SetWindowDisplayAffinity(hwnd, on ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
@@ -979,7 +987,7 @@ void App::Do(int action, int arg) {
             } else if (row.type == SetType::Action) {
                 if (row.id == L"workspaceFolder") Toast(L"Workspace folder: C:\\Aurion V1");
                 else if (row.id == L"cssFile") Toast(L"Stylesheet: C:\\Aurion V1\\custom.css");
-                else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.0.6");
+                else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.0.7");
             }
         } else if (action == ActSetKeybind) {
             Toast(L"Shortcut: " + row.key);

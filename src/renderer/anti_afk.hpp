@@ -15,6 +15,7 @@
 #include <cstdio>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 
 namespace antiafk
@@ -160,43 +161,58 @@ inline long long seconds_until_next()
 inline void start()
 {
     std::lock_guard<std::mutex> lk(worker_mutex);
-    if (started.load() && worker_thread.joinable())
-        return;
     if (worker_thread.joinable())
+    {
+        if (started.load() && !stop_requested.load())
+            return;
+        // A worker left behind by RequestStop() (loader-lock safe, never joins)
+        // or by StopWorker() that did not win the race: join it before restart.
         worker_thread.join();
+    }
+    started.store(false);
     stop_requested.store(false);
-    started.store(true);
-    worker_thread = std::thread(
-        []()
-        {
-            for (;;)
+    try
+    {
+        worker_thread = std::thread(
+            []()
             {
-                Sleep(250);
-                if (stop_requested.load())
-                    break;
-                if (!enabled.load())
+                for (;;)
                 {
-                    next_due_ms.store(0);
-                    continue;
+                    Sleep(250);
+                    if (stop_requested.load())
+                        break;
+                    if (!enabled.load())
+                    {
+                        next_due_ms.store(0);
+                        continue;
+                    }
+
+                    const long long period_ms = (long long)clamped_interval_seconds() * 1000;
+                    long long now = (long long)GetTickCount64();
+                    long long due = next_due_ms.load();
+                    if (due == 0)
+                    {
+                        due = now + period_ms;
+                        next_due_ms.store(due);
+                        continue;
+                    }
+
+                    if (now < due)
+                        continue;
+
+                    perform();
+                    next_due_ms.store(now + period_ms);
                 }
-
-                const long long period_ms = (long long)clamped_interval_seconds() * 1000;
-                long long now = (long long)GetTickCount64();
-                long long due = next_due_ms.load();
-                if (due == 0)
-                {
-                    due = now + period_ms;
-                    next_due_ms.store(due);
-                    continue;
-                }
-
-                if (now < due)
-                    continue;
-
-                perform();
-                next_due_ms.store(now + period_ms);
-            }
-        });
+            });
+        started.store(true);
+    }
+    catch (const std::system_error& e)
+    {
+        started.store(false);
+        stop_requested.store(false);
+        next_due_ms.store(0);
+        LOGF("AntiAFK", "Could not start worker thread: %s", e.what());
+    }
 }
 
 inline void RequestStop()
@@ -204,25 +220,18 @@ inline void RequestStop()
     // Loader-lock safe: only flips flags, never joins the worker.
     stop_requested.store(true);
     enabled.store(false);
+    started.store(false);
 }
 
 inline void StopWorker()
 {
+    std::lock_guard<std::mutex> lk(worker_mutex);
     stop_requested.store(true);
     enabled.store(false);
-    std::thread to_join;
-    {
-        std::lock_guard<std::mutex> lk(worker_mutex);
-        to_join = std::move(worker_thread);
-    }
-    if (to_join.joinable())
-        to_join.join();
+    started.store(false);
+    if (worker_thread.joinable())
+        worker_thread.join();
     next_due_ms.store(0);
-    {
-        std::lock_guard<std::mutex> lk(worker_mutex);
-        if (!worker_thread.joinable())
-            started.store(false);
-    }
     // Cleared after the worker has exited so a later start() can run again.
     stop_requested.store(false);
 }

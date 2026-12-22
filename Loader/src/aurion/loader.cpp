@@ -26,7 +26,7 @@
 
 namespace {
 
-constexpr const wchar_t* kLoaderVersion = L"1.0.6";
+constexpr const wchar_t* kLoaderVersion = L"1.0.7";
 constexpr DWORD kRefreshIntervalMs = 1500;
 constexpr size_t kMaxScriptBytes = 8u * 1024u * 1024u;
 constexpr DWORD kDecompilerLaunchWaitMs = 3000;
@@ -410,19 +410,27 @@ bool DownloadFileHttps(const wchar_t* url, const std::wstring& destPath,
         }
         if (available == 0)
             break;
-        if (available > buffer.size() || total + available > kMaxRobloxDownloadBytes) {
+        // WinHttpQueryDataAvailable can report more than one buffer's worth;
+        // drain in capped chunks instead of treating that as a fatal size error.
+        const uint64_t chunk = std::min<uint64_t>(available, buffer.size());
+        if (total + chunk > kMaxRobloxDownloadBytes) {
             failure = "download exceeded the 256 MB ceiling";
             ok = false;
             break;
         }
         DWORD read = 0;
-        if (!WinHttpReadData(request.handle, buffer.data(), available, &read)) {
+        if (!WinHttpReadData(request.handle, buffer.data(), static_cast<DWORD>(chunk), &read)) {
             failure = WinHttpFailureText("WinHttpReadData");
             ok = false;
             break;
         }
         if (read == 0)
             break;
+        if (total + read > kMaxRobloxDownloadBytes) {
+            failure = "download exceeded the 256 MB ceiling";
+            ok = false;
+            break;
+        }
         DWORD written = 0;
         if (!WriteFile(file, buffer.data(), read, &written, nullptr) || written != read) {
             failure = "WriteFile(download) failed: " + Win32ErrorText(GetLastError());
@@ -795,10 +803,15 @@ void App::SaveTabSession() {
         item["content"] = content;
         root["tabs"].push_back(std::move(item));
     }
-    if (root["tabs"].empty())
-        return;
-
     const std::filesystem::path fsPath(TabSessionPath());
+    if (root["tabs"].empty()) {
+        // Closing every script tab must not leave the previous session on disk
+        // to resurrect on the next launch.
+        std::error_code removeError;
+        std::filesystem::remove(fsPath, removeError);
+        return;
+    }
+
     std::error_code ec;
     std::filesystem::create_directories(fsPath.parent_path(), ec);
     if (ec)
@@ -823,24 +836,66 @@ bool App::RestoreTabSession() {
     const nlohmann::json root = nlohmann::json::parse(data, nullptr, false);
     if (root.is_discarded() || !root.is_object())
         return false;
-    const nlohmann::json tabsJson = root.value("tabs", nlohmann::json::array());
-    if (!tabsJson.is_array() || tabsJson.empty())
+    struct RestoredTab {
+        std::wstring title;
+        std::wstring path;
+        std::string content;
+        bool dirty = false;
+        int caretLine = 0;
+        int caretCol = 0;
+        int scrollLine = 0;
+    };
+    std::vector<RestoredTab> restored;
+    int restoredActive = 0;
+    try {
+        const auto tabsIt = root.find("tabs");
+        if (tabsIt == root.end() || !tabsIt->is_array() || tabsIt->empty())
+            return false;
+        const auto stringField = [](const nlohmann::json& obj, const char* key, const char* fallback) {
+            const auto it = obj.find(key);
+            return it != obj.end() && it->is_string() ? it->get<std::string>() : std::string(fallback);
+        };
+        const auto intField = [](const nlohmann::json& obj, const char* key, int fallback) {
+            const auto it = obj.find(key);
+            if (it == obj.end() || !it->is_number_integer())
+                return fallback;
+            const long long value = it->get<long long>();
+            return static_cast<int>(std::clamp<long long>(value, INT_MIN, INT_MAX));
+        };
+        for (const auto& item : *tabsIt) {
+            if (!item.is_object())
+                continue;
+            RestoredTab entry;
+            entry.title = Widen(stringField(item, "title", "untitled.lua"));
+            entry.path = Widen(stringField(item, "path", ""));
+            entry.content = stringField(item, "content", "");
+            const auto dirtyIt = item.find("dirty");
+            entry.dirty = dirtyIt != item.end() && dirtyIt->is_boolean() ? dirtyIt->get<bool>() : false;
+            entry.caretLine = intField(item, "caretLine", 0);
+            entry.caretCol = intField(item, "caretCol", 0);
+            entry.scrollLine = intField(item, "scrollLine", 0);
+            restored.push_back(std::move(entry));
+        }
+        restoredActive = intField(root, "active", 0);
+    } catch (const std::exception&) {
+        return false;
+    }
+    if (restored.empty())
         return false;
 
+    struct RestoreFlagReset {
+        bool& flag;
+        ~RestoreFlagReset() { flag = false; }
+    };
     restoringSession = true;
-    bool any = false;
-    for (const auto& item : tabsJson) {
-        if (!item.is_object())
-            continue;
-        const std::wstring title = Widen(item.value("title", std::string("untitled.lua")));
-        const std::wstring path = Widen(item.value("path", std::string()));
-        const std::string content = item.value("content", std::string());
-        NewScript(title, Widen(content), path);
+    RestoreFlagReset restoreReset{restoringSession};
+    for (const RestoredTab& entry : restored) {
+        NewScript(entry.title, Widen(entry.content), entry.path);
         Tab& t = tabs.back();
-        t.dirty = item.value("dirty", false);
-        t.caretLine = item.value("caretLine", 0);
-        t.caretCol = item.value("caretCol", 0);
-        t.scrollLine = item.value("scrollLine", 0);
+        t.dirty = entry.dirty;
+        t.caretLine = entry.caretLine;
+        t.caretCol = entry.caretCol;
+        t.scrollLine = entry.scrollLine;
         if (t.caretLine < 0 || t.caretLine >= static_cast<int>(t.lines.size()))
             t.caretLine = 0;
         if (t.caretCol < 0)
@@ -856,13 +911,9 @@ bool App::RestoreTabSession() {
             }
             t.autosaveSnapshot.clear();
         }
-        any = true;
     }
-    restoringSession = false;
-    if (!any)
-        return false;
 
-    activeTab = std::clamp(root.value("active", 0), 0, static_cast<int>(tabs.size()) - 1);
+    activeTab = std::clamp(restoredActive, 0, static_cast<int>(tabs.size()) - 1);
     page = Page::Editor;
     return true;
 }
@@ -872,6 +923,11 @@ void App::LoaderInit(HWND h) {
     shared = std::make_shared<LoaderShared>();
     config = LoadConfig();
     autoScrollLog = config.autoScroll;
+    toggles[L"mcpEnable"] = config.mcpEnabled;
+    numbers[L"mcpPort"] = config.mcpPort;
+    toggles[L"mcpReadOnly"] = config.mcpReadOnly;
+    numbers[L"mcpBind"] = config.mcpBind;
+    SetMcpMarker(config.mcpEnabled);
 
     WSADATA wsa{};
     wsaStarted = WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
@@ -926,6 +982,7 @@ void App::LoaderInit(HWND h) {
 }
 
 void App::LoaderShutdown() {
+    StopHubFetch();
     StopDiscordRpc();
     if (hwnd && IsWindow(hwnd)) {
         RECT rc{};
@@ -938,6 +995,11 @@ void App::LoaderShutdown() {
         }
     }
     config.autoScroll = autoScrollLog;
+    config.mcpEnabled = IsOn(L"mcpEnable");
+    config.mcpPort = Num(L"mcpPort");
+    config.mcpReadOnly = IsOn(L"mcpReadOnly");
+    config.mcpBind = Num(L"mcpBind");
+    SetMcpMarker(config.mcpEnabled);
     SaveTabSession();
     SaveConfig(config);
     if (wsaStarted) {
@@ -1705,6 +1767,8 @@ void App::StartHubFetch(const std::wstring& query, bool force, bool append) {
     } else if (hubLoaded.load() && !force) {
         return;
     }
+    if (hubStop.load())
+        return;
     if (hubLoading.exchange(true))
         return;
     if (!append) {
@@ -1714,8 +1778,11 @@ void App::StartHubFetch(const std::wstring& query, bool force, bool append) {
     const int pageToFetch = append ? hubNextPage.load() : 1;
     if (!append)
         Toast(L"Loading Script Hub...");
+    if (hubFetchThread.joinable())
+        hubFetchThread.join();
     std::shared_ptr<LoaderShared> state = shared;
-    std::thread([this, state, query, append, pageToFetch]() {
+    hubFetchThread = std::thread([this, state, query, append, pageToFetch]() {
+        auto stopped = [this]() { return hubStop.load(); };
         auto finish = [this, state](bool loadedOk, const std::string& line, LogLevel level) {
             if (state)
                 state->log.add(level, line);
@@ -1734,10 +1801,22 @@ void App::StartHubFetch(const std::wstring& query, bool force, bool append) {
                           L"&max=20"
                     : L"https://scriptblox.com/api/script/search?q=" + Widen(UrlEncodeUtf8(narrowQuery)) +
                           L"&page=" + std::to_wstring(pageToFetch) + L"&max=20";
+            if (stopped()) {
+                hubLoading.store(false);
+                return;
+            }
             std::string body;
             std::string error;
             if (!HttpGetTextHttps(url, body, error)) {
+                if (stopped()) {
+                    hubLoading.store(false);
+                    return;
+                }
                 finish(false, "Script Hub fetch failed: " + error + " (showing built-in catalog)", LogLevel::Error);
+                return;
+            }
+            if (stopped()) {
+                hubLoading.store(false);
                 return;
             }
             nlohmann::json root;
@@ -1824,6 +1903,10 @@ void App::StartHubFetch(const std::wstring& query, bool force, bool append) {
                 std::filesystem::create_directories(cacheDir, ec);
                 if (!ec) {
                     for (HubScript& entry : fetched) {
+                        if (stopped()) {
+                            hubLoading.store(false);
+                            return;
+                        }
                         if (entry.imageUrl.empty())
                             continue;
                         const std::string urlNarrow = Narrow(entry.imageUrl);
@@ -1859,6 +1942,10 @@ void App::StartHubFetch(const std::wstring& query, bool force, bool append) {
                             entry.imagePath = cachePath;
                     }
                 }
+            }
+            if (stopped()) {
+                hubLoading.store(false);
+                return;
             }
             size_t scriptbloxCount = 0;
             {
@@ -1902,7 +1989,13 @@ void App::StartHubFetch(const std::wstring& query, bool force, bool append) {
         } catch (...) {
             finish(false, "Script Hub fetch failed with an unknown error.", LogLevel::Error);
         }
-    }).detach();
+    });
+}
+
+void App::StopHubFetch() {
+    hubStop.store(true);
+    if (hubFetchThread.joinable())
+        hubFetchThread.join();
 }
 
 void App::StartExecute() {
