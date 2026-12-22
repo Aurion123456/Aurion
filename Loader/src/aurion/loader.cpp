@@ -37,17 +37,18 @@ constexpr DWORD kProcessOpenDelayMs = 100;
 constexpr const char* kDefaultScript =
     "loadstring(game:HttpGet(\"https://github.com/alyssagithub/debUNC/raw/main/debUNC.luau\"))()\n";
 
-// Roblox client archive (Download Roblox button). Pinned GitHub release asset
-// holding the prebuilt version-c1f9d027352b4852 folder (RobloxPlayerBeta.exe,
-// emulator DLL and emu.ini); the loader downloads it, checks the pinned size
-// and SHA-256, extracts it with the in-box bsdtar into
-// %LOCALAPPDATA%\Roblox\Versions and then detects RobloxPlayerBeta.exe.
-// Re-upload the archive and update these three pins when the build changes.
+// Roblox client archive (Download Roblox button). Pinned Discord CDN attachment
+// holding the prebuilt version-c1f9d027352b4852 folder (RobloxPlayerBeta.exe
+// and emulator DLL); the loader downloads it, checks the pinned size and
+// SHA-256, extracts it with the in-box bsdtar into %LOCALAPPDATA%\Roblox\Versions
+// and then detects RobloxPlayerBeta.exe. Re-upload the archive to a permanent
+// URL and update these three pins when the link or build changes.
 constexpr wchar_t kRobloxArchiveUrl[] =
-    L"https://github.com/Aurion123456/Aurion/releases/latest/download/"
-    L"version-c1f9d027352b4852.rar";
-constexpr uint64_t kRobloxArchiveSize = 251613718ull;
-constexpr char kRobloxArchiveSha256[] = "f40425ff230f3aacd217f3137c9f048bf896393cafc4c6228fcb5fb9849f07e9";
+    L"https://cdn.discordapp.com/attachments/1537882233648455735/1584960701577822218/"
+    L"version-c1f9d027352b4852.rar?ex=6b2bed2e&is=6b2a9bae&hm="
+    L"04e09fd0362bea9cf1059436062ef70001a7b99dd21302e3c10c69d2954a06d2&";
+constexpr uint64_t kRobloxArchiveSize = 251956237ull;
+constexpr char kRobloxArchiveSha256[] = "69bd416b72adf1e02a5b2c108e7284b6c4e29ced50b0546cdeb95ac46c2a2671";
 constexpr uint64_t kMaxRobloxDownloadBytes = 256ull * 1024ull * 1024ull;
 constexpr DWORD kRobloxExtractTimeoutMs = 10u * 60u * 1000u;
 
