@@ -6,6 +6,7 @@
 #include <windows.h>
 #include <windowsx.h>
 #include <dwmapi.h>
+#include <timeapi.h>
 #include <shellapi.h>
 #include <algorithm>
 #include <cmath>
@@ -281,8 +282,14 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             WindowAnim::Tick(hwnd);
             return 0;
         }
-        g_app.PollLoader();
         const uint64_t now = GetTickCount64();
+        // Background polling does not need 120 Hz; keep it at ~60 Hz while
+        // the 8 ms timer drives the startup animation smoothly.
+        static uint64_t lastPollTick = 0;
+        if (lastPollTick == 0 || now - lastPollTick >= 16) {
+            lastPollTick = now;
+            g_app.PollLoader();
+        }
         const bool toastAlive = !g_app.toastText.empty() && now < g_app.toastUntil + 60;
         // Repaints stay event-driven: polling, mouse drag, toast lifetime and
         // loader progress invalidate directly. The caret only requests a paint
@@ -411,6 +418,9 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    // 1 ms timer resolution keeps the 8 ms startup frame timer consistent
+    // instead of rounding to the default 15.6 ms tick.
+    timeBeginPeriod(1);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
     WNDCLASSEXW wc{};
@@ -498,5 +508,6 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     // and the process crashes with 0xC0000005 on every exit.
     g_gfx.Shutdown();
     CoUninitialize();
+    timeEndPeriod(1);
     return static_cast<int>(msg.wParam);
 }

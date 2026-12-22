@@ -445,12 +445,14 @@ void App::Init(HWND h) {
     addHub(L"Saved", L"Saved", L"Test.lua", 0, 0, false, false, false, 2, 0,
         L"-- Saved script\nprint(\"Hello from Aurion V1!\")\n");
 
-    startupAnimStart = GetTickCount64();
     startupAnimDone = false;
-    backgroundAnimStart = startupAnimStart;
     RebuildSettingsRows();
     LoaderInit(hwnd);
-    SetTimer(hwnd, 1, 33, nullptr);
+    // Start the clock once init is done so heavy first-run work never eats the
+    // loading animation; 8 ms ticks give the fade/progress a 120 Hz cadence.
+    startupAnimStart = GetTickCount64();
+    backgroundAnimStart = startupAnimStart;
+    SetTimer(hwnd, 1, 8, nullptr);
 }
 
 void App::Invalidate() {

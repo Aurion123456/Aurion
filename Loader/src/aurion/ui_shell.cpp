@@ -20,6 +20,14 @@ void App::Render(Gfx& g) {
     tabOverflowRect = RectF{ 0, 0, 0, 0 };
     navTipText.clear();
 
+    // While booting, paint only the loading screen; rendering the full shell
+    // underneath is wasted work and adds frame latency.
+    if (StartupAnimating()) {
+        RenderStartupAnimation(g);
+        UpdateCursor();
+        return;
+    }
+
     {
         int fontIdx = Num(L"editorFontFamily");
         static const wchar_t* fonts[] = { L"IBM Plex Mono", L"Cascadia Mono", L"Consolas" };
@@ -159,6 +167,7 @@ bool App::StartupAnimating() const {
 
 void App::FinishStartupAnimation() {
     startupAnimDone = true;
+    if (hwnd) SetTimer(hwnd, 1, 16, nullptr);
     UpdateCursor();
     Invalidate();
 }
@@ -173,7 +182,10 @@ void App::RenderStartupAnimation(Gfx& g) {
     const float elapsed = startupAnimStart ? static_cast<float>(now - startupAnimStart) : 2500.0f;
     if (elapsed >= 2400.0f) {
         startupAnimDone = true;
-        if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
+        if (hwnd) {
+            SetTimer(hwnd, 1, 16, nullptr);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
         return;
     }
     const float intro = std::clamp(elapsed / 380.0f, 0.0f, 1.0f);
