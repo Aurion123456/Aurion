@@ -176,39 +176,37 @@ void App::RenderStartupAnimation(Gfx& g) {
         if (hwnd) InvalidateRect(hwnd, nullptr, FALSE);
         return;
     }
-    const float intro = std::clamp(elapsed / 650.0f, 0.0f, 1.0f);
+    const float intro = std::clamp(elapsed / 380.0f, 0.0f, 1.0f);
     const float ease = 1.0f - std::pow(1.0f - intro, 3.0f);
-    const float fade = elapsed > 1900.0f ? std::clamp(1.0f - (elapsed - 1900.0f) / 500.0f, 0.0f, 1.0f) : 1.0f;
-    const float cx = winW * 0.5f;
-    const float cy = winH * 0.5f;
-    g.FillRect(R(0, 0, winW, winH), Alpha(Col::Bg, 0.97f * fade));
-    g.RadialGlow(cx, cy - 26.0f, 220.0f * (0.7f + 0.3f * ease), Alpha(Col::Accent, 0.22f * fade * ease), 0.4f, 0.2f);
-    if (noelTheme) {
-        const float t = elapsed / 1000.0f;
-        for (int i = 0; i < 32; ++i) {
-            const float fx = static_cast<float>((i * 61) % 97) / 97.0f;
-            const float y = std::fmod(static_cast<float>((i * 41) % 89 + 1) * 13.0f + t * (22.0f + (i % 5) * 8.0f),
-                                      winH + 30.0f) - 15.0f;
-            const float x = fx * winW + std::sin(t * 0.8f + i) * 18.0f;
-            g.Circle(x, y, 1.2f + static_cast<float>((i * 7) % 4) * 0.45f,
-                     Color{ 1.0f, 1.0f, 1.0f, (0.22f + 0.18f * std::sin(t + i)) * fade });
-        }
-    }
-    const float markSize = 76.0f * (0.72f + 0.28f * ease);
-    DrawLogo(g, R(cx - markSize * 0.5f, cy - 74.0f - markSize * 0.5f, markSize, markSize),
-             Alpha(Col::Text, fade * (0.35f + 0.65f * ease)));
-    const float ringR = 46.0f + 70.0f * ease;
-    g.Ring(cx, cy - 74.0f, ringR, Alpha(Col::Text, 0.16f * (1.0f - ease * 0.65f) * fade), 1.4f);
-    g.Text(R(0, cy + 12.0f, winW, 34.0f), L"Aurion V1", 24.0f, Alpha(Col::Text, ease * fade), 700, false,
-           Align::Center, Align::Center);
-    g.TextSpaced(R(0, cy + 46.0f, winW, 18.0f), L"LOADER", 10.5f, Alpha(Col::Text3, 0.9f * ease * fade), 600, 0.28f,
-                 Align::Center, Align::Center);
-    const float barW = 190.0f;
-    const float barX = cx - barW * 0.5f;
-    const float barY = cy + 86.0f;
+    const float fade = elapsed > 2150.0f ? std::clamp(1.0f - (elapsed - 2150.0f) / 250.0f, 0.0f, 1.0f) : 1.0f;
     const float progress = std::clamp(elapsed / 2200.0f, 0.0f, 1.0f);
-    g.FillRound(R(barX, barY, barW, 3.0f), 1.5f, Alpha(Col::Text, 0.12f * fade));
-    g.FillRound(R(barX, barY, barW * progress, 3.0f), 1.5f, Alpha(Col::Text, 0.85f * fade));
+
+    // Quiet product loader: flat grey field, small brand lockup, one status
+    // line and a hairline progress rule along the bottom edge. No glow, no
+    // centered hero, no decorative rings.
+    g.FillRect(R(0, 0, winW, winH), Col::Bg);
+
+    const float padX = 30.0f;
+    const float padY = 26.0f;
+    DrawLogo(g, R(padX, padY, 20, 20), Alpha(Col::Text, ease * fade));
+    g.Text(R(padX + 30, padY - 2, 180, 24), L"Aurion V1", 13.0f, Alpha(Col::Text, ease * fade), 600, false,
+           Align::Near, Align::Center);
+    g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.0.7", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
+           Align::Far, Align::Center);
+
+    const wchar_t* status = progress < 0.30f ? L"Starting up"
+                          : progress < 0.62f ? L"Reading workspace"
+                          : progress < 0.90f ? L"Preparing editor"
+                          : L"Ready";
+    const float statusY = winH - 58.0f;
+    g.Text(R(padX, statusY, winW - padX * 2.0f - 64.0f, 18), status, 11.5f, Alpha(Col::Text3, fade), 400, false,
+           Align::Near, Align::Center, true);
+    const std::wstring pct = std::to_wstring(static_cast<int>(progress * 100.0f)) + L"%";
+    g.Text(R(winW - padX - 56, statusY, 56, 18), pct, 11.5f, Alpha(Col::Text3, fade), 500, false,
+           Align::Far, Align::Center, true);
+
+    g.FillRect(R(padX, winH - 30.0f, winW - padX * 2.0f, 1.0f), Alpha(Col::GlassLine, fade));
+    g.FillRect(R(padX, winH - 31.0f, (winW - padX * 2.0f) * progress, 2.0f), Alpha(Col::Text, fade));
 }
 
 // =====================================================================
