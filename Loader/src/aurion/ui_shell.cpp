@@ -188,9 +188,11 @@ void App::RenderStartupAnimation(Gfx& g) {
 
     const float padX = 30.0f;
     const float padY = 26.0f;
-    DrawLogo(g, R(padX, padY, 20, 20), Alpha(Col::Text, ease * fade));
-    g.Text(R(padX + 30, padY - 2, 180, 24), L"Aurion V1", 13.0f, Alpha(Col::Text, ease * fade), 600, false,
-           Align::Near, Align::Center);
+    // The Aurion mark sits dead centre while the app boots; nothing else
+    // occupies the middle of the frame.
+    const float markSize = 58.0f;
+    DrawLogo(g, R((winW - markSize) * 0.5f, (winH - markSize) * 0.5f - 10.0f, markSize, markSize),
+             Alpha(Col::Text, (0.55f + 0.45f * ease) * fade));
     g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.0.7", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
            Align::Far, Align::Center);
 
