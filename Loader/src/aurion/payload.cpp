@@ -25,12 +25,12 @@ namespace
 // the pin changes. Runtime overrides AURION_PAYLOAD_CDN (https base) and
 // AURION_RELEASE_REPO (owner/repo) are tried before these defaults.
 constexpr wchar_t kModuleUrl[] =
-    L"https://github.com/weshsava69009-create/Aurion/releases/latest/download/Module.dll";
+    L"https://github.com/Aurion123456/Aurion/releases/latest/download/Module.dll";
 constexpr uint64_t kModuleSize = 7460352;
-constexpr char kModuleSha256[] = "faffb74e57394a2a6142926301c7ca05cc5dde608c259c2b7161f7e72d8c00f3";
+constexpr char kModuleSha256[] = "10dfd4e015a379337069fdad956ff99687a7b1ec00462e8eb28f0e4f5a8b5b14";
 
 constexpr wchar_t kDecompilerUrl[] =
-    L"https://github.com/weshsava69009-create/Aurion/releases/latest/download/decompiler.exe";
+    L"https://github.com/Aurion123456/Aurion/releases/latest/download/decompiler.exe";
 constexpr uint64_t kDecompilerSize = 9968128;
 constexpr char kDecompilerSha256[] = "5e8e090766aeee227cc9579a1d086d825955e23a606795eeb58bab15c1990990";
 

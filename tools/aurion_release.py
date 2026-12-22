@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Aurion V1 release signing and verification (ECDSA P-256, pure stdlib).
 
 Subcommands:
@@ -29,7 +28,6 @@ import sys
 from datetime import datetime, timezone
 from pathlib import Path
 
-# NIST P-256 (secp256r1) curve parameters.
 P_MOD = 0xFFFFFFFF00000001000000000000000000000000FFFFFFFFFFFFFFFFFFFFFFFF
 A_COEF = P_MOD - 3
 B_COEF = 0x5AC635D8AA3A93E7B3EBBD55769886BC651D06B0CC53B0F63BCE3C3E27D2604B
@@ -45,7 +43,6 @@ PEM_LABEL = "AURION RELEASE P-256"
 DEFAULT_KEY_PATH = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "Aurion" / "signing" / "aurion_release_p256.pem"
 
 
-# --- ECDSA over P-256 (affine, one call per process so speed is irrelevant) ---
 
 
 def _inv(value: int, modulus: int) -> int:
@@ -106,7 +103,6 @@ def _rfc6979_k(secret: int, digest: bytes) -> int:
         v = hmac.new(k, v, hashlib.sha256).digest()
 
 
-# --- Minimal DER / PEM plumbing ---
 
 
 def _pem_encode(label: str, der: bytes) -> str:
@@ -186,7 +182,6 @@ def _parse_ec_private_key(der: bytes) -> int:
     tag, octets, pos = _read_tlv(body, pos)
     if tag != 0x04 or len(octets) != 32:
         raise ValueError("missing 32-byte EC private scalar")
-    # Optional [0] parameters: must be prime256v1 when present.
     if pos < len(body):
         tag, params, pos = _read_tlv(body, pos)
         if tag != 0xA0 or params != OID_PRIME256V1:
@@ -310,7 +305,6 @@ def verify_digest_der(public: tuple[int, int], digest: bytes, der_sig: bytes) ->
     return point[0] % N_ORDER == r
 
 
-# --- Repo metadata helpers ---
 
 
 def repo_root_from(script: Path) -> Path:
@@ -367,7 +361,6 @@ def write_pubkey_header(path: Path, pem: str) -> None:
     path.write_text(content, encoding="utf-8", newline="\n")
 
 
-# --- Subcommands ---
 
 
 def cmd_keygen(args: argparse.Namespace) -> int:
@@ -418,7 +411,6 @@ def cmd_sign(args: argparse.Namespace) -> int:
     build_id, brand_id = read_watermark_header(root)
     public = _point_mul(secret, G_POINT)
     assert public is not None
-    # Self-check before writing: a sidecar that cannot verify is worse than none.
     if not verify_digest_der(public, digest, sig_der):
         print("internal error: generated signature failed self-verification", file=sys.stderr)
         return 1

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Deterministic local/CI smoke checks for Aurion (Aurion V1).
 
 Default mode runs without Roblox or network access:
@@ -36,7 +35,6 @@ MODULE_INFO = SRC / "core" / "module_info.hpp"
 CLIENT_OFFSETS = SRC / "core" / "roblox" / "offsets" / "client.hpp"
 LOCAL_SMOKE = ROOT / "tests" / "local_smoke.lua"
 
-# Optional upstream components intentionally not built in this local snapshot.
 UNREGISTERED_LOCAL_EXCLUSIONS = {
     "src/core/mcp/mcp_server.cpp",
     "src/core/trust/build_identity.cpp",
@@ -387,8 +385,6 @@ def find_workspace_candidates() -> list[Path]:
         )
         exe = completed.stdout.strip()
         if exe:
-            # entry.cpp: module dir is the Roblox version dir; root is its parent
-            # Versions folder plus RobloxStudioBetadata, then Workspace.
             roblox_dir = Path(exe).parent
             candidates.append(roblox_dir.parent / "RobloxStudioBetadata" / "Workspace")
     except (OSError, subprocess.SubprocessError):

@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Send the UNC-TESTER script through the module TCP bridge into a running
 Roblox client and print the console lines it produces. Used to reproduce the
 isfile / readonly failures without touching the Loader UI.
@@ -13,7 +12,7 @@ import sys
 import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from auto_sunc import (  # noqa: E402
+from auto_sunc import (
     LogTail,
     console_lines,
     find_player_log,

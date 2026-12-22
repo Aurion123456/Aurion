@@ -4,7 +4,7 @@ version-c1f9d027352b4852 supported (thanks again again to angek0870 :3)
 
 credit : nil(nildadev), 27km(32mms), vinyx(rqxcq), angek(angek0870), Liveplayer19(liveplayer19_yt) and skidding hq server and etc and more and more
 
-## Requirements
+Requirements
 
 - **OS:** Windows 10 / 11 (x64)
 - **IDE / Build Tools:** Visual Studio 2022 or 2026 (with **Desktop development with C++** workload)
@@ -14,40 +14,46 @@ credit : nil(nildadev), 27km(32mms), vinyx(rqxcq), angek(angek0870), Liveplayer1
 - **C++ Standard:** C++20 (`/std:c++20`)
 - **Dependencies:** All third-party libraries (`cpr`, `curl`, `imgui`, `ixwebsocket`, `luau`, `mbedtls`, `nlohmann`, `psa`, `tovek`, `zstd`) are already vendored under `third_party/` — no separate `vcpkg` install needed.
 
-## Build
+Build
 
-### Visual Studio
+Visual Studio
 1. Open `Aurion.sln`.
 2. Select configuration **`Release`** and platform **`x64`**.
 3. Build the solution (`Ctrl+Shift+B`).
 
-### MSBuild CLI (Developer PowerShell for VS)
+MSBuild CLI (Developer PowerShell for VS)
+
 ```powershell
 msbuild Aurion.sln /p:Configuration=Release /p:Platform=x64 /m /v:minimal
 ```
 
 Override the toolset or version when needed:
-```powershell
-# VS 2022 toolset
-msbuild Aurion.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m /v:minimal
 
-# Custom version (default comes from module_info.hpp)
+VS 2022 toolset
+
+```powershell
+msbuild Aurion.sln /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=v143 /m /v:minimal
+```
+
+Custom version (default comes from module_info.hpp)
+
+```powershell
 msbuild Aurion.sln /p:Configuration=Release /p:Platform=x64 /p:AurionVersion=1.0.4 /m /v:minimal
 ```
 
-### Toolset matrix
+Toolset matrix
 
 | Environment | Toolset | Notes |
 |---|---|---|
 | Default (`Aurion.vcxproj`) | `v145` | Visual Studio 2026 Build Tools |
 | Optional | `v143` | Visual Studio 2022; CI passes `/p:PlatformToolset=v143` |
 
-### Output
+Output
 - `build/bin/x64/Release/Module.dll`
 - `build/bin/x64/Release/AurionLoader.exe`
 - `build/bin/x64/Release/decompiler.exe`
 
-## Local smoke tests
+Local smoke tests
 
 Deterministic checks that need no Roblox process or network access (also run in CI before the build):
 
@@ -63,7 +69,7 @@ python tools/ci_smoke.py --live
 
 Live mode writes `Aurion_smoke_result.json` into the Aurion workspace and prints the JSON report.
 
-## Diagnostics & logs
+Diagnostics & logs
 
 - The Output tab supports text search, minimum level filtering (`Debug+`, `Info+`, `Warn+`, `Error+`, `Fatal`), source filtering, copy, and **Export** to a timestamped `.log` file.
 - `Logs.log` / `Logs.prev.log` live next to `Module.dll` (or fall back to `%LOCALAPPDATA%\Aurion`) when diagnostic logs are enabled. Lifecycle events are written as parseable JSON lines prefixed with `[Event] ` (`Loaded`, `GameInit`, `Reset`, `Update`) with `ts_ms`, `pid`, `event` and `detail`.

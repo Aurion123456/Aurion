@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Run debUNC with the module TCP bridge and report its real score.
 
 Usage: python auto_debunc.py [--runs N] [--timeout S] [--script PATH]

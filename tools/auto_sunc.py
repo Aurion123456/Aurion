@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 r"""
 Automated sUNC runner for this workspace.
 - Deploys latest Module.dll to the Roblox directory (--roblox-dir / ROBLOX_DIR)
@@ -28,8 +27,6 @@ import tempfile
 import time
 
 ROOT = Path(__file__).resolve().parent.parent
-# Official sUNC test place: it provides ReplicatedStorage.itsjustgettingstarted
-# (the BindableFunction CP8 hooks), so a different place fails at CP8.
 PLACE_ID = 90441122676618
 _ROBLOX_DIR_ENV = os.environ.get("ROBLOX_DIR", "")
 VERSION_DIR: Path | None = Path(_ROBLOX_DIR_ENV).expanduser() if _ROBLOX_DIR_ENV else None
@@ -39,8 +36,6 @@ DECOMPILER_SRC = ROOT / "build" / "bin" / "x64" / "Release" / "decompiler.exe"
 TOKEN_PATH = Path(os.environ.get("LOCALAPPDATA", "")) / "Aurion" / "port.token"
 OFFICIAL_SCRIPT = ROOT / "tests" / "sunc.lua"
 OUT_DIR = Path(tempfile.gettempdir()) / "opencode" / "agentE" / "logs"
-# sUNC prints 83 scored checks per full run (23 optional "no test" ⏺️ items are
-# not part of the score); override with --expected-checks or SUNC_EXPECTED_CHECKS.
 EXPECTED_CHECKS = 83
 MAX_SCRIPT_BYTES = 8 * 1024 * 1024
 MAX_SUBMIT_ATTEMPTS = 3
@@ -93,7 +88,6 @@ def kill_roblox() -> None:
         if out == "0":
             return
         time.sleep(0.5)
-    # last resort
     subprocess.run(["taskkill", "/F", "/IM", "RobloxPlayerBeta.exe"], capture_output=True)
 
 
@@ -168,7 +162,6 @@ class LogTail:
             self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
         try:
             if path.stat().st_size < self._offset:
-                # File truncated or rotated: restart from byte 0.
                 self._offset, self.text = 0, ""
                 self._decoder = codecs.getincrementaldecoder("utf-8")("replace")
             with path.open("rb") as handle:
@@ -178,8 +171,6 @@ class LogTail:
             return self.text
         if chunk:
             self._offset += len(chunk)
-            # Incremental decode keeps split multi-byte characters (the emoji
-            # in sUNC check lines) intact across poll boundaries.
             self.text += self._decoder.decode(chunk)
         return self.text
 
@@ -193,10 +184,6 @@ def console_lines(output: str):
     return lines
 
 
-# Pass lines: "✅ name" / "✅ name • detail".
-# Fail lines in the live log are "+ ⛔ name failed: reason" (also accept ⛔/❌
-# without the "+ " prefix). Summary lines like "✅ Tested with ..." and the
-# legend "✅ - Pass, ..." are excluded below so they never inflate check counts.
 CHECK_LINE = re.compile(
     r"^(?:\+ )?(?P<symbol>✅|❌|⛔)(?:\ufe0f)?\s+(?P<name>[A-Za-z_]\w*(?:[.:]\w+)*)(?P<rest>.*)$"
 )
@@ -226,7 +213,6 @@ def summary_script(checks: list[tuple[int, str, str]], elapsed: float) -> bytes:
     passes = sum(1 for _, symbol, _ in checks if symbol == "✅")
     fails = sum(1 for _, symbol, _ in checks if symbol in ("❌", "⛔"))
     total = passes + fails
-    # sUNC rounds to nearest (82/83 prints 99%), it does not floor to 98%.
     percent = int(passes * 100 / total + 0.5) if total else 0
     lines = [
         "",
@@ -328,7 +314,6 @@ def run_once(script_path: Path, timeout: int, run_id: str, roblox_dir: Path | No
     launch_place(PLACE_ID, roblox_dir=roblox_dir)
     log(f"launched place {PLACE_ID}")
 
-    # wait for process
     pid = None
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -340,7 +325,6 @@ def run_once(script_path: Path, timeout: int, run_id: str, roblox_dir: Path | No
     if not pid:
         raise RuntimeError("Roblox process did not start")
 
-    # wait for port 6969 + a token file written by THIS instance
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if not process_alive(pid):
@@ -352,7 +336,6 @@ def run_once(script_path: Path, timeout: int, run_id: str, roblox_dir: Path | No
         raise RuntimeError("Module port 6969 not ready within 90s")
     log(f"module ready pid={pid}")
 
-    # wait a bit for in-game join/data model
     time.sleep(8)
 
     source = script_path.read_bytes()
@@ -366,11 +349,6 @@ def run_once(script_path: Path, timeout: int, run_id: str, roblox_dir: Path | No
     )
     payload = readiness + source
 
-    # A single submit right after the port opens can land before the DataModel
-    # finished loading; the module then queues it but it never executes and the
-    # run looks like a hang with no output. Re-submit a bounded number of times
-    # (MAX_SUBMIT_ATTEMPTS) until the log shows the script produced output; an
-    # unbounded resend loop used to run the suite several times over.
     output_markers = ("STARTING sUNC test", "🌷", "✅", "❌", "[RUN]", "DIAG", "[MD]")
     tail = LogTail()
     submit_deadline = time.monotonic() + min(SUBMIT_WINDOW_SEC * MAX_SUBMIT_ATTEMPTS, max(5.0, timeout - 30.0))
@@ -468,12 +446,10 @@ def run_once(script_path: Path, timeout: int, run_id: str, roblox_dir: Path | No
                         continue
                     safe_print(line)
                     printed.add(index)
-                # completion heuristics: SUNCIO-DONE, "Finished the test in ...", or summary line seen
                 has_done = any(l.strip() == "SUNCIO-DONE" or l.strip().startswith("SUNCIO-DONE") for l in lines)
                 has_finished = any("finished the test in" in l.lower() or "finished in" in l.lower() for l in lines)
                 has_summary = bool(summaries)
                 if has_done or has_finished or (has_summary and checks_seen >= 1):
-                    # give the suite a brief window to flush its r.sunc.su link if not yet printed
                     link_deadline = time.monotonic() + (5.0 if has_finished else 15.0)
                     while time.monotonic() < link_deadline:
                         output = tail.read(player_log)

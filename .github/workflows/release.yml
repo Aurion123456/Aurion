@@ -80,8 +80,6 @@ jobs:
             $ver = $Matches[1]
           }
           else {
-            # Single source of truth for the default version is module_info.hpp;
-            # Aurion.vcxproj derives its AurionVersion default from the same header.
             $header = Get-Content "src/core/module_info.hpp" -Raw
             if ($header -match '#define\s+AURION_VERSION\s+"([^"]+)"') {
               $ver = $Matches[1].Trim()
@@ -201,14 +199,14 @@ jobs:
               $prNum = $Matches[1]
               $prTitle = ($bodyText -split "`r?`n" | Where-Object { $_.Trim() -ne "" } | Select-Object -First 1)
               if (-not $prTitle) { $prTitle = $subject }
-              $lines += "- $prTitle (#$prNum)"
+              $lines += "- $prTitle (PR $prNum)"
             } else {
               $lines += "- $subject (``$sha``)"
             }
           }
 
           $notesPath = "dist/RELEASE_NOTES.md"
-          $out = @("## Updates", "")
+          $out = @("Updates", "")
           if ($lines.Count -gt 0) {
             $out += $lines
           } else {

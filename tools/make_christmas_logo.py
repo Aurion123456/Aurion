@@ -36,8 +36,6 @@ def cubic(p0, p1, p2, p3, n=48):
     return pts
 
 
-# Hat body outline: drooping tip at left (toward pompom), peak top-centre,
-# right side down to the band, bottom edge back along the band line.
 tip = P(0.240, 0.420)
 body = [tip]
 body += cubic(tip, P(0.280, 0.280), P(0.340, 0.160), P(0.460, 0.105))
@@ -49,7 +47,6 @@ body += cubic(P(0.270, 0.430), P(0.255, 0.428), P(0.245, 0.424), tip)
 band = cubic(P(0.258, 0.430), P(0.390, 0.405), P(0.535, 0.370), P(0.660, 0.328))
 band_w = int(0.050 * S)
 
-# --- backdrop: red glow screened under the A (A luminance as mask) ---
 glow = Image.new("RGB", (S, S), (0, 0, 0))
 ImageDraw.Draw(glow).polygon(body, fill=(165, 12, 20))
 glow = glow.filter(ImageFilter.GaussianBlur(S * 0.014))
@@ -58,7 +55,6 @@ canvas = Image.composite(base, canvas, base.convert("L"))
 
 draw = ImageDraw.Draw(canvas)
 
-# Hat body + shading.
 draw.polygon(body, fill=(200, 22, 32))
 shade = cubic(P(0.560, 0.120), P(0.640, 0.180), P(0.670, 0.260), P(0.640, 0.340))
 shade += cubic(P(0.640, 0.340), P(0.560, 0.300), P(0.530, 0.220), P(0.560, 0.120))
@@ -67,7 +63,6 @@ highlight = cubic(P(0.350, 0.210), P(0.380, 0.140), P(0.430, 0.115), P(0.470, 0.
 highlight += cubic(P(0.470, 0.120), P(0.440, 0.170), P(0.390, 0.230), P(0.350, 0.210))
 draw.polygon(highlight, fill=(226, 62, 78))
 
-# Fur band (solid white), then texture strokes clipped to the band mask.
 draw.line(band, fill=(246, 246, 249), width=band_w, joint="curve")
 mask = Image.new("L", (S, S), 0)
 ImageDraw.Draw(mask).line(band, fill=255, width=band_w, joint="curve")
@@ -83,7 +78,6 @@ for _ in range(3200):
     tone = rng.choice([(222, 225, 235), (255, 255, 255), (205, 209, 222)])
     draw.line([(x, y), (x + ln * math.cos(ang), y + ln * math.sin(ang))], fill=tone, width=max(2, S // 720))
 
-# Pompom overlapping the band's left end.
 cx, cy = P(0.222, 0.462)
 r = 0.059 * S
 draw.ellipse([cx - r, cy - r, cx + r, cy + r], fill=(246, 246, 249))

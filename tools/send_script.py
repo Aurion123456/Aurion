@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 r"""
 Send a Lua script to the module's local script server (127.0.0.1:6969).
 

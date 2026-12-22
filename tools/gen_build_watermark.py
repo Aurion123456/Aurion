@@ -1,4 +1,3 @@
-#!/usr/bin/env python3
 """Generate the per-build Aurion watermark header consumed by Module.dll.
 
 The generated header is intentionally not committed: every build regenerates it
@@ -19,12 +18,11 @@ import subprocess
 from pathlib import Path
 
 BRAND_ID = "aurion-7d3e9a12"
-BRAND_TAG = 0x41555249  # 'AURI'
+BRAND_TAG = 0x41555249
 GROUP_COUNT = 6
 
 MASK64 = (1 << 64) - 1
 
-# Order must stay in sync with EmbeddedScripts::Id in core/embed/embedded_scripts.hpp.
 SCRIPTS = [
     ("JobStart", "mcp_job_start.lua"),
     ("JobPoll", "mcp_job_poll.lua"),
@@ -138,7 +136,6 @@ def lua_blob_header(root: Path, parts: list[int]) -> str | None:
 
 
 def group_checksum(parts: list[int], index: int) -> int:
-    # Must match BuildIdentity::Anchors::Group in src/core/trust/build_identity.hpp.
     value = (0xA5A5F00D ^ ((index * 0x9E3779B9) & 0xFFFFFFFF)) & 0xFFFFFFFF
     value = ((value ^ parts[index % 8]) * 16777619 + ((index * 0x45D9F3B) & 0xFFFFFFFF)) & 0xFFFFFFFF
     value = ((value ^ parts[(index + 3) % 8]) * 16777619 + (index ^ 0x5A5A)) & 0xFFFFFFFF
