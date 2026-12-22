@@ -1579,7 +1579,7 @@ void App::RenderStartupPopup(Gfx& g) {
     RectF tile = R(dlg.left + 20, dlg.top + 20, 40, 40);
     g.FillRound(tile, 10.0f, Hex(0x5865F2));
     g.StrokeRound(tile, 10.0f, Hex(0x4752C4), 1.0f);
-    DrawIcon(g, Icon::Discord, R(tile.left + 7, tile.top + 7, 26, 26), Hex(0xFFFFFF), 1.6f);
+    DrawIcon(g, Icon::Discord, R(tile.left + 6, tile.top + 6, 28, 28), Hex(0xFFFFFF), 1.6f);
     g.Text(R(tile.right + 12, dlg.top + 20, dlgW - 82, 20), L"Join the Discord", 15.0f, Col::Text, 600, false,
            Align::Near, Align::Center);
     g.Text(R(tile.right + 12, dlg.top + 39, dlgW - 82, 18), L"Changelogs, support and early builds.", 12.0f,
