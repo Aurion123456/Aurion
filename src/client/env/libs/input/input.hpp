@@ -28,4 +28,8 @@ int keyclick(lua_State* L);
 int gethwid(lua_State* L);
 
 void register_lib(lua_State* L);
+// Stops and joins the messagebox worker, closing any dialog left open by the
+// previous state. Called from the scheduler reset path after StateGeneration
+// advanced, before the old Lua state is dropped.
+void ResetLibraryState();
 } // namespace Input

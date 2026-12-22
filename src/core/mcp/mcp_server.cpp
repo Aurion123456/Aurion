@@ -30,6 +30,7 @@
 #include <memory>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 #include <vector>
 
@@ -114,9 +115,13 @@ std::string CreateProcessToken()
 
 std::string ProcessToken()
 {
-    static std::once_flag once;
+    static std::mutex tokenMutex;
     static std::string token;
-    std::call_once(once, [] { token = CreateProcessToken(); });
+    std::lock_guard<std::mutex> lock(tokenMutex);
+    // Do not cache an empty token: an RNG failure is transient and the
+    // watcher retries StartServer(), so the next call must try again.
+    if (token.empty())
+        token = CreateProcessToken();
     return token;
 }
 
@@ -1538,13 +1543,33 @@ void StartServer()
         std::lock_guard<std::mutex> lock(g_stateMutex);
         raw = g_server.get();
     }
-    g_listenThread = std::thread(
-        [raw]()
+    try
+    {
+        g_listenThread = std::thread(
+            [raw]()
+            {
+                raw->listen_after_bind();
+                g_listenAlive.store(false);
+                LOGF("Mcp", "MCP listen loop returned");
+            });
+    }
+    catch (const std::system_error& e)
+    {
+        // WatcherLoop runs in a detached thread; an uncaught exception here
+        // would std::terminate the Roblox process. Roll back to a clean state
+        // so the next watcher tick can retry.
+        LOGF("Mcp", "Could not start MCP listen thread: %s", e.what());
         {
-            raw->listen_after_bind();
-            g_listenAlive.store(false);
-            LOGF("Mcp", "MCP listen loop returned");
-        });
+            std::lock_guard<std::mutex> lock(g_stateMutex);
+            g_server.reset();
+        }
+        g_listenAlive.store(false);
+        g_running.store(false);
+        g_port.store(0);
+        DeleteInfoFile();
+        Health::SetComponent("MCP", false, "listen thread start failed");
+        return;
+    }
     LOGF("Mcp", "MCP server listening on 127.0.0.1:%u", bound);
     EventLog::Emit("MCP start", "port=" + std::to_string(bound));
 }

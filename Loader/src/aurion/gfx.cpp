@@ -392,19 +392,10 @@ void Gfx::Resize(UINT pixelW, UINT pixelH, float dpi) {
     height_ = float(pixelH_) * 96.0f / dpi_ / Metrics::UiScale;
     if (rt_)
         rt_->SetDpi(dpi, dpi);
-    // Rounded floating-panel silhouette clipped by the window region; the
-    // per-pixel surface stays rectangular for D2D, the frame does not.
-    if (hwnd_) {
-        if (!IsZoomed(hwnd_)) {
-            const int radius = std::max(2, static_cast<int>(std::lround(12.0f * Metrics::UiScale * dpi_ / 96.0f)));
-            HRGN rgn = CreateRoundRectRgn(0, 0, static_cast<int>(pixelW_) + 1, static_cast<int>(pixelH_) + 1,
-                                          radius * 2, radius * 2);
-            if (rgn && !SetWindowRgn(hwnd_, rgn, TRUE))
-                DeleteObject(rgn);
-        } else {
-            SetWindowRgn(hwnd_, nullptr, TRUE);
-        }
-    }
+    // The rounded silhouette is applied per-pixel to the layered DIB in
+    // ApplyCornerMask(), after D2D finishes drawing. A GDI window region was
+    // used before, but SetWindowRgn clips with binary coverage and left
+    // stair-stepped corners on every edge.
 }
 
 bool Gfx::Begin() {
@@ -495,6 +486,45 @@ bool Gfx::PushLayered() {
     return updated != FALSE;
 }
 
+void Gfx::ApplyCornerMask() {
+    if (!dibBits_ || dibW_ == 0 || dibH_ == 0) return;
+    if (hwnd_ && IsZoomed(hwnd_)) return;
+    // Match the old 12 DIP window silhouette, in physical pixels.
+    const int radius = std::max(2, static_cast<int>(std::lround(12.0f * Metrics::UiScale * dpi_ / 96.0f)));
+    const int w = static_cast<int>(dibW_);
+    const int h = static_cast<int>(dibH_);
+    if (radius <= 0 || w <= 0 || h <= 0) return;
+    auto* base = static_cast<uint8_t*>(dibBits_);
+    auto apply = [&](int x, int y, float coverage) {
+        if (coverage >= 1.0f) return;
+        if (coverage < 0.0f) coverage = 0.0f;
+        uint8_t* p = base + (static_cast<size_t>(y) * static_cast<size_t>(w) + static_cast<size_t>(x)) * 4;
+        for (int c = 0; c < 4; ++c)
+            p[c] = static_cast<uint8_t>(std::lround(static_cast<float>(p[c]) * coverage));
+    };
+    const int r = std::min(radius, std::min(w, h) / 2);
+    const float rf = static_cast<float>(r);
+    // Only the four r x r corner boxes need coverage; the rest of the surface
+    // stays untouched.
+    for (int cy = 0; cy < r; ++cy) {
+        for (int cx = 0; cx < r; ++cx) {
+            const float dx = static_cast<float>(cx) + 0.5f - rf;
+            const float dy = static_cast<float>(cy) + 0.5f - rf;
+            const float dist = std::sqrt(dx * dx + dy * dy);
+            const float cov = std::clamp(rf - dist + 0.5f, 0.0f, 1.0f);
+            const int left = cx;
+            const int right = w - 1 - cx;
+            const int top = cy;
+            const int bottom = h - 1 - cy;
+            apply(left, top, cov);
+            apply(right, top, cov);
+            apply(left, bottom, cov);
+            apply(right, bottom, cov);
+        }
+    }
+    GdiFlush();
+}
+
 bool Gfx::End() {
     if (!rt_ || !memDc_) return false;
     HRESULT hr = rt_->EndDraw();
@@ -515,6 +545,7 @@ bool Gfx::End() {
     // per-pixel-alpha frame; DWM composites it over the live desktop (blurred
     // by the accent when available, sharp otherwise). No capture, cloak or
     // timed recapture happens on the UI thread, so idle painting never blinks.
+    ApplyCornerMask();
     return PushLayered();
 }
 

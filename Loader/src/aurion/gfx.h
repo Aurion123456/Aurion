@@ -95,6 +95,7 @@ private:
     void EnsureSurface(UINT pixelW, UINT pixelH);
     void ReleaseSurface();
     bool PushLayered();
+    void ApplyCornerMask();
     bool CaptureBackdrop();
     void ReleaseBackdropBuffer();
 

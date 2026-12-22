@@ -31,6 +31,9 @@ std::vector<std::thread> g_workers;
 std::size_t g_activeJobs = 0;
 bool g_poolStop = false;
 
+void QueueResume(lua_State* L, uint64_t Generation, int YieldedThreadRef, uintptr_t ScriptContext,
+                 bool WorkOk, Yielded ResumeFunction);
+
 // Workers run only the C++ half of a yield (network, filesystem, compiler).
 // They never touch a lua_State*: the resume is packaged as a plain closure and
 // executed by RunYield on the game thread.
@@ -123,6 +126,77 @@ void SehInvoke(const std::function<void()>& fn)
     {
         LOGF("Yielding", "Resume callback raised exception 0x%08lX", GetExceptionCode());
     }
+}
+
+// Queues a resume for a yielded Lua thread. Safe to call from any worker:
+// if the DataModel state was torn down while the work was in flight, the
+// registry anchor is handed back to the stale-state release queue instead of
+// resuming a thread from the dying global_State.
+void QueueResume(lua_State* L, uint64_t Generation, int YieldedThreadRef, uintptr_t ScriptContext,
+                 bool WorkOk, Yielded ResumeFunction)
+{
+    if (Generation != Shared::StateGeneration.load())
+    {
+        QueueThreadRefRelease(L, YieldedThreadRef, Generation);
+        return;
+    }
+
+    std::lock_guard<std::mutex> lock(Shared::YieldQueueMutex);
+    Shared::YieldQueue.emplace(
+        [L, Generation, YieldedThreadRef, ScriptContext, WorkOk, ResumeFunction = std::move(ResumeFunction)]() -> void
+        {
+            if (Generation != Shared::StateGeneration.load())
+                return;
+            RBX::LiveThreadRef YieldingLuaThreadObject{};
+            YieldingLuaThreadObject.thread = L;
+            YieldingLuaThreadObject.thread_ref = YieldedThreadRef;
+            RBX::LiveThreadRef* YieldingLuaThread = &YieldingLuaThreadObject;
+
+            RBX::debugger_result_t YieldState{};
+
+            // The resume callback must never escape: ScriptContextResume has to be
+            // reached or the yielding thread stays suspended forever and whatever
+            // it was running never finishes (this stranded whole UNC runs). A
+            // throwing resume is converted into a normal Lua error value so the
+            // thread still unwinds and its caller sees a failure instead of a hang.
+            int Results = 0;
+            if (!WorkOk || !ResumeFunction)
+            {
+                lua_pushstring(L, "yielding: worker raised an exception");
+                Results = 1;
+            }
+            else
+            {
+                __try
+                {
+                    Results = ResumeFunction(L);
+                }
+                __except (EXCEPTION_EXECUTE_HANDLER)
+                {
+                    LOGF("Yielding", "Resume body raised 0x%08lX; resuming with error", GetExceptionCode());
+                    lua_pushstring(L, "yielding: resume callback raised a native exception");
+                    Results = 1;
+                }
+            }
+
+            bool resumeDelivered = false;
+            __try
+            {
+                Roblox::ScriptContextResume(ScriptContext + Offsets::ExtraSpace::ScriptContextToResume,
+                                            &YieldState, &YieldingLuaThread, Results, false, nullptr);
+                resumeDelivered = true;
+            }
+            __except (EXCEPTION_EXECUTE_HANDLER)
+            {
+                LOGF("Yielding", "ScriptContextResume raised 0x%08lX", GetExceptionCode());
+            }
+
+            // On SEH the coroutine is still suspended inside the
+            // VM; dropping the registry anchor would let the GC
+            // collect a live thread, so keep the ref leaked instead.
+            if (resumeDelivered)
+                lua_unref(L, YieldedThreadRef);
+        });
 }
 } // namespace
 
@@ -219,68 +293,7 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
             {
                 workOk = false;
             }
-            if (Generation != Shared::StateGeneration.load())
-            {
-                QueueThreadRefRelease(L, YieldedThreadRef, Generation);
-                return;
-            }
-
-            std::lock_guard<std::mutex> lock(Shared::YieldQueueMutex);
-            Shared::YieldQueue.emplace(
-                [=]() -> void
-                {
-                    if (Generation != Shared::StateGeneration.load())
-                        return;
-                    RBX::LiveThreadRef YieldingLuaThreadObject{};
-                    YieldingLuaThreadObject.thread = L;
-                    YieldingLuaThreadObject.thread_ref = YieldedThreadRef;
-                    RBX::LiveThreadRef* YieldingLuaThread = &YieldingLuaThreadObject;
-
-                    RBX::debugger_result_t YieldState{};
-
-                    // The resume callback must never escape: ScriptContextResume has to be
-                    // reached or the yielding thread stays suspended forever and whatever
-                    // it was running never finishes (this stranded whole UNC runs). A
-                    // throwing resume is converted into a normal Lua error value so the
-                    // thread still unwinds and its caller sees a failure instead of a hang.
-                    int Results = 0;
-                    if (!workOk || !ResumeFunction)
-                    {
-                        lua_pushstring(L, "yielding: worker raised an exception");
-                        Results = 1;
-                    }
-                    else
-                    {
-                        __try
-                        {
-                            Results = ResumeFunction(L);
-                        }
-                        __except (EXCEPTION_EXECUTE_HANDLER)
-                        {
-                            LOGF("Yielding", "Resume body raised 0x%08lX; resuming with error", GetExceptionCode());
-                            lua_pushstring(L, "yielding: resume callback raised a native exception");
-                            Results = 1;
-                        }
-                    }
-
-                    bool resumeDelivered = false;
-                    __try
-                    {
-                        Roblox::ScriptContextResume(ScriptContext + Offsets::ExtraSpace::ScriptContextToResume,
-                                                    &YieldState, &YieldingLuaThread, Results, false, nullptr);
-                        resumeDelivered = true;
-                    }
-                    __except (EXCEPTION_EXECUTE_HANDLER)
-                    {
-                        LOGF("Yielding", "ScriptContextResume raised 0x%08lX", GetExceptionCode());
-                    }
-
-                    // On SEH the coroutine is still suspended inside the
-                    // VM; dropping the registry anchor would let the GC
-                    // collect a live thread, so keep the ref leaked instead.
-                    if (resumeDelivered)
-                        lua_unref(L, YieldedThreadRef);
-                });
+            QueueResume(L, Generation, YieldedThreadRef, ScriptContext, workOk, std::move(ResumeFunction));
         });
 
     if (!queued)
@@ -290,6 +303,44 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
         LOGF("Yielding", "yield rejected: worker pool busy or stopping");
         lua_unref(L, YieldedThreadRef);
         luaL_error(L, "yielding: too many pending async operations");
+    }
+
+    return lua_yield(L, NULL);
+}
+
+int Yielding::YieldWithCompletion(
+    lua_State* L,
+    const std::function<bool(std::function<void(Yielded)>)>& Start)
+{
+    Execution::RecordYield(L);
+    const uint64_t Generation = Shared::StateGeneration.load();
+    const uintptr_t ScriptContext = task_scheduler::GetScriptContext(Shared::LastDataModel);
+    if (!ScriptContext)
+        luaL_error(L, "cannot yield without the active ScriptContext");
+
+    lua_pushthread(L);
+    const int YieldedThreadRef = lua_ref(L, -1);
+    lua_pop(L, 1);
+
+    bool accepted = false;
+    try
+    {
+        accepted = Start(
+            [L, Generation, YieldedThreadRef, ScriptContext](Yielded ResumeFunction)
+            {
+                QueueResume(L, Generation, YieldedThreadRef, ScriptContext,
+                            static_cast<bool>(ResumeFunction), std::move(ResumeFunction));
+            });
+    }
+    catch (...)
+    {
+        accepted = false;
+    }
+
+    if (!accepted)
+    {
+        lua_unref(L, YieldedThreadRef);
+        luaL_error(L, "yielding: asynchronous operation was rejected");
     }
 
     return lua_yield(L, NULL);

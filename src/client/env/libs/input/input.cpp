@@ -2,14 +2,20 @@
 
 #include "client/env/env.hpp"
 #include "client/env/libs/http/http.hpp"
+#include "client/env/yielding/yielding.hpp"
 
 #include <Windows.h>
 
 #include <algorithm>
+#include <chrono>
 #include <climits>
+#include <condition_variable>
 #include <cstring>
+#include <deque>
+#include <functional>
 #include <mutex>
 #include <string>
+#include <system_error>
 #include <thread>
 
 namespace
@@ -17,6 +23,133 @@ namespace
 std::mutex ClipboardMutex;
 std::string ClipboardValue;
 bool ClipboardHasValue = false;
+
+// MessageBox must stay off the game thread (debUNC requires Heartbeat to keep
+// firing while the dialog is open) and return the button actually clicked.
+// YieldWithCompletion suspends the calling script thread until the dialog
+// closes; this single tracked worker serializes the dialogs, and the bounded
+// FIFO stops repeated calls from manufacturing threads or windows without
+// limit. ResetLibraryState joins the worker before the state that owns the
+// yielded threads is torn down.
+struct MessageBoxJob
+{
+    std::string text;
+    std::string caption;
+    UINT flags = MB_OK;
+    std::function<void(Yielded)> complete;
+};
+
+constexpr size_t kMaxPendingMessageBoxes = 8;
+std::mutex MessageBoxMutex;
+std::condition_variable MessageBoxCv;
+std::condition_variable MessageBoxIdleCv;
+std::deque<MessageBoxJob> MessageBoxQueue;
+std::thread MessageBoxWorkerThread;
+bool MessageBoxStop = false;
+DWORD MessageBoxThreadId = 0;
+
+void CloseActiveMessageBox()
+{
+    DWORD threadId = 0;
+    {
+        std::lock_guard<std::mutex> lock(MessageBoxMutex);
+        threadId = MessageBoxThreadId;
+    }
+    if (!threadId)
+        return;
+
+    EnumThreadWindows(
+        threadId,
+        [](HWND hwnd, LPARAM) -> BOOL
+        {
+            wchar_t className[32]{};
+            if (GetClassNameW(hwnd, className, static_cast<int>(std::size(className))) &&
+                wcscmp(className, L"#32770") == 0)
+            {
+                PostMessageW(hwnd, WM_CLOSE, 0, 0);
+            }
+            return TRUE;
+        },
+        0);
+}
+
+void MessageBoxWorker()
+{
+    for (;;)
+    {
+        MessageBoxJob job;
+        {
+            std::unique_lock<std::mutex> lock(MessageBoxMutex);
+            MessageBoxCv.wait(lock, [] { return MessageBoxStop || !MessageBoxQueue.empty(); });
+            if (MessageBoxStop)
+                return;
+            job = std::move(MessageBoxQueue.front());
+            MessageBoxQueue.pop_front();
+            // Publish the worker id before creating the window so a reset can
+            // keep posting WM_CLOSE until the dialog is actually visible.
+            MessageBoxThreadId = GetCurrentThreadId();
+        }
+
+        const int result = MessageBoxA(nullptr, job.text.c_str(), job.caption.c_str(), job.flags);
+
+        bool completeAllowed = false;
+        {
+            std::lock_guard<std::mutex> lock(MessageBoxMutex);
+            MessageBoxThreadId = 0;
+            completeAllowed = !MessageBoxStop;
+            MessageBoxIdleCv.notify_all();
+        }
+
+        if (completeAllowed && job.complete)
+        {
+            try
+            {
+                job.complete(
+                    [result](lua_State* L) -> int
+                    {
+                        lua_pushinteger(L, result);
+                        return 1;
+                    });
+            }
+            catch (...)
+            {
+                // A failed resume enqueue must not terminate the worker.
+            }
+        }
+    }
+}
+
+bool EnqueueMessageBox(std::string text, std::string caption, UINT flags,
+                       std::function<void(Yielded)> complete)
+{
+    std::lock_guard<std::mutex> lock(MessageBoxMutex);
+    if (MessageBoxStop || MessageBoxQueue.size() >= kMaxPendingMessageBoxes)
+        return false;
+
+    try
+    {
+        MessageBoxQueue.push_back({std::move(text), std::move(caption), flags, std::move(complete)});
+    }
+    catch (...)
+    {
+        return false;
+    }
+
+    if (!MessageBoxWorkerThread.joinable())
+    {
+        try
+        {
+            MessageBoxWorkerThread = std::thread(MessageBoxWorker);
+        }
+        catch (const std::system_error&)
+        {
+            MessageBoxQueue.pop_back();
+            return false;
+        }
+    }
+    MessageBoxCv.notify_one();
+    return true;
+}
 
 // Executor input has to reach Roblox even when it is not the foreground
 // window, which keybd_event/mouse_event cannot do: those inject into the
@@ -332,33 +465,63 @@ int Input::messagebox(lua_State* L)
 
     std::string sText = text ? text : "";
     std::string sCaption = caption ? caption : "";
+    const UINT flagsValue = static_cast<UINT>(flags);
 
-    // Show on a separate thread to avoid blocking the game thread (e.g. debUNC).
-    std::thread([sText, sCaption, flags]() { MessageBoxA(nullptr, sText.c_str(), sCaption.c_str(), flags); }).detach();
-
-    // The button set lives in the low nibble: testing MB_* with bitwise AND
-    // matched several unrelated flags (MB_RETRYCANCEL contains MB_YESNO's
-    // bits) and left the retry/abort branches dead.
-    int defaultResult = IDOK;
-    switch (flags & 0x0F)
+    // Yield instead of returning a guessed default: the dialog owns a worker
+    // thread, the script thread suspends until the user closes it, and the
+    // resume pushes the real MessageBoxA button id (IDOK/IDYES/IDCANCEL/...).
+    if (lua_isyieldable(L))
     {
-    case MB_YESNO:
-        defaultResult = IDYES;
-        break;
-    case MB_YESNOCANCEL:
-        defaultResult = IDYES;
-        break;
-    case MB_RETRYCANCEL:
-        defaultResult = IDRETRY;
-        break;
-    case MB_ABORTRETRYIGNORE:
-        defaultResult = IDABORT;
-        break;
-    default:
-        break;
+        auto start = [text = std::move(sText), caption = std::move(sCaption), flagsValue](
+                         std::function<void(Yielded)> complete) mutable
+        {
+            return EnqueueMessageBox(std::move(text), std::move(caption), flagsValue, std::move(complete));
+        };
+        return Yielding::YieldWithCompletion(L, start);
     }
-    lua_pushinteger(L, defaultResult);
+
+    // No yielding allowed on this Lua thread: the only way to report the
+    // clicked button is the blocking call. Script execution paths are
+    // yieldable, so this is reserved for unusual native callers.
+    const int result = MessageBoxA(nullptr, sText.c_str(), sCaption.c_str(), flagsValue);
+    lua_pushinteger(L, result);
     return 1;
+}
+
+void Input::ResetLibraryState()
+{
+    std::thread worker;
+    {
+        std::lock_guard<std::mutex> lock(MessageBoxMutex);
+        MessageBoxStop = true;
+        MessageBoxQueue.clear();
+        worker = std::move(MessageBoxWorkerThread);
+    }
+    MessageBoxCv.notify_all();
+
+    // The worker may have popped a job but not created its window yet, so keep
+    // closing until it drops the active thread id instead of joining a thread
+    // that is about to block in MessageBoxA.
+    for (;;)
+    {
+        CloseActiveMessageBox();
+        std::unique_lock<std::mutex> lock(MessageBoxMutex);
+        if (MessageBoxThreadId == 0)
+            break;
+        MessageBoxIdleCv.wait_for(lock, std::chrono::milliseconds(10));
+    }
+
+    if (worker.joinable())
+    {
+        if (worker.get_id() == std::this_thread::get_id())
+            worker.detach();
+        else
+            worker.join();
+    }
+
+    std::lock_guard<std::mutex> lock(MessageBoxMutex);
+    MessageBoxStop = false;
+    MessageBoxThreadId = 0;
 }
 
 int Input::isrbxactive(lua_State* L)

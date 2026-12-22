@@ -6,6 +6,7 @@
 #include "client/env/libs/closures/closures.hpp"
 #include "client/env/libs/drawing/drawing.hpp"
 #include "client/env/libs/drawing/helpers/immediate.hpp"
+#include "client/env/libs/input/Input.hpp"
 #include "client/env/libs/luaui/luaui.hpp"
 #include "client/env/libs/misc/misc.hpp"
 #include "client/env/libs/oth/oth.hpp"
@@ -1079,6 +1080,7 @@ void Reset(const char* Reason = "unknown")
 
     RunTeardown("Script", +[] { Script::ResetLibraryState(); });
     RunTeardown("Yielding", +[] { Yielding::ResetLibraryState(); });
+    RunTeardown("Input", +[] { Input::ResetLibraryState(); });
     RunTeardown("Websocket", +[] { Websocket::teardown(); });
     RunTeardown("Drawing", +[] { Drawing::ResetLibraryState(); });
     // Old global_State is dying: drop bookkeeping only. Calling lua_unref or
