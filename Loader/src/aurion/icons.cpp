@@ -492,16 +492,26 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         m.Line(4.5, 12, 19.2, 12, 1.05f);
         Poly(g, m, { m.P(13.6, 6.4), m.P(19.4, 12), m.P(13.6, 17.6) }, false, 1.05f);
         break;
+    // Window controls mirror Lucide's 24-unit geometry: minus M5 12h14,
+    // square rect(3,3,18,18,rx=2), copy rect(8,8,14,14,rx=2) + open back path.
     case Icon::Minus:
-        g.Line(m.X(7.0), m.Y(12.0), m.X(17.0), m.Y(12.0), c, stroke);
+        m.Line(5.0, 12.0, 19.0, 12.0);
         break;
     case Icon::Maximize:
-        g.StrokeRect(R(m.X(6.8), m.Y(6.8), m.U(10.4), m.U(10.4)), c, stroke * 0.85f);
+        g.StrokeRound(R(m.X(3.0), m.Y(3.0), m.U(18.0), m.U(18.0)), m.U(2.0), c, stroke);
         break;
-    case Icon::Restore:
-        g.StrokeRect(R(m.X(6.2), m.Y(9.0), m.U(8.8), m.U(8.8)), c, stroke * 0.85f);
-        Poly(g, m, { m.P(9.2, 6.4), m.P(17.8, 6.4), m.P(17.8, 15.0) }, false, 0.85f);
+    case Icon::Restore: {
+        Geo geo(g);
+        geo.Begin(m.X(4.0), m.Y(16.0));
+        geo.Bez(m.X(2.9), m.Y(16.0), m.X(2.0), m.Y(15.1), m.X(2.0), m.Y(14.0));
+        geo.Line(m.X(2.0), m.Y(6.0));
+        geo.Bez(m.X(2.0), m.Y(4.9), m.X(2.9), m.Y(4.0), m.X(4.0), m.Y(4.0));
+        geo.Line(m.X(12.0), m.Y(4.0));
+        geo.Bez(m.X(13.1), m.Y(4.0), m.X(14.0), m.Y(4.9), m.X(14.0), m.Y(6.0));
+        geo.End(false).Stroke(g, m.c, m.sw);
+        g.StrokeRound(R(m.X(8.0), m.Y(8.0), m.U(14.0), m.U(14.0)), m.U(2.0), c, stroke);
         break;
+    }
     }
 }
 

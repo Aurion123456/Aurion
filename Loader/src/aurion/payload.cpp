@@ -22,7 +22,7 @@ namespace AurionPayload
 {
 namespace
 {
-// Pinned defaults: GitHub Releases latest/download URLs never expire. The v1.0.7
+// Pinned defaults: GitHub Releases latest/download URLs never expire. The v1.0.8
 // release carries Module.dll and decompiler.exe; rebuild + publish both when
 // the pin changes. Runtime overrides AURION_PAYLOAD_CDN (https base) and
 // AURION_RELEASE_REPO (owner/repo) are tried before these defaults.

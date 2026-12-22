@@ -84,8 +84,11 @@ bool EnsureSystemTransparencyEnabled() {
 void Gfx::SetBackdropEnabled(bool enabled) {
     if (!hwnd_) return;
     if (!enabled) {
+        // Keep the window layered (no SetLayeredWindowAttributes): the frame
+        // is pushed through UpdateLayeredWindow so the rounded corner mask
+        // still composites with per-pixel antialiasing while every pixel
+        // inside the silhouette stays fully opaque.
         backdrop_ = Backdrop::Off;
-        SetLayeredWindowAttributes(hwnd_, 0, 255, LWA_ALPHA);
         return;
     }
     // Exclude our own layered window from screen captures so the frosted
@@ -534,18 +537,10 @@ bool Gfx::End() {
         return false;
     }
     if (FAILED(hr)) return false;
-    if (backdrop_ == Backdrop::Off) {
-        HDC wdc = GetDC(hwnd_);
-        if (!wdc) return false;
-        const BOOL copied = BitBlt(wdc, 0, 0, static_cast<int>(pixelW_), static_cast<int>(pixelH_),
-                                   memDc_, 0, 0, SRCCOPY);
-        ReleaseDC(hwnd_, wdc);
-        return copied != FALSE;
-    }
-    // Native acrylic and plain translucency both push the same
-    // per-pixel-alpha frame; DWM composites it over the live desktop (blurred
-    // by the accent when available, sharp otherwise). No capture, cloak or
-    // timed recapture happens on the UI thread, so idle painting never blinks.
+    // Every mode pushes the per-pixel-alpha layered frame: the opaque shell
+    // gets the rounded window silhouette from ApplyCornerMask(), while the
+    // glass modes additionally composite over the desktop. No BitBlt path:
+    // a plain client blit cannot round the corners.
     ApplyCornerMask();
     return PushLayered();
 }

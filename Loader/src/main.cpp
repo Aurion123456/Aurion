@@ -489,8 +489,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"Aurion V1", style,
                                 px, py, pxW, pxH, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 2;
-    // Opaque simple-grey shell: keep the layered window for the minimize/restore
-    // overlay, but draw the frame fully opaque with no desktop blur or veil.
+    // Opaque simple-grey shell: keep the layered window so the rounded
+    // corner mask and minimize/restore overlay composite per-pixel, with no
+    // desktop blur or veil behind the frame.
     g_gfx.SetBackdropEnabled(false);
 
     ShowWindow(hwnd, showCmd == SW_SHOWMAXIMIZED ? SW_SHOW : (showCmd ? showCmd : SW_SHOW));

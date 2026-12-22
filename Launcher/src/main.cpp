@@ -16,7 +16,7 @@
 
 namespace
 {
-constexpr const wchar_t* kProductVersion = L"1.0.7";
+constexpr const wchar_t* kProductVersion = L"1.0.8";
 constexpr const wchar_t* kRequiredFiles[] = { L"AurionLoader.exe" };
 constexpr const wchar_t* kPayloadFiles[] = { L"AurionLoader.exe", L"AurionLauncher.exe", L"Module.dll", L"decompiler.exe", L"Tovek-LICENSE.txt" };
 

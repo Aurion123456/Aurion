@@ -7,6 +7,17 @@
 #include <cwchar>
 #include <cwctype>
 
+namespace {
+// The window silhouette is masked at 12 DIP in Gfx::ApplyCornerMask(); the
+// border stroke follows the same radius, inset half a DIP so it sits inside
+// the masked arc.
+constexpr float kWindowCornerRadius = 12.0f;
+
+void DrawCurvedShellBorder(Gfx& g, float w, float h) {
+    g.StrokeRound(R(0.5f, 0.5f, w - 1.0f, h - 1.0f), kWindowCornerRadius - 0.5f, Col::GlassLine, 1.0f);
+}
+} // namespace
+
 // =====================================================================
 // Frame orchestration
 // =====================================================================
@@ -24,6 +35,7 @@ void App::Render(Gfx& g) {
     // underneath is wasted work and adds frame latency.
     if (StartupAnimating()) {
         RenderStartupAnimation(g);
+        if (StartupAnimating()) DrawCurvedShellBorder(g, winW, winH);
         UpdateCursor();
         return;
     }
@@ -81,6 +93,7 @@ void App::Render(Gfx& g) {
         hits.clear();
         RenderStartupAnimation(g);
     }
+    DrawCurvedShellBorder(g, winW, winH);
     UpdateCursor();
 }
 
@@ -205,7 +218,7 @@ void App::RenderStartupAnimation(Gfx& g) {
     const float markSize = 58.0f;
     DrawLogo(g, R((winW - markSize) * 0.5f, (winH - markSize) * 0.5f - 10.0f, markSize, markSize),
              Alpha(Col::Text, (0.55f + 0.45f * ease) * fade));
-    g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.0.7", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
+    g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.0.8", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
            Align::Far, Align::Center);
 
     const wchar_t* status = progress < 0.30f ? L"Starting up"
@@ -247,7 +260,12 @@ void App::RenderTitleBar(Gfx& g) {
     auto winBtn = [&](const RectF& r, Icon icon, int action, bool close) {
         bool hot = Hover(r);
         if (hot) g.FillRect(r, close ? Hex(0x3A3A3A) : Col::BgActive);
-        DrawIcon(g, icon, R(Cx(r) - 5, Cy(r) - 5, 10, 10), hot ? Col::Text : Hex(0xBDBDBD), close ? 1.0f : 1.0f);
+        // Lucide 24-unit geometry scaled to 12 DIP with a 2/24-equivalent
+        // stroke: square lands at ~10 px outer, matching native caption glyphs.
+        constexpr float kGlyph = 12.0f;
+        constexpr float kStroke = 1.1f;
+        DrawIcon(g, icon, R(Cx(r) - kGlyph * 0.5f, Cy(r) - kGlyph * 0.5f, kGlyph, kGlyph),
+                 hot ? Col::Text : Hex(0xA8A8A8), kStroke);
         AddHit(action, 0, r);
     };
     winBtn(rMin, Icon::Minus, ActWinMin, false);
@@ -391,7 +409,7 @@ void App::RenderStatusBar(Gfx& g) {
         g.Text(R(rx, y, tw + 6, Metrics::StatusH), text, 11.0f, c, 400, false, Align::Near, Align::Center);
         rightX = rx - 14.0f;
     };
-    rightItem(L"Aurion V1 Loader v1.0.7", Hex(0x5E5E5E));
+    rightItem(L"Aurion V1 Loader v1.0.8", Hex(0x5E5E5E));
     rightItem(IsProcessElevated() ? L"Elevated" : L"Standard user", IsProcessElevated() ? Hex(0xBDBDBD) : Hex(0x8A8A8A));
     rightItem(L"Auto-download", Hex(0x7C7C7C));
 }
