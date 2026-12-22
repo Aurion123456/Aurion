@@ -479,13 +479,12 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"Aurion V1", style,
                                 px, py, pxW, pxH, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 2;
-    g_gfx.SetBackdropEnabled(true);
+    // Opaque simple-grey shell: keep the layered window for the minimize/restore
+    // overlay, but draw the frame fully opaque with no desktop blur or veil.
+    g_gfx.SetBackdropEnabled(false);
 
     ShowWindow(hwnd, showCmd == SW_SHOWMAXIMIZED ? SW_SHOW : (showCmd ? showCmd : SW_SHOW));
     UpdateWindow(hwnd);
-    // Re-apply the acrylic accent once the window is visible: DWM can drop an
-    // accent set on a hidden layered window on older Windows 10 builds.
-    g_gfx.SetBackdropEnabled(true);
 
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0) {

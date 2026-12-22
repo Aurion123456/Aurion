@@ -344,7 +344,7 @@ void App::Init(HWND h) {
 
     // ---- themes ----
     themes = {
-        { L"Aurion V1",        0x121212, 0x1E1E1E, 0x0E0E0E, 0x8A8A8A, { 0xD4D4D4, 0xA8A8A8, 0xE0E0E0, 0x8A8A8A }, 0xF2F2F2, false, false, 0 },
+        { L"Aurion V1",        0x1E1E1E, 0x262626, 0x1A1A1A, 0x8A8A8A, { 0xD4D4D4, 0xA8A8A8, 0xE0E0E0, 0x8A8A8A }, 0xF2F2F2, false, false, 0 },
         { L"Obsidian",      0x0B0D10, 0x1B1F27, 0x07090C, 0x8A92A3, { 0xE0E0E0, 0x7AA2F7, 0xA9B1D6, 0x565F89 }, 0xE6E6E6, false, true, 0 },
         { L"Pearl",         0xE9E9EE, 0xF7F7FA, 0xDCDCE4, 0x6B6B76, { 0xC586C0, 0x3B82F6, 0xE07A5F, 0x3F9D63 }, 0x18181B, true, true, 0 },
         { L"Aurora",        0x06231F, 0x0B3B34, 0x041815, 0x7FB8AE, { 0x7DE2D1, 0x63B3ED, 0xF6E05E, 0x5EEAD4 }, 0x34D399, false, true, 0 },
@@ -631,22 +631,24 @@ void App::ApplyThemePalette(const ThemeDef& th) {
     Col::Info = Col::TextDim;
     Col::LuaBlue = Col::Text2;
 
-    Col::GlassTitle = Alpha(bg1, 0.34f);
-    Col::GlassRail = Alpha(panel, 0.30f);
-    Col::GlassSide = Alpha(panel, 0.34f);
-    Col::GlassStrip = Alpha(bg1, 0.26f);
-    Col::GlassCrumb = Alpha(bg1, 0.20f);
-    Col::GlassCanvas = Alpha(bg1, 0.26f);
-    Col::GlassPanel = Alpha(panel, 0.42f);
-    Col::GlassFallback = Alpha(bg1, 0.45f);
-    Col::GlassPopup = Alpha(panel, 0.92f);
-    Col::GlassDialog = Alpha(panel, 0.94f);
+    // Opaque flat grey shell: no glass alpha anywhere, so the desktop never
+    // shows through the panels, menus, popups or dialogs.
+    Col::GlassTitle = MixColor(bg1, bg2, 0.35f);
+    Col::GlassRail = panel;
+    Col::GlassSide = panel;
+    Col::GlassStrip = MixColor(bg1, bg2, 0.20f);
+    Col::GlassCrumb = bg1;
+    Col::GlassCanvas = bg2;
+    Col::GlassPanel = panel;
+    Col::GlassFallback = bg1;
+    Col::GlassPopup = MixColor(panel, text, 0.06f);
+    Col::GlassDialog = MixColor(panel, text, 0.07f);
     const Color ink = RawHex(th.light ? 0x000000 : 0xFFFFFF);
-    Col::GlassLine = Alpha(ink, th.light ? 0.12f : 0.08f);
-    Col::GlassLineSoft = Alpha(ink, th.light ? 0.08f : 0.05f);
-    Col::Chip = Alpha(ink, 0.05f);
-    Col::ChipHot = Alpha(ink, 0.09f);
-    Col::ChipActive = Alpha(ink, 0.13f);
+    Col::GlassLine = MixColor(panel, text, th.light ? 0.16f : 0.14f);
+    Col::GlassLineSoft = MixColor(panel, text, th.light ? 0.10f : 0.08f);
+    Col::Chip = MixColor(panel, text, th.light ? 0.05f : 0.06f);
+    Col::ChipHot = MixColor(panel, text, th.light ? 0.09f : 0.10f);
+    Col::ChipActive = MixColor(panel, text, th.light ? 0.13f : 0.14f);
     // Widget literals are neutral greys passed through Hex(); enable the
     // neutral remap now that the palette tokens hold the selected theme.
     Col::LegacyRemap = true;

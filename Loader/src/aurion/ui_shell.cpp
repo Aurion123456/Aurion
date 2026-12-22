@@ -81,12 +81,12 @@ void App::Render(Gfx& g) {
 // =====================================================================
 
 void App::RenderBackground(Gfx& g) {
-    // Neutral smoke-grey wash over the blurred desktop capture so the shell
-    // reads as grey smoked glass with the backdrop colours bleeding through.
+    // Opaque simple-grey base: no desktop bleed-through; optional review
+    // layers composite over this solid fill.
     const uint64_t now = GetTickCount64();
     const float t = backgroundAnimStart ? static_cast<float>(now - backgroundAnimStart) / 1000.0f : 0.0f;
     const float drift = IsOn(L"bgAnimated") ? t : 0.0f;
-    g.FillRect(R(0, 0, winW, winH), Alpha(Col::Bg, 0.22f));
+    g.FillRect(R(0, 0, winW, winH), Col::Bg);
 
     if (IsOn(L"bgEnable")) {
         const float intensity = std::clamp(static_cast<float>(Num(L"bgIntensity")), 10.0f, 100.0f) / 100.0f;
@@ -956,14 +956,11 @@ namespace {
 // highlight and hairline border. Nearly opaque so editor text never ghosts
 // through behind it, with no grain/texture noise.
 void DrawGlassSheet(Gfx& g, const RectF& r, float radius) {
-    g.FillGradient(r, radius,
-                   { { 0.0f, Color{ 0.090f, 0.090f, 0.090f, 0.92f } },
-                     { 0.55f, Color{ 0.105f, 0.105f, 0.105f, 0.92f } },
-                     { 1.0f, Color{ 0.125f, 0.125f, 0.125f, 0.92f } } },
-                   D2D1::Point2F(0.0f, r.top), D2D1::Point2F(0.0f, r.bottom));
+    // Solid simple-grey menu/popup sheet, fully opaque.
+    g.FillRound(r, radius, Col::GlassPopup);
     g.FillRound(R(r.left + radius + 1.0f, r.top + 1.0f, std::max(0.0f, W(r) - (radius + 1.0f) * 2.0f), 1.0f),
-                0.5f, Color{ 1.0f, 1.0f, 1.0f, 0.07f });
-    g.StrokeRound(r, radius, Color{ 1.0f, 1.0f, 1.0f, 0.12f }, 1.0f);
+                0.5f, Col::GlassLineSoft);
+    g.StrokeRound(r, radius, Col::GlassLine, 1.0f);
 }
 } // namespace
 

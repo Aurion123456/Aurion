@@ -69,27 +69,23 @@ namespace Col {
         return c;
     }
 
-    // Translucent smoke-grey glass: neutral dark-grey frosted layers with
-    // partial alpha so the blurred desktop colours keep bleeding through the
-    // whole shell, like the reference glass over the Roblox scene.
-    inline Color GlassTitle  = Color{ 0.10f, 0.10f, 0.10f, 0.34f };
-    inline Color GlassRail   = Color{ 0.09f, 0.09f, 0.09f, 0.28f };
-    inline Color GlassSide   = Color{ 0.11f, 0.11f, 0.11f, 0.30f };
-    inline Color GlassStrip  = Color{ 0.10f, 0.10f, 0.10f, 0.24f };
-    inline Color GlassCrumb  = Color{ 0.09f, 0.09f, 0.09f, 0.18f };
-    inline Color GlassCanvas = Color{ 0.10f, 0.10f, 0.10f, 0.22f };
-    inline Color GlassPanel  = Color{ 0.09f, 0.09f, 0.09f, 0.40f };
-    // Frosted smoke-grey base painted over the blurred capture (or over the
-    // transparent surface when capture is unavailable) so the shell reads as
-    // grey smoked glass while the backdrop colours stay visible.
-    inline Color GlassFallback = Color{ 0.10f, 0.10f, 0.10f, 0.42f };
-    inline Color GlassPopup  = Color{ 0.10f, 0.10f, 0.10f, 0.90f };
-    inline Color GlassDialog = Color{ 0.11f, 0.11f, 0.11f, 0.92f };
-    inline Color GlassLine   = Color{ 1.0f, 1.0f, 1.0f, 0.08f };
-    inline Color GlassLineSoft = Color{ 1.0f, 1.0f, 1.0f, 0.05f };
-    inline Color Chip        = Color{ 1.0f, 1.0f, 1.0f, 0.05f };
-    inline Color ChipHot     = Color{ 1.0f, 1.0f, 1.0f, 0.09f };
-    inline Color ChipActive  = Color{ 1.0f, 1.0f, 1.0f, 0.13f };
+    // Opaque flat grey chrome: solid neutral greys with no alpha so the
+    // desktop never shows through the shell, menus or dialogs.
+    inline Color GlassTitle  = RawHex(0x1E1E1E);
+    inline Color GlassRail   = RawHex(0x1B1B1B);
+    inline Color GlassSide   = RawHex(0x1C1C1C);
+    inline Color GlassStrip  = RawHex(0x202020);
+    inline Color GlassCrumb  = RawHex(0x1D1D1D);
+    inline Color GlassCanvas = RawHex(0x242424);
+    inline Color GlassPanel  = RawHex(0x1F1F1F);
+    inline Color GlassFallback = RawHex(0x202020);
+    inline Color GlassPopup  = RawHex(0x262626);
+    inline Color GlassDialog = RawHex(0x262626);
+    inline Color GlassLine   = RawHex(0x363636);
+    inline Color GlassLineSoft = RawHex(0x2C2C2C);
+    inline Color Chip        = RawHex(0x292929);
+    inline Color ChipHot     = RawHex(0x313131);
+    inline Color ChipActive  = RawHex(0x363636);
 }
 
 // Theme-aware hex: neutral values follow the active palette, saturated colours
