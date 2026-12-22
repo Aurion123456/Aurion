@@ -29,13 +29,20 @@ inline constexpr unsigned char kMaxVersion = 14;
 // shedding load with 503 before giving up on this call.
 inline constexpr int kDeadlineSeconds = 45;
 // Per-request ceiling on the decompile itself (server side has no
-// CPU deadline; huge modules can legitimately take a while).
-inline constexpr int kRequestTimeoutMs = 180000;
+// CPU deadline; huge modules can legitimately take a while). Kept below
+// kDeadlineSeconds so a single request cannot outlive the retry budget.
+inline constexpr int kRequestTimeoutMs = 40000;
+// How long a freshly spawned server gets to bind port 3000.
+inline constexpr int kLaunchBindTimeoutMs = 5000;
 
 // Full path of decompiler.exe beside this module ("" if not present).
 std::wstring DecompilerPath();
-// Spawn the server hidden, at most once per process.
+// Spawn the server hidden, at most once per process. Refuses to touch a
+// port-3000 listener that is not an Aurion decompiler image.
 bool LaunchServer(std::wstring& error);
+// Early warm-up hook: guards own leftovers, checks listener identity, and
+// launches the server when port 3000 is free.
+void ProbeServer();
 
 // POST bytecode to the local server. Retries while the server is down
 // (launching it on the first failure) and while it answers 503; if the

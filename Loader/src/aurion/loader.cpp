@@ -674,8 +674,38 @@ std::string ResolveDiscordClientId(const App& app) {
     return kDiscordDefaultClientId;
 }
 
+std::wstring NormalizeImagePath(const std::wstring& path) {
+    if (path.empty()) return {};
+    wchar_t buffer[MAX_PATH * 4]{};
+    const DWORD length = GetFullPathNameW(path.c_str(), static_cast<DWORD>(std::size(buffer)), buffer, nullptr);
+    if (length == 0 || length >= std::size(buffer)) return path;
+    return std::wstring(buffer, length);
+}
+
+bool IsDecompilerAlias(const std::wstring& name) {
+    return EqualsIgnoreCase(name, L"decompiler.exe") || EqualsIgnoreCase(name, L"cache2.tmp");
+}
+
+// A running decompiler may have been renamed decompiler.exe -> cache2.tmp (or
+// checked via the old name after the rename); QueryFullProcessImageNameW then
+// reports the new basename. Match the normalized directory and either the same
+// basename or the decompiler rename pair.
+bool IsSameImage(const std::wstring& queried, const std::wstring& wanted) {
+    if (EqualsIgnoreCase(queried, wanted)) return true;
+    const std::wstring queriedName = FileNameOf(queried);
+    const std::wstring wantedName = FileNameOf(wanted);
+    if (queriedName.empty() || wantedName.empty()) return false;
+    const bool sameName = EqualsIgnoreCase(queriedName, wantedName);
+    const bool alias = IsDecompilerAlias(queriedName) && IsDecompilerAlias(wantedName);
+    if (!sameName && !alias) return false;
+    const std::wstring queriedDir = queried.substr(0, queried.size() - queriedName.size());
+    const std::wstring wantedDir = wanted.substr(0, wanted.size() - wantedName.size());
+    return EqualsIgnoreCase(queriedDir, wantedDir);
+}
+
 bool IsImageRunning(const std::wstring& imagePath) {
     if (imagePath.empty()) return false;
+    const std::wstring normalizedWanted = NormalizeImagePath(imagePath);
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) return false;
 
@@ -690,9 +720,12 @@ bool IsImageRunning(const std::wstring& imagePath) {
             DWORD length = static_cast<DWORD>(std::size(image));
             const bool queried = QueryFullProcessImageNameW(process, 0, image, &length) != 0;
             CloseHandle(process);
-            if (queried && EqualsIgnoreCase(std::wstring(image, length), imagePath)) {
-                running = true;
-                break;
+            if (queried) {
+                const std::wstring normalizedQueried = NormalizeImagePath(std::wstring(image, length));
+                if (IsSameImage(normalizedQueried, normalizedWanted)) {
+                    running = true;
+                    break;
+                }
             }
         } while (Process32NextW(snapshot, &entry));
     }
@@ -703,13 +736,20 @@ bool IsImageRunning(const std::wstring& imagePath) {
 // Marks a file delete-on-close. For a mapped DLL or a running decompiler the
 // image section keeps the file alive until that process exits, and Windows
 // unlinks the name then. Never call it on a file nothing holds open: closing
-// the only handle deletes it immediately.
-void ArmDeleteOnClose(const std::wstring& path) {
+// the only handle deletes it immediately. Returns false if the file could not
+// be opened with delete-on-close so the caller can retry or fall back to the
+// PID-exit sweeper.
+bool ArmDeleteOnClose(const std::wstring& path, DWORD& error) {
+    error = ERROR_SUCCESS;
     HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE,
                            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
                            OPEN_EXISTING, FILE_FLAG_DELETE_ON_CLOSE, nullptr);
-    if (h != INVALID_HANDLE_VALUE)
-        CloseHandle(h);
+    if (h == INVALID_HANDLE_VALUE) {
+        error = GetLastError();
+        return false;
+    }
+    CloseHandle(h);
+    return true;
 }
 
 // Module.dll probes Tovek from a detached thread and launches decompiler.exe
@@ -739,12 +779,21 @@ void StartRuntimeSweeper(std::shared_ptr<App::LoaderShared> state, uint32_t pid,
             // it after the DataModel loaded. Once the server image exists, arm
             // delete-on-close so it unlinks itself at server exit.
             if (armDecompilerWhenRunning && !payloads.decompilerPath.empty()) {
+                bool armReportedFailure = false;
                 for (;;) {
                     if (IsImageRunning(payloads.decompilerPath)) {
-                        ArmDeleteOnClose(payloads.decompilerPath);
-                        state->log.add(LogLevel::Info,
-                                       "Decompiler started after inject; cache2.tmp armed delete-on-close.");
-                        break;
+                        DWORD armError = ERROR_SUCCESS;
+                        if (ArmDeleteOnClose(payloads.decompilerPath, armError)) {
+                            state->log.add(LogLevel::Info,
+                                           "Decompiler started after inject; cache2.tmp armed delete-on-close.");
+                            break;
+                        }
+                        if (!armReportedFailure) {
+                            armReportedFailure = true;
+                            state->log.add(LogLevel::Warn,
+                                           "Decompiler started after inject but cache2.tmp could not be armed delete-on-close (" +
+                                               Win32ErrorText(armError) + "); retrying until the server exits.");
+                        }
                     }
                     if (WaitForSingleObject(process, 1000) != WAIT_TIMEOUT)
                         break;
@@ -1323,9 +1372,14 @@ void App::StartInject(uint32_t pid) {
                 if (MoveFileExW(payloads.modulePath.c_str(), renamedPath.c_str(), MOVEFILE_WRITE_THROUGH))
                 {
                     payloads.modulePath = renamedPath;
-                    ArmDeleteOnClose(renamedPath);
-                    state->log.add(LogLevel::Info,
-                                   "Staged payload renamed to cache.tmp while in use (deleted when the game exits).");
+                    DWORD armError = ERROR_SUCCESS;
+                    if (ArmDeleteOnClose(renamedPath, armError))
+                        state->log.add(LogLevel::Info,
+                                       "Staged payload renamed to cache.tmp while in use (deleted when the game exits).");
+                    else
+                        state->log.add(LogLevel::Warn,
+                                       "Staged payload renamed to cache.tmp but could not be armed delete-on-close (" +
+                                           Win32ErrorText(armError) + "); PID-exit cleanup will remove it.");
                 }
                 else
                 {
@@ -1350,9 +1404,14 @@ void App::StartInject(uint32_t pid) {
                         payloads.decompilerPath = renamedDecompiler;
                         if (decompilerRunning || IsImageRunning(renamedDecompiler))
                         {
-                            ArmDeleteOnClose(renamedDecompiler);
-                            state->log.add(LogLevel::Info,
-                                           "Staged decompiler renamed to cache2.tmp (deleted when the server exits).");
+                            DWORD armError = ERROR_SUCCESS;
+                            if (ArmDeleteOnClose(renamedDecompiler, armError))
+                                state->log.add(LogLevel::Info,
+                                               "Staged decompiler renamed to cache2.tmp (deleted when the server exits).");
+                            else
+                                state->log.add(LogLevel::Warn,
+                                               "Staged decompiler renamed to cache2.tmp but could not be armed delete-on-close (" +
+                                                   Win32ErrorText(armError) + "); PID-exit cleanup will remove it.");
                         }
                         else
                         {

@@ -56,9 +56,9 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
 // failures are reported and retried at inject time.
 void PrefetchPayloads(const ProgressFn& progress);
 
-// Tries immediate deletion for both runtime files. A mapped DLL or running
-// decompiler.exe is locked by Windows until the target exits, so those get
-// PendingFileRenameOperations scheduled for the next boot.
+// Tries immediate deletion for both runtime files and the runtime directory.
+// A mapped DLL or running decompiler is left for the PID-exit sweeper to
+// remove once the target process exits.
 std::vector<Removal> RemoveAll(const RuntimePayloads& payloads);
 
 // Deletes the private runtime folder tree once the Roblox PID has exited.

@@ -201,6 +201,9 @@
     <ClCompile Include="src\client\env\libs\metatable\metatable.cpp">
       <Filter>src\client\env\libs\metatable</Filter>
     </ClCompile>
+    <ClCompile Include="src\client\env\libs\misc\function_bytecode.cpp">
+      <Filter>src\client\env\libs\misc</Filter>
+    </ClCompile>
     <ClCompile Include="src\client\env\libs\misc\misc.cpp">
       <Filter>src\client\env\libs\misc</Filter>
     </ClCompile>
@@ -364,6 +367,9 @@
     </ClInclude>
     <ClInclude Include="src\client\env\libs\metatable\metatable.hpp">
       <Filter>src\client\env\libs\metatable</Filter>
+    </ClInclude>
+    <ClInclude Include="src\client\env\libs\misc\function_bytecode.hpp">
+      <Filter>src\client\env\libs\misc</Filter>
     </ClInclude>
     <ClInclude Include="src\client\env\libs\misc\misc.hpp">
       <Filter>src\client\env\libs\misc</Filter>

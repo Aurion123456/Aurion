@@ -1,4 +1,5 @@
 #include "client/env/libs/misc/misc.hpp"
+#include "client/env/libs/misc/function_bytecode.hpp"
 
 #include "client/env/env.hpp"
 #include "client/env/libs/closures/closures.hpp"
@@ -16,6 +17,7 @@
 #include "utils/utils.hpp"
 
 #include <Windows.h>
+#include <iphlpapi.h>
 
 #include <cpr/cpr.h>
 #include <lgc.h>
@@ -231,21 +233,218 @@ static bool ParentStillAlive(DWORD parentPid, const FILETIME& childCreation)
     return alive;
 }
 
+static std::string NarrowUtf8(const std::wstring& text)
+{
+    if (text.empty())
+        return {};
+    const int size = WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), nullptr, 0, nullptr, nullptr);
+    if (size <= 0)
+        return {};
+    std::string out(static_cast<size_t>(size), '\0');
+    WideCharToMultiByte(CP_UTF8, 0, text.c_str(), static_cast<int>(text.size()), out.data(), size, nullptr, nullptr);
+    return out;
+}
+
+static bool EqualsPath(const std::wstring& a, const std::wstring& b)
+{
+    if (a.empty() || b.empty())
+        return false;
+    return _wcsicmp(a.c_str(), b.c_str()) == 0;
+}
+
+static std::wstring StripTrailingSlash(std::wstring path)
+{
+    while (path.size() > 3 && (path.back() == L'\\' || path.back() == L'/'))
+        path.pop_back();
+    return path;
+}
+
+static std::wstring DirectoryOf(const std::wstring& path)
+{
+    const size_t slash = path.find_last_of(L"\\/");
+    if (slash == std::wstring::npos)
+        return {};
+    return StripTrailingSlash(path.substr(0, slash));
+}
+
+static std::wstring FileNameOf(const std::wstring& path)
+{
+    const size_t slash = path.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? path : path.substr(slash + 1);
+}
+
+static std::wstring ModuleExecutableDirectory()
+{
+    wchar_t executable[MAX_PATH] = {};
+    const DWORD length = GetModuleFileNameW(nullptr, executable, MAX_PATH);
+    if (length == 0 || length >= MAX_PATH)
+        return {};
+    return DirectoryOf(std::wstring(executable, length));
+}
+
+static bool IsUnderDirectory(const std::wstring& directory, const std::wstring& prefix)
+{
+    if (directory.empty() || prefix.empty())
+        return false;
+    const std::wstring normalized = StripTrailingSlash(prefix);
+    if (directory.size() < normalized.size())
+        return false;
+    if (_wcsnicmp(directory.c_str(), normalized.c_str(), normalized.size()) != 0)
+        return false;
+    return directory.size() == normalized.size() || directory[normalized.size()] == L'\\';
+}
+
+static bool IsAurionDecompilerImagePath(const std::wstring& imagePath, const std::wstring& resolvedPath)
+{
+    if (imagePath.empty())
+        return false;
+    const std::wstring fileName = FileNameOf(imagePath);
+    if (_wcsicmp(fileName.c_str(), kExeName) != 0 && _wcsicmp(fileName.c_str(), L"cache2.tmp") != 0)
+        return false;
+
+    const std::wstring directory = DirectoryOf(imagePath);
+    if (directory.empty())
+        return false;
+
+    if (!resolvedPath.empty() && EqualsPath(directory, DirectoryOf(resolvedPath)))
+        return true;
+    if (EqualsPath(directory, ModuleDirectory()))
+        return true;
+    if (EqualsPath(directory, ModuleExecutableDirectory()))
+        return true;
+
+    for (const wchar_t* variable : {L"APPDATA", L"LOCALAPPDATA"})
+    {
+        wchar_t base[MAX_PATH] = {};
+        const DWORD length = GetEnvironmentVariableW(variable, base, MAX_PATH);
+        if (length == 0 || length >= MAX_PATH)
+            continue;
+        if (IsUnderDirectory(directory, std::wstring(base, length) + L"\\Aurion"))
+            return true;
+    }
+
+    // Loader runtime folders: <Windows>\Temp\AurionV1Loader-<token> or the
+    // user's temp directory holding the same prefix.
+    const std::wstring leaf = FileNameOf(directory);
+    if (leaf.rfind(L"AurionV1Loader-", 0) == 0 && _wcsicmp(leaf.c_str(), L"AurionV1Loader-vcredist") != 0)
+    {
+        const std::wstring parent = DirectoryOf(directory);
+        wchar_t windows[MAX_PATH] = {};
+        const DWORD windowsLength = GetWindowsDirectoryW(windows, MAX_PATH);
+        if (windowsLength > 0 && windowsLength < MAX_PATH &&
+            EqualsPath(parent, StripTrailingSlash(std::wstring(windows, windowsLength)) + L"\\Temp"))
+            return true;
+        wchar_t temp[MAX_PATH] = {};
+        const DWORD tempLength = GetTempPathW(MAX_PATH, temp);
+        if (tempLength > 0 && tempLength < MAX_PATH && EqualsPath(parent, StripTrailingSlash(std::wstring(temp, tempLength))))
+            return true;
+    }
+    return false;
+}
+
+static bool QueryProcessImage(DWORD pid, std::wstring& out)
+{
+    out.clear();
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process)
+        return false;
+    wchar_t buffer[4096] = {};
+    DWORD length = static_cast<DWORD>(std::size(buffer));
+    const bool ok = QueryFullProcessImageNameW(process, 0, buffer, &length) != 0;
+    CloseHandle(process);
+    if (!ok)
+        return false;
+    out.assign(buffer, length);
+    return true;
+}
+
+static bool QueryTcpListenerPids(int port, std::vector<DWORD>& pids)
+{
+    pids.clear();
+    DWORD size = 0;
+    DWORD result = GetExtendedTcpTable(nullptr, &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
+    if (result != ERROR_INSUFFICIENT_BUFFER && result != ERROR_SUCCESS)
+        return false;
+    if (size < sizeof(MIB_TCPTABLE_OWNER_PID))
+        size = sizeof(MIB_TCPTABLE_OWNER_PID);
+    std::vector<unsigned char> buffer(size);
+    result = GetExtendedTcpTable(buffer.data(), &size, FALSE, AF_INET, TCP_TABLE_OWNER_PID_LISTENER, 0);
+    if (result != ERROR_SUCCESS)
+        return false;
+    const auto* table = reinterpret_cast<const MIB_TCPTABLE_OWNER_PID*>(buffer.data());
+    for (DWORD i = 0; i < table->dwNumEntries; ++i)
+    {
+        const MIB_TCPROW_OWNER_PID& row = table->table[i];
+        const unsigned short raw = static_cast<unsigned short>(row.dwLocalPort & 0xFFFFu);
+        const unsigned short host = static_cast<unsigned short>(((raw & 0xFFu) << 8) | ((raw >> 8) & 0xFFu));
+        if (host != static_cast<unsigned short>(port))
+            continue;
+        if (std::find(pids.begin(), pids.end(), row.dwOwningPid) == pids.end())
+            pids.push_back(row.dwOwningPid);
+    }
+    return true;
+}
+
+struct PortOwner
+{
+    enum class Kind
+    {
+        None,
+        Aurion,
+        Foreign
+    };
+    Kind kind = Kind::None;
+    DWORD pid = 0;
+    std::wstring image;
+};
+
+static PortOwner ClassifyPortOwner(int port, const std::wstring& resolvedPath)
+{
+    PortOwner owner;
+    std::vector<DWORD> pids;
+    if (!QueryTcpListenerPids(port, pids))
+    {
+        // Fail closed: an unverifiable listener is treated as foreign.
+        owner.kind = PortOwner::Kind::Foreign;
+        return owner;
+    }
+    for (DWORD pid : pids)
+    {
+        std::wstring image;
+        if (QueryProcessImage(pid, image) && IsAurionDecompilerImagePath(image, resolvedPath))
+        {
+            if (owner.kind == PortOwner::Kind::None)
+            {
+                owner.kind = PortOwner::Kind::Aurion;
+                owner.pid = pid;
+                owner.image = std::move(image);
+            }
+            continue;
+        }
+        owner.kind = PortOwner::Kind::Foreign;
+        owner.pid = pid;
+        owner.image = image;
+        return owner;
+    }
+    return owner;
+}
+
 // One-time sweep of decompiler.exe instances left over from earlier
 // sessions, run before the first request goes out (and before the probe
 // thread's early spawn). Without this, an orphan from a crashed/killed
 // Roblox keeps port 3000 busy forever and the fresh session would talk
-// to a server nobody owns.
-static void GuardExistingServers()
+// to a server nobody owns. Only images that resolve to Aurion payload
+// directories are killed or adopted; anything else is left alone.
+// Call with LaunchMutex held.
+static void GuardExistingServersLocked()
 {
-    const std::lock_guard<std::mutex> lock(LaunchMutex);
     if (ExistingGuarded)
         return;
-    ExistingGuarded = true;
     HANDLE job = EnsureJob(); // null only if jobs are unavailable; orphans still get killed
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE)
-        return;
+        return; // not marked guarded; retried on the next launch
+    const std::wstring resolved = DecompilerPath();
     PROCESSENTRY32W entry{};
     entry.dwSize = sizeof(entry);
     if (Process32FirstW(snapshot, &entry))
@@ -256,12 +455,19 @@ static void GuardExistingServers()
                 continue;
             if (entry.th32ProcessID == ServerPid)
                 continue; // our own managed server, already inside the job
-            // AssignProcessToJobObject requires PROCESS_SET_QUOTA and
-            // PROCESS_TERMINATE; QUERY_LIMITED_INFORMATION is for times.
             HANDLE process = OpenProcess(PROCESS_SET_QUOTA | PROCESS_TERMINATE | PROCESS_QUERY_LIMITED_INFORMATION,
                                          FALSE, entry.th32ProcessID);
             if (!process)
                 continue;
+            wchar_t imageBuffer[4096] = {};
+            DWORD imageLength = static_cast<DWORD>(std::size(imageBuffer));
+            const bool haveImage = QueryFullProcessImageNameW(process, 0, imageBuffer, &imageLength) != 0;
+            const std::wstring image = haveImage ? std::wstring(imageBuffer, imageLength) : std::wstring();
+            if (!haveImage || !IsAurionDecompilerImagePath(image, resolved))
+            {
+                CloseHandle(process); // foreign binary: never kill or adopt it
+                continue;
+            }
             FILETIME creation{}, exit{}, kernel{}, user{};
             const bool haveTimes = GetProcessTimes(process, &creation, &exit, &kernel, &user) != 0;
             if (haveTimes && !ParentStillAlive(entry.th32ParentProcessID, creation))
@@ -269,7 +475,9 @@ static void GuardExistingServers()
                 // Orphan of a dead Roblox session: nothing will ever reap
                 // it. Kill it so LaunchServer() can spawn a fresh server
                 // that is bound to this session's job from birth.
-                TerminateProcess(process, 0);
+                if (!TerminateProcess(process, 0))
+                    LOG_WARN("Tovek", "Failed to terminate orphaned decompiler PID %lu (error %lu)",
+                             entry.th32ProcessID, GetLastError());
             }
             else if (job)
             {
@@ -277,27 +485,60 @@ static void GuardExistingServers()
                 // into our kill-on-close job instead of killing it, so it
                 // cannot outlive this session either. Nested jobs (Win8+)
                 // allow this even if it already sits in another job.
-                AssignProcessToJobObject(job, process);
+                if (!AssignProcessToJobObject(job, process))
+                    LOG_WARN("Tovek", "Failed to adopt decompiler PID %lu into the session job (error %lu)",
+                             entry.th32ProcessID, GetLastError());
             }
             CloseHandle(process);
         } while (Process32NextW(snapshot, &entry));
     }
     CloseHandle(snapshot);
+    ExistingGuarded = true;
 }
 
-bool LaunchServer(std::wstring& error)
+static void GuardExistingServers()
 {
     const std::lock_guard<std::mutex> lock(LaunchMutex);
+    GuardExistingServersLocked();
+}
+
+static bool LaunchServerLocked(std::wstring& error)
+{
     const std::wstring path = DecompilerPath();
     if (path.empty())
     {
         error = L"decompiler.exe not found next to Module.dll";
         return false;
     }
-    // Replaces the old sticky "Launched" flag: if the server we spawned
-    // has exited, fall through and spawn a replacement.
+    GuardExistingServersLocked();
+
+    const PortOwner owner = ClassifyPortOwner(kPort, path);
+    if (owner.kind == PortOwner::Kind::Foreign)
+    {
+        error = L"port 3000 is already in use by another process";
+        if (!owner.image.empty())
+            error += L": " + owner.image;
+        error += L"; refusing to replace it";
+        return false;
+    }
+    if (owner.kind == PortOwner::Kind::Aurion)
+    {
+        if (owner.pid != ServerPid)
+            return true; // an Aurion server is already serving port 3000
+        if (ServerAlive())
+            return true;
+        // Managed handle went stale; fall through and spawn a replacement.
+    }
     if (ServerAlive())
-        return true;
+    {
+        // Our managed server is alive but does not hold port 3000; recycle it.
+        TerminateProcess(ServerProcess, 0);
+        WaitForSingleObject(ServerProcess, 1000);
+        CloseHandle(ServerProcess);
+        ServerProcess = nullptr;
+        ServerPid = 0;
+    }
+
     HANDLE job = EnsureJob();
     if (!job)
     {
@@ -332,12 +573,68 @@ bool LaunchServer(std::wstring& error)
     }
     ResumeThread(process.hThread);
     CloseHandle(process.hThread);
+
+    // Wait for the spawned PID to own the port. A duplicate Tovek on a busy
+    // port exits almost immediately (WSAEADDRINUSE / 10048); without this
+    // wait we stored a dead handle and reported success.
+    const ULONGLONG bindDeadline = GetTickCount64() + static_cast<ULONGLONG>(kLaunchBindTimeoutMs);
+    bool bound = false;
+    bool exited = false;
+    DWORD exitCode = STILL_ACTIVE;
+    std::vector<DWORD> listenerPids;
+    for (;;)
+    {
+        if (WaitForSingleObject(process.hProcess, 0) != WAIT_TIMEOUT)
+        {
+            exited = true;
+            GetExitCodeProcess(process.hProcess, &exitCode);
+            break;
+        }
+        if (QueryTcpListenerPids(kPort, listenerPids) &&
+            std::find(listenerPids.begin(), listenerPids.end(), process.dwProcessId) != listenerPids.end())
+        {
+            bound = true;
+            break;
+        }
+        if (GetTickCount64() >= bindDeadline)
+            break;
+        Sleep(25);
+    }
+    if (!bound)
+    {
+        if (!exited)
+        {
+            TerminateProcess(process.hProcess, 0);
+            WaitForSingleObject(process.hProcess, 1000);
+        }
+        CloseHandle(process.hProcess);
+        if (exited)
+            error = L"decompiler.exe exited before opening port 3000 (exit code " + std::to_wstring(exitCode) + L")";
+        else
+            error = L"decompiler.exe did not open port 3000 within " + std::to_wstring(kLaunchBindTimeoutMs) + L" ms";
+        return false;
+    }
     // Keep the process handle for liveness polling; it is closed either by
     // ServerAlive() when the server exits, or by the OS at session end.
     // The job handle stays open: its close at session end kills the server.
     ServerProcess = process.hProcess;
     ServerPid = process.dwProcessId;
     return true;
+}
+
+bool LaunchServer(std::wstring& error)
+{
+    const std::lock_guard<std::mutex> lock(LaunchMutex);
+    return LaunchServerLocked(error);
+}
+
+void ProbeServer()
+{
+    if (DecompilerPath().empty())
+        return;
+    std::wstring error;
+    if (!LaunchServer(error))
+        LOG_WARN("Tovek", "Decompiler warm-up skipped: %s", NarrowUtf8(error).c_str());
 }
 
 static int RetryAfterSeconds(const cpr::Header& header, int fallback)
@@ -378,17 +675,50 @@ static std::string Send(const std::string& payload, const std::string& scriptNam
     const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(kDeadlineSeconds);
     while (true)
     {
+        const auto now = std::chrono::steady_clock::now();
+        if (now >= deadline)
+        {
+            status = 0;
+            return "-- local decompiler (127.0.0.1:3000) did not answer in time";
+        }
+        const auto remainingMs =
+            std::chrono::duration_cast<std::chrono::milliseconds>(deadline - now).count();
+        const int requestTimeoutMs = static_cast<int>(
+            std::max<long long>(1, std::min<long long>(kRequestTimeoutMs, remainingMs)));
         cpr::Response response =
-            cpr::Post(cpr::Url{kRawUrl}, header, cpr::Body{payload}, cpr::Timeout{kRequestTimeoutMs});
-        // 0 = libcurl never got a response: the server isn't up (or died);
-        // LaunchServer() re-checks liveness and respawns inside the job.
+            cpr::Post(cpr::Url{kRawUrl}, header, cpr::Body{payload}, cpr::Timeout{requestTimeoutMs});
+        // 0 = libcurl never got a response. A timeout means the server is
+        // there but slow; only connection-class failures mean it is missing.
         if (response.status_code == 0)
         {
-            std::wstring error;
-            if (!LaunchServer(error))
+            const cpr::ErrorCode errorCode = response.error.code;
+            if (errorCode == cpr::ErrorCode::OPERATION_TIMEDOUT)
+            {
+                status = 0;
+                return "-- local decompiler (127.0.0.1:3000) request timed out after " +
+                       std::to_string(requestTimeoutMs) + " ms";
+            }
+            const bool connectionClass = errorCode == cpr::ErrorCode::OK ||
+                                         errorCode == cpr::ErrorCode::CONNECTION_FAILURE ||
+                                         errorCode == cpr::ErrorCode::EMPTY_RESPONSE;
+            if (!connectionClass)
+            {
+                status = 0;
+                std::string message = "-- local decompiler request failed";
+                if (!response.error.message.empty())
+                    message += ": " + response.error.message;
+                return message;
+            }
+            if (std::chrono::steady_clock::now() >= deadline)
+            {
+                status = 0;
+                return "-- local decompiler (127.0.0.1:3000) did not answer in time";
+            }
+            std::wstring launchError;
+            if (!LaunchServer(launchError))
             {
                 status = -1;
-                return "-- decompiler.exe failed to start";
+                return "-- local decompiler unavailable: " + NarrowUtf8(launchError);
             }
             if (std::chrono::steady_clock::now() >= deadline)
             {
@@ -405,7 +735,13 @@ static std::string Send(const std::string& payload, const std::string& scriptNam
                 status = 503;
                 return response.text;
             }
-            Sleep(static_cast<DWORD>(RetryAfterSeconds(response.header, 1)) * 1000);
+            const auto wait = std::chrono::seconds(RetryAfterSeconds(response.header, 1));
+            if (std::chrono::steady_clock::now() + wait >= deadline)
+            {
+                status = 503;
+                return response.text;
+            }
+            Sleep(static_cast<DWORD>(wait.count()) * 1000);
             continue;
         }
         status = response.status_code;
@@ -1475,8 +1811,9 @@ static bool BytecodeFromInstance(lua_State* L, int index, std::string& out, std:
 }
 int decompile(lua_State* L)
 {
-    if (!lua_isuserdata(L, 1) && lua_type(L, 1) != LUA_TSTRING)
-        luaL_typeerrorL(L, 1, ("Instance or bytecode string"));
+    const int argType = lua_type(L, 1);
+    if (!lua_isuserdata(L, 1) && argType != LUA_TSTRING && argType != LUA_TFUNCTION)
+        luaL_typeerrorL(L, 1, ("Instance, function, or bytecode string"));
     auto start = std::chrono::steady_clock::now();
     std::string bytecode;
     std::string scriptName;
@@ -1492,6 +1829,18 @@ int decompile(lua_State* L)
             scriptName = lua_tostring(L, 2);
         else
             GetInstancePath(L, 1, scriptName);
+    }
+    else if (argType == LUA_TFUNCTION)
+    {
+        if (!SerializeFunctionBytecode(L, 1, bytecode, readError))
+        {
+            if (readError.empty())
+                readError = "could not read function bytecode";
+            lua_pushlstring(L, readError.c_str(), readError.size());
+            return 1;
+        }
+        if (lua_type(L, 2) == LUA_TSTRING)
+            scriptName = lua_tostring(L, 2);
     }
     else
     {
@@ -3944,18 +4293,9 @@ void register_lib(lua_State* L)
                            std::thread(
                                []()
                                {
-                                   if (Tovek::DecompilerPath().empty())
-                                       return;
-                                   // Sweep/adopt leftover servers before the early spawn so a stale
-                                   // orphan can't keep port 3000 occupied.
-                                   Tovek::GuardExistingServers();
-                                   cpr::Response probe =
-                                       cpr::Get(cpr::Url{ModuleInfo::DecompilerProbeUrl}, cpr::Timeout{150});
-                                   if (probe.status_code == 0)
-                                   {
-                                       std::wstring err;
-                                       Tovek::LaunchServer(err);
-                                   }
+                                   // Sweep/adopt own leftovers, verify port 3000 belongs
+                                   // to an Aurion decompiler (or is free), then warm it.
+                                   Tovek::ProbeServer();
                                })
                                .detach();
                        }

@@ -1197,7 +1197,33 @@ static bool rbxl_service_whitelisted(const std::string& className)
     return kServices.count(className) != 0;
 }
 
+static std::string rbxl_decompile_source_text(
+    lua_State* L, int instanceIdx, const std::string& rawName, bool decompileScripts, int decompileLimit,
+    int& decompiled, const std::unordered_map<std::string, std::string>& headers, bool& ownsSource)
+{
+    ownsSource = decompileScripts;
+    if (!decompileScripts)
+        return {};
+    if (decompileLimit <= 0 || decompiled >= decompileLimit)
+        return "-- decompile limit reached";
+    std::string bytecode;
+    std::string readError;
+    if (!BytecodeFromInstance(L, instanceIdx, bytecode, readError) || bytecode.empty())
+    {
+        if (readError.empty())
+            readError = "could not read script bytecode";
+        return "-- decompile skipped: " + readError;
+    }
+    int status = 0;
+    std::string source = Tovek::Request(bytecode, rawName, status, headers);
+    ++decompiled;
+    if (status == 200)
+        return source;
+    return "-- decompile failed (status " + std::to_string(status) + "): " + source;
+}
+
 static void rbxl_serialize_node(lua_State* L, int instanceIdx, int depth, std::string& out);
+
 
 static void rbxl_serialize_children(lua_State* L, int instanceIdx, int depth, std::string& out)
 {
@@ -1268,25 +1294,12 @@ static void rbxl_serialize_node(lua_State* L, int instanceIdx, int depth, std::s
     const bool looks_like_script = classLower.find("script") != std::string::npos;
 
     std::string script_source;
-    bool has_script_source = false;
+    bool owns_script_source = false;
     if (g_save.decompileScripts && looks_like_script)
     {
-        if (g_save.decompileLimit > 0 && g_save.decompiled < g_save.decompileLimit)
-        {
-            std::string bytecode;
-            std::string readError;
-            if (BytecodeFromInstance(L, instanceIdx, bytecode, readError) && !bytecode.empty())
-            {
-                int status = 0;
-                std::string source = Tovek::Request(bytecode, rawName, status, g_save.decompilerHeaders);
-                ++g_save.decompiled;
-                if (status == 200)
-                {
-                    has_script_source = true;
-                    script_source = std::move(source);
-                }
-            }
-        }
+        script_source = rbxl_decompile_source_text(L, instanceIdx, rawName, g_save.decompileScripts,
+                                                   g_save.decompileLimit, g_save.decompiled,
+                                                   g_save.decompilerHeaders, owns_script_source);
     }
 
     const std::string indent(static_cast<size_t>(depth) * 2, ' ');
@@ -1336,7 +1349,7 @@ static void rbxl_serialize_node(lua_State* L, int instanceIdx, int depth, std::s
                 timedOut = true;
                 break;
             }
-            if (looks_like_script && cp.xml_name == "Source" && has_script_source)
+            if (looks_like_script && cp.xml_name == "Source" && owns_script_source)
             {
                 emit_text("ProtectedString", "Source", rbxl::xml_escape(script_source));
                 continue;
@@ -1692,7 +1705,7 @@ struct BatchPropertyContext
     std::string* out = nullptr;
     const std::string* pindent = nullptr;
     bool looksLikeScript = false;
-    bool hasScriptSource = false;
+    bool ownsScriptSource = false;
     const std::string* scriptSource = nullptr;
     std::string serialised;
 };
@@ -1709,7 +1722,7 @@ static int rbxl_read_properties_batch(lua_State* L)
     rbxl::g_direct_lookup = true;
     for (const rbxl::CachedProp& cp : ctx->classInfo->props)
     {
-        if (ctx->looksLikeScript && cp.xml_name == "Source" && ctx->hasScriptSource)
+        if (ctx->looksLikeScript && cp.xml_name == "Source" && ctx->ownsScriptSource)
         {
             ctx->out->append(*ctx->pindent);
             ctx->out->append("<ProtectedString name=\"Source\">");
@@ -1794,23 +1807,12 @@ static bool rbxl_open_frame_async(lua_State* W, AsyncSaveTask& task, SaveWalkFra
     const bool looks_like_script = classLower.find("script") != std::string::npos;
 
     std::string script_source;
-    bool has_script_source = false;
-    if (opt.decompileScripts && looks_like_script && opt.decompileLimit > 0 &&
-        opt.decompiled < opt.decompileLimit)
+    bool owns_script_source = false;
+    if (opt.decompileScripts && looks_like_script)
     {
-        std::string bytecode;
-        std::string readError;
-        if (BytecodeFromInstance(W, instIdx, bytecode, readError) && !bytecode.empty())
-        {
-            int status = 0;
-            std::string source = Tovek::Request(bytecode, rawName, status, opt.decompilerHeaders);
-            ++opt.decompiled;
-            if (status == 200)
-            {
-                has_script_source = true;
-                script_source = std::move(source);
-            }
-        }
+        script_source = rbxl_decompile_source_text(W, instIdx, rawName, opt.decompileScripts,
+                                                   opt.decompileLimit, opt.decompiled,
+                                                   opt.decompilerHeaders, owns_script_source);
     }
 
     const std::string indent(static_cast<size_t>(frame.depth) * 2, ' ');
@@ -1863,7 +1865,7 @@ static bool rbxl_open_frame_async(lua_State* W, AsyncSaveTask& task, SaveWalkFra
         bctx.out = &out;
         bctx.pindent = &pindent;
         bctx.looksLikeScript = looks_like_script;
-        bctx.hasScriptSource = has_script_source;
+        bctx.ownsScriptSource = owns_script_source;
         bctx.scriptSource = &script_source;
         lua_rawcheckstack(W, 4);
         lua_pushcfunction(W, rbxl_read_properties_batch, "rbxl_props_batch");
@@ -1888,7 +1890,7 @@ static bool rbxl_open_frame_async(lua_State* W, AsyncSaveTask& task, SaveWalkFra
                     timedOut = true;
                     break;
                 }
-                if (looks_like_script && cp.xml_name == "Source" && has_script_source)
+                if (looks_like_script && cp.xml_name == "Source" && owns_script_source)
                 {
                     emit_text("ProtectedString", "Source", rbxl::xml_escape(script_source));
                     continue;

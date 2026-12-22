@@ -11,8 +11,10 @@
 #include <atomic>
 #include <cstdint>
 #include <cstdio>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
+#include <sstream>
 #include <mutex>
 #include <vector>
 
@@ -26,13 +28,13 @@ namespace
 // AURION_RELEASE_REPO (owner/repo) are tried before these defaults.
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/latest/download/Module.dll";
-constexpr uint64_t kModuleSize = 7915520;
-constexpr char kModuleSha256[] = "c681c3fd4be76351ac5b3c1ba69ba06a813f1b94556bc38a8b0a848cbf22f720";
+constexpr uint64_t kModuleSize = 7998976;
+constexpr char kModuleSha256[] = "5bbaa053fd7fd6f502aee1c37af5f7603e87281b08587f749c577c3ada9c1cef";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/latest/download/decompiler.exe";
-constexpr uint64_t kDecompilerSize = 9968128;
-constexpr char kDecompilerSha256[] = "5e8e090766aeee227cc9579a1d086d825955e23a606795eeb58bab15c1990990";
+constexpr uint64_t kDecompilerSize = 14163968;
+constexpr char kDecompilerSha256[] = "4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f";
 
 // Microsoft Visual C++ Redistributable 2015-2022 (x64): official installer
 // from aka.ms, SHA-256 pinned and Authenticode-verified (Microsoft Corp)
@@ -956,6 +958,8 @@ bool DeleteWithRetries(const std::wstring& path, DWORD& lastError)
     return false;
 }
 
+bool WriteRuntimeOwnerMarker(const std::wstring& directory, std::string& error);
+
 bool CreateRuntimeDirectory(std::wstring& directory, std::string& error)
 {
     directory.clear();
@@ -982,6 +986,11 @@ bool CreateRuntimeDirectory(std::wstring& directory, std::string& error)
                 error = "runtime directory is not a plain directory: " + Utf8FromWide(candidate);
                 return false;
             }
+            if (!WriteRuntimeOwnerMarker(candidate, error))
+            {
+                RemoveDirectoryW(candidate.c_str());
+                return false;
+            }
             directory = candidate;
             return true;
         }
@@ -996,26 +1005,171 @@ bool CreateRuntimeDirectory(std::wstring& directory, std::string& error)
     return false;
 }
 
-// Best-effort sweep of runtime dirs left behind by earlier sessions
-// (their sweeper threads die with the loader process, so orphaned
-// AurionV1Loader-* folders under Temp otherwise accumulate forever).
-// Locked dirs (a still-running injected session) simply fail removal
-// and are retried on the next StageAll.
+constexpr wchar_t kRuntimeOwnerMarker[] = L".aurion-owner";
+constexpr auto kUnmarkedRuntimeExpiry = std::chrono::hours(1);
+
+std::wstring RuntimeOwnerMarkerPath(const std::wstring& directory)
+{
+    return JoinPath(directory, kRuntimeOwnerMarker);
+}
+
+uint64_t FileTimeToUint64(const FILETIME& time)
+{
+    ULARGE_INTEGER value{};
+    value.LowPart = time.dwLowDateTime;
+    value.HighPart = time.dwHighDateTime;
+    return value.QuadPart;
+}
+
+bool CurrentProcessCreationTime(uint64_t& created)
+{
+    FILETIME creation{}, exit{}, kernel{}, user{};
+    if (!GetProcessTimes(GetCurrentProcess(), &creation, &exit, &kernel, &user))
+        return false;
+    created = FileTimeToUint64(creation);
+    return true;
+}
+
+bool WriteRuntimeOwnerMarker(const std::wstring& directory, std::string& error)
+{
+    uint64_t created = 0;
+    if (!CurrentProcessCreationTime(created))
+    {
+        error = "GetProcessTimes failed while claiming the runtime directory: " + Win32ErrorText(GetLastError());
+        return false;
+    }
+    std::ostringstream text;
+    text << "aurion-runtime-owner 1\n"
+         << static_cast<unsigned long>(GetCurrentProcessId()) << "\n"
+         << created << "\n";
+    const std::string bytes = text.str();
+    const std::wstring path = RuntimeOwnerMarkerPath(directory);
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_NEW, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+    {
+        error = "CreateFileW(" + Utf8FromWide(path) + ") failed: " + Win32ErrorText(GetLastError());
+        return false;
+    }
+    DWORD written = 0;
+    const bool ok = WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr) != 0 &&
+                    written == bytes.size();
+    const DWORD writeError = ok ? ERROR_SUCCESS : GetLastError();
+    CloseHandle(file);
+    if (!ok)
+    {
+        DeleteFileW(path.c_str());
+        error = "WriteFile(" + Utf8FromWide(path) + ") failed: " + Win32ErrorText(writeError);
+        return false;
+    }
+    return true;
+}
+
+bool ReadRuntimeOwnerMarker(const std::wstring& directory, uint32_t& pid, uint64_t& created)
+{
+    const std::wstring path = RuntimeOwnerMarkerPath(directory);
+    HANDLE file = CreateFileW(path.c_str(), GENERIC_READ,
+                              FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
+    char buffer[128]{};
+    DWORD read = 0;
+    const bool ok = ReadFile(file, buffer, static_cast<DWORD>(sizeof(buffer) - 1), &read, nullptr) != 0;
+    CloseHandle(file);
+    if (!ok || read == 0 || read >= sizeof(buffer))
+        return false;
+    buffer[read] = '\0';
+    std::istringstream stream(buffer);
+    std::string header;
+    unsigned long long rawPid = 0;
+    unsigned long long rawCreated = 0;
+    if (!(stream >> header >> rawPid >> rawCreated) || header != "aurion-runtime-owner")
+        return false;
+    if (rawPid == 0 || rawPid > 0xFFFFFFFFull)
+        return false;
+    pid = static_cast<uint32_t>(rawPid);
+    created = static_cast<uint64_t>(rawCreated);
+    return true;
+}
+
+bool IsRuntimeOwnerLive(uint32_t pid, uint64_t created)
+{
+    HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
+    if (!process)
+    {
+        // Access denied means the process exists but belongs to another user;
+        // never delete a directory we cannot prove is orphaned.
+        return GetLastError() == ERROR_ACCESS_DENIED;
+    }
+    DWORD exitCode = 0;
+    const bool active = GetExitCodeProcess(process, &exitCode) != 0 && exitCode == STILL_ACTIVE;
+    FILETIME creationTime{}, exitTime{}, kernelTime{}, userTime{};
+    const bool haveTimes = GetProcessTimes(process, &creationTime, &exitTime, &kernelTime, &userTime) != 0;
+    CloseHandle(process);
+    if (!active)
+        return false;
+    if (haveTimes)
+        return FileTimeToUint64(creationTime) == created; // PID reuse changes creation time
+    return true;
+}
+
+bool RuntimeDirectoryExpired(const std::wstring& directory)
+{
+    std::error_code ec;
+    const auto stamp = std::filesystem::last_write_time(directory, ec);
+    if (ec)
+        return false;
+    const auto age = std::filesystem::file_time_type::clock::now() - stamp;
+    return age > kUnmarkedRuntimeExpiry;
+}
+
+// Best-effort sweep of runtime dirs left behind by earlier sessions (their
+// sweeper threads die with the loader process, so orphaned AurionV1Loader-*
+// folders under Temp otherwise accumulate forever). Each directory carries an
+// owner marker written at creation with the loader PID + process creation time.
+// Live owners are skipped (and vcredist scratch is never touched); only dead or
+// expired unmarked directories are removed. Locked dirs fail removal and are
+// retried on the next StageAll.
 void SweepOrphanedRuntimeDirectories()
 {
     std::error_code ec;
     const std::wstring temp = SystemTempDirectory();
     for (std::filesystem::directory_iterator it(temp, ec), end; !ec && it != end; it.increment(ec))
     {
+        const std::wstring name = it->path().filename().wstring();
+        if (name.rfind(L"AurionV1Loader-", 0) != 0 || name == L"AurionV1Loader-vcredist")
+            continue;
         std::error_code typeEc;
         if (!it->is_directory(typeEc) || typeEc)
             continue;
-        const std::wstring name = it->path().filename().wstring();
-        if (name.rfind(L"AurionV1Loader-", 0) != 0)
+        const DWORD attributes = GetFileAttributesW(it->path().c_str());
+        if (attributes == INVALID_FILE_ATTRIBUTES || (attributes & FILE_ATTRIBUTE_DIRECTORY) == 0 ||
+            (attributes & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
             continue;
+
+        uint32_t ownerPid = 0;
+        uint64_t ownerCreated = 0;
+        if (ReadRuntimeOwnerMarker(it->path().wstring(), ownerPid, ownerCreated))
+        {
+            if (IsRuntimeOwnerLive(ownerPid, ownerCreated))
+                continue;
+        }
+        else if (!RuntimeDirectoryExpired(it->path().wstring()))
+        {
+            // A fresh directory without a readable marker may be mid-creation
+            // or have a transient sharing violation; leave it for next sweep.
+            continue;
+        }
         std::error_code removeEc;
         std::filesystem::remove_all(it->path(), removeEc);
     }
+}
+
+void RemoveRuntimeOwnerMarker(const std::wstring& directory)
+{
+    if (directory.empty())
+        return;
+    DeleteFileW(RuntimeOwnerMarkerPath(directory).c_str());
 }
 } // namespace
 
@@ -1399,6 +1553,7 @@ std::vector<Removal> RemoveAll(const RuntimePayloads& payloads)
     }
     if (!payloadStillLocked && !payloads.runtimeDirectory.empty())
     {
+        RemoveRuntimeOwnerMarker(payloads.runtimeDirectory);
         std::error_code ec;
         std::filesystem::remove_all(payloads.runtimeDirectory, ec);
         if (ec)
@@ -1414,6 +1569,7 @@ void SweepRuntimeDirectory(const RuntimePayloads& payloads)
     std::error_code ec;
     for (int attempt = 0; attempt < 60; ++attempt)
     {
+        RemoveRuntimeOwnerMarker(payloads.runtimeDirectory);
         ec.clear();
         std::filesystem::remove_all(payloads.runtimeDirectory, ec);
         if (!ec || !std::filesystem::exists(payloads.runtimeDirectory, ec))
