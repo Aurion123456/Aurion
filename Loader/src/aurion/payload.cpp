@@ -20,23 +20,17 @@ namespace AurionPayload
 {
 namespace
 {
-// Legacy Discord attachment URLs. Discord signs these with an expiry (ex=)
-// and HMAC (hm=), so they stop resolving once the signature lapses. They are
-// kept only as a last-resort candidate; the stable sources are the runtime
-// AURION_PAYLOAD_CDN base URL and the GitHub Releases URL derived from
-// AURION_RELEASE_REPO (release.yml uploads Module.dll and decompiler.exe as
-// release assets, and releases/latest/download/<name> never expires). A
-// shipped build supplies the host via one of those values; when neither is
-// set, only the legacy link is tried.
+// Pinned defaults: GitHub Releases latest/download URLs never expire. The v1.5
+// release carries Module.dll and decompiler.exe; rebuild + publish both when
+// the pin changes. Runtime overrides AURION_PAYLOAD_CDN (https base) and
+// AURION_RELEASE_REPO (owner/repo) are tried before these defaults.
 constexpr wchar_t kModuleUrl[] =
-    L"https://cdn.discordapp.com/attachments/1537882233648455735/1584891407674642542/Module.dll"
-    L"?ex=6b2baca5&is=6b2a5b25&hm=20c9791ed9420740b146d0e9a20aa9a6f01062c6cf4950bba9c467f984358b70&";
-constexpr uint64_t kModuleSize = 7335424;
-constexpr char kModuleSha256[] = "99346052113b8606b9b9d06053d48d0119230be427f8b3560e5519022de65cc8";
+    L"https://github.com/weshsava69009-create/Aurion/releases/latest/download/Module.dll";
+constexpr uint64_t kModuleSize = 7449088;
+constexpr char kModuleSha256[] = "10629f5fca438e9567915d2585a1ebcde815e84344c37bacf79deb3039a17e8f";
 
 constexpr wchar_t kDecompilerUrl[] =
-    L"https://cdn.discordapp.com/attachments/1537882233648455735/1584685032436666408/decompiler.exe"
-    L"?ex=6b2aec71&is=6b299af1&hm=cb0e2fdf7e3c62c8695c5af40ce3a2dde0d43fc509a27116fdf8409ec6970e11&";
+    L"https://github.com/weshsava69009-create/Aurion/releases/latest/download/decompiler.exe";
 constexpr uint64_t kDecompilerSize = 9968128;
 constexpr char kDecompilerSha256[] = "5e8e090766aeee227cc9579a1d086d825955e23a606795eeb58bab15c1990990";
 
@@ -600,10 +594,10 @@ std::wstring WithoutTrailingSlash(std::wstring value)
 // Ordered download sources for one payload:
 //   1. AURION_PAYLOAD_CDN=<https base>  -> <base>/<file>          (stable host)
 //   2. AURION_RELEASE_REPO=<owner/repo> -> github.com/<repo>/releases/latest/download/<file>
-//   3. the legacy signed Discord attachment (last resort; expires)
+//   3. the pinned GitHub Releases default URL (kModuleUrl / kDecompilerUrl)
 // Every source goes through DownloadVerified, so whichever answers must still
 // match the size + SHA-256 pin. Duplicates are collapsed.
-std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar_t* legacySignedUrl)
+std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar_t* pinnedDefaultUrl)
 {
     std::vector<std::wstring> urls;
     auto add = [&urls](std::wstring url) {
@@ -621,19 +615,19 @@ std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar
     if (!repo.empty())
         add(L"https://github.com/" + repo + L"/releases/latest/download/" + fileName);
 
-    if (legacySignedUrl && *legacySignedUrl)
-        add(legacySignedUrl);
+    if (pinnedDefaultUrl && *pinnedDefaultUrl)
+        add(pinnedDefaultUrl);
     return urls;
 }
 
 // Tries each candidate in order; only a candidate that downloads and passes
 // the size + SHA-256 check wins. On total failure the last per-source error
 // is returned so the log names what actually went wrong.
-bool DownloadVerifiedAny(const wchar_t* fileName, const wchar_t* legacySignedUrl, const char* label,
+bool DownloadVerifiedAny(const wchar_t* fileName, const wchar_t* pinnedDefaultUrl, const char* label,
                          uint64_t expectedSize, const char* expectedSha256, const ProgressFn& progress,
                          std::vector<uint8_t>& bytes, std::string& error)
 {
-    const std::vector<std::wstring> urls = PayloadCandidates(fileName, legacySignedUrl);
+    const std::vector<std::wstring> urls = PayloadCandidates(fileName, pinnedDefaultUrl);
     if (urls.empty())
     {
         error = std::string(label) + ": no download source configured";
