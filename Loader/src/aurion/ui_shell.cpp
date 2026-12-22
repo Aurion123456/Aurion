@@ -1574,11 +1574,12 @@ void App::RenderStartupPopup(Gfx& g) {
 
     DrawGlassSheet(g, dlg, 12.0f);
 
-    // Header: icon tile + title + subtitle
-    RectF tile = R(dlg.left + 20, dlg.top + 20, 38, 38);
-    g.FillRound(tile, 9.0f, Col::Chip);
-    g.StrokeRound(tile, 9.0f, Col::GlassLine, 1.0f);
-    DrawIcon(g, Icon::Discord, R(tile.left + 10, tile.top + 10, 18, 18), Hex(0xE6E6E6), 1.6f);
+    // Header: Discord blurple tile with the white mark, matching the invite
+    // artwork, plus title and subtitle.
+    RectF tile = R(dlg.left + 20, dlg.top + 20, 40, 40);
+    g.FillRound(tile, 10.0f, Hex(0x5865F2));
+    g.StrokeRound(tile, 10.0f, Hex(0x4752C4), 1.0f);
+    DrawIcon(g, Icon::Discord, R(tile.left + 7, tile.top + 7, 26, 26), Hex(0xFFFFFF), 1.6f);
     g.Text(R(tile.right + 12, dlg.top + 20, dlgW - 82, 20), L"Join the Discord", 15.0f, Col::Text, 600, false,
            Align::Near, Align::Center);
     g.Text(R(tile.right + 12, dlg.top + 39, dlgW - 82, 18), L"Changelogs, support and early builds.", 12.0f,
