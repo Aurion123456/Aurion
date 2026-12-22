@@ -545,10 +545,12 @@ void App::RenderTabsAndToolbar(Gfx& g) {
     const bool robloxRunning = !processes.empty();
     const bool robloxInstalled = RobloxInstalled();
     const wchar_t* launchLabel = robloxRunning ? L"Close Roblox" : L"Launch";
-    const float launchTw = compactRoblox ? 0.0f : g.MeasureW(launchLabel, labelSize, 500, false);
+    // Launch keeps its label at every width so the Roblox mark always reads
+    // as a Launch button instead of an unlabeled icon chip.
+    const float launchTw = g.MeasureW(launchLabel, labelSize, 500, false);
     const wchar_t* manageLabel = robloxInstalled ? L"Delete Roblox" : L"Download Roblox";
     const float manageTw = compactRoblox ? 0.0f : g.MeasureW(manageLabel, labelSize, 500, false);
-    const float launchW = compactRoblox ? chipH : (9.0f + 12.0f + 6.0f + launchTw + 11.0f);
+    const float launchW = 9.0f + 12.0f + 6.0f + launchTw + 11.0f;
     const float manageW = compactRoblox ? chipH : (9.0f + 12.0f + 6.0f + manageTw + 11.0f);
     RectF manageR = R(layoutR.left - 6.0f - manageW, chipY, manageW, chipH);
     RectF launchR = R(manageR.left - 4.0f - launchW, chipY, launchW, chipH);
@@ -652,7 +654,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
             g.StrokeRound(r, 7.0f, Col::GlassLineSoft, 1.0f);
             Color ic = hot ? Col::Text : Hex(0xC8C8C8);
             if (icon == Icon::Roblox) ic = hot ? Hex(0x66CCFF) : Hex(0x00A2FF);
-            if (compactRoblox) {
+            if (textW <= 0.0f) {
                 DrawIcon(g, icon, R(Cx(r) - 6.5f, Cy(r) - 6.5f, 13, 13), ic, 1.55f);
             } else {
                 DrawIcon(g, icon, R(r.left + 9.0f, Cy(r) - 6.0f, 12, 12), ic, 1.5f);
