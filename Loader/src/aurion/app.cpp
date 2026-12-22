@@ -8,12 +8,52 @@
 #include <cwctype>
 #include <cstdio>
 #include <cstring>
+#include <cstdlib>
+#include <filesystem>
 
 namespace {
 
 std::wstring Lower(std::wstring s) {
     for (auto& ch : s) ch = static_cast<wchar_t>(std::towlower(ch));
     return s;
+}
+
+Color MixColor(Color a, Color b, float t) {
+    t = std::clamp(t, 0.0f, 1.0f);
+    return Color{ a.r + (b.r - a.r) * t, a.g + (b.g - a.g) * t,
+                  a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t };
+}
+
+std::wstring SanitizeAccountField(std::wstring value) {
+    for (wchar_t& ch : value) {
+        if (ch == L'|' || ch == L';' || ch == L'\r' || ch == L'\n') ch = L' ';
+    }
+    return value;
+}
+
+std::vector<std::wstring> SplitFields(const std::wstring& text, wchar_t sep) {
+    std::vector<std::wstring> out;
+    size_t start = 0;
+    for (;;) {
+        const size_t pos = text.find(sep, start);
+        out.push_back(text.substr(start, pos == std::wstring::npos ? std::wstring::npos : pos - start));
+        if (pos == std::wstring::npos) break;
+        start = pos + 1;
+    }
+    return out;
+}
+
+bool VersionRunning(const App& app, const std::wstring& version) {
+    std::wstring hash = version;
+    if (hash.rfind(L"version-", 0) == 0) hash = hash.substr(8);
+    for (const RobloxProcess& p : app.processes) {
+        if (p.versionHash == hash) return true;
+    }
+    return false;
+}
+
+bool AccountRunning(const App& app, const AccountEntry& account) {
+    return !app.processes.empty() && account.name == app.activeAccount;
 }
 
 bool ContainsI(const std::wstring& hay, const std::wstring& needle) {
@@ -443,6 +483,7 @@ void App::SetFocus(Focus f) {
 
 void App::ClosePopups() {
     openMenu = -1;
+    popupSel = -1;
     snippetsOpen = false;
     popup.clear();
 }
@@ -514,21 +555,182 @@ std::wstring App::ValueText(const SetRow& row) const {
 
 void App::RebuildSettingsRows() {
     settingsRows.clear();
-    if (settingsCategory == L"Appearance") {
-        if (appearanceTab != L"Themes") settingsRows = AppearanceRows(appearanceTab);
-        return;
-    }
     if (!settingsSearch.empty()) {
         for (auto& c : categories) {
             for (auto& r : c.rows) {
                 if (ContainsI(r.label, settingsSearch) || ContainsI(r.desc, settingsSearch)) settingsRows.push_back(r);
             }
         }
+        for (const wchar_t* t : { L"Background", L"Effects", L"Music" }) {
+            for (auto& r : AppearanceRows(t)) {
+                if (ContainsI(r.label, settingsSearch) || ContainsI(r.desc, settingsSearch)) settingsRows.push_back(r);
+            }
+        }
+        // Theme cards are searchable too; picking a row applies that theme.
+        for (const ThemeDef& th : themes) {
+            SetRow r;
+            r.id = L"theme:" + th.name;
+            r.label = L"Theme: " + th.name;
+            r.desc = th.light ? L"Light theme preset." : L"Dark theme preset.";
+            r.type = SetType::Action;
+            r.key = selectedTheme == th.name ? L"Active" : L"Apply";
+            if (ContainsI(r.label, settingsSearch) || ContainsI(r.desc, settingsSearch)) settingsRows.push_back(r);
+        }
+        return;
+    }
+    if (settingsCategory == L"Appearance") {
+        if (appearanceTab != L"Themes") settingsRows = AppearanceRows(appearanceTab);
         return;
     }
     for (auto& c : categories) {
         if (c.name == settingsCategory) { settingsRows = c.rows; return; }
     }
+}
+
+void App::ApplyThemePalette(const ThemeDef& th) {
+    const Color bg1 = Hex(th.bg1);
+    const Color bg2 = Hex(th.bg2);
+    const Color panel = Hex(th.panel);
+    const Color text = th.light ? Hex(0x18181B) : Hex(0xF2F2F2);
+
+    Col::Bg = bg1;
+    Col::BgElev = bg2;
+    Col::BgActive = MixColor(bg2, text, th.light ? 0.10f : 0.13f);
+    Col::BgHover = MixColor(bg2, text, th.light ? 0.06f : 0.07f);
+    Col::Line = MixColor(panel, text, th.light ? 0.10f : 0.09f);
+    Col::Border = MixColor(panel, text, th.light ? 0.14f : 0.13f);
+    Col::Border2 = MixColor(panel, text, th.light ? 0.20f : 0.18f);
+    Col::Text = text;
+    Col::Text2 = MixColor(text, bg1, 0.22f);
+    Col::Text3 = MixColor(text, bg1, 0.46f);
+    Col::TextDim = MixColor(text, bg1, 0.36f);
+    Col::Disabled = Alpha(text, 0.35f);
+    Col::Accent = Hex(th.accent);
+    const float lum = 0.2126f * Col::Accent.r + 0.7152f * Col::Accent.g + 0.0722f * Col::Accent.b;
+    Col::AccentFg = lum > 0.58f ? Hex(0x121212) : Hex(0xFFFFFF);
+    Col::Success = Col::Accent;
+    Col::Warning = MixColor(Col::Accent, text, 0.35f);
+    Col::Danger = MixColor(Col::Accent, text, 0.55f);
+    Col::Info = Col::TextDim;
+    Col::LuaBlue = Col::Text2;
+
+    Col::GlassTitle = Alpha(bg1, 0.34f);
+    Col::GlassRail = Alpha(panel, 0.30f);
+    Col::GlassSide = Alpha(panel, 0.34f);
+    Col::GlassStrip = Alpha(bg1, 0.26f);
+    Col::GlassCrumb = Alpha(bg1, 0.20f);
+    Col::GlassCanvas = Alpha(bg1, 0.26f);
+    Col::GlassPanel = Alpha(panel, 0.42f);
+    Col::GlassFallback = Alpha(bg1, 0.45f);
+    Col::GlassPopup = Alpha(panel, 0.92f);
+    Col::GlassDialog = Alpha(panel, 0.94f);
+    const Color ink = th.light ? Hex(0x000000) : Hex(0xFFFFFF);
+    Col::GlassLine = Alpha(ink, th.light ? 0.12f : 0.08f);
+    Col::GlassLineSoft = Alpha(ink, th.light ? 0.08f : 0.05f);
+    Col::Chip = Alpha(ink, 0.05f);
+    Col::ChipHot = Alpha(ink, 0.09f);
+    Col::ChipActive = Alpha(ink, 0.13f);
+    selectedTheme = th.name;
+}
+
+std::vector<std::wstring> App::FilteredVersions() const {
+    std::vector<std::wstring> out;
+    const std::wstring query = Lower(versionsSearch);
+    const std::wstring latest = installedVersions.empty() ? std::wstring() : installedVersions.front();
+    for (const std::wstring& version : installedVersions) {
+        const bool running = VersionRunning(*this, version);
+        if (verSideSel == 2 && !running) continue;
+        if (verSideSel == 3 && running) continue;
+        if (verRunning && !running) continue;
+        if (verLatest && version != latest) continue;
+        if (!query.empty() && Lower(version).find(query) == std::wstring::npos) continue;
+        out.push_back(version);
+    }
+    return out;
+}
+
+std::wstring App::SerializeAccounts() const {
+    std::wstring out;
+    for (size_t i = 0; i < accounts.size(); ++i) {
+        const AccountEntry& a = accounts[i];
+        if (i) out += L';';
+        out += SanitizeAccountField(a.name);
+        out += L'|';
+        out += SanitizeAccountField(a.id);
+        out += L'|';
+        out += SanitizeAccountField(a.note);
+        out += L'|';
+        out += std::to_wstring(a.lastUsed);
+    }
+    return out;
+}
+
+void App::ParseAccounts(const std::wstring& data) {
+    accounts.clear();
+    if (!data.empty()) {
+        for (const std::wstring& chunk : SplitFields(data, L';')) {
+            if (chunk.empty()) continue;
+            const std::vector<std::wstring> fields = SplitFields(chunk, L'|');
+            if (fields.size() < 4 || fields[0].empty()) continue;
+            AccountEntry a;
+            a.name = fields[0];
+            a.id = fields[1];
+            a.note = fields[2];
+            a.lastUsed = wcstoull(fields[3].c_str(), nullptr, 10);
+            const bool duplicate = std::any_of(accounts.begin(), accounts.end(),
+                                               [&](const AccountEntry& x) { return x.name == a.name; });
+            if (!duplicate && accounts.size() < 64) accounts.push_back(std::move(a));
+        }
+    }
+    accNextNumber = 1;
+    for (const AccountEntry& a : accounts) {
+        if (a.name.rfind(L"Account ", 0) == 0) {
+            const long n = wcstol(a.name.c_str() + 8, nullptr, 10);
+            if (n >= accNextNumber) accNextNumber = static_cast<int>(n) + 1;
+        }
+    }
+}
+
+void App::PersistAccounts() {
+    config.accounts = SerializeAccounts();
+    config.activeAccount = activeAccount;
+    SaveConfig(config);
+}
+
+void App::RefreshAccountState() {
+    if (activeAccount.empty() && !accounts.empty()) activeAccount = accounts.front().name;
+    const bool activeExists = std::any_of(accounts.begin(), accounts.end(),
+                                          [&](const AccountEntry& a) { return a.name == activeAccount; });
+    if (!activeExists) activeAccount.clear();
+}
+
+std::vector<int> App::FilteredAccounts() const {
+    std::vector<int> out;
+    const std::wstring query = Lower(accountsSearch);
+    for (size_t i = 0; i < accounts.size(); ++i) {
+        const AccountEntry& a = accounts[i];
+        const bool running = AccountRunning(*this, a);
+        const bool attention = a.id.empty();
+        if (accFilter == 1 && !running) continue;
+        if (accFilter == 2 && running) continue;
+        if (accFilter == 3 && !attention) continue;
+        if (!query.empty() && Lower(a.name).find(query) == std::wstring::npos &&
+            Lower(a.id).find(query) == std::wstring::npos && Lower(a.note).find(query) == std::wstring::npos)
+            continue;
+        out.push_back(static_cast<int>(i));
+    }
+    std::sort(out.begin(), out.end(), [&](int lhs, int rhs) {
+        const AccountEntry& a = accounts[static_cast<size_t>(lhs)];
+        const AccountEntry& b = accounts[static_cast<size_t>(rhs)];
+        if (accSort == 1) return Lower(a.name) < Lower(b.name);
+        if (accSort == 2) {
+            if (a.lastUsed != b.lastUsed) return a.lastUsed > b.lastUsed;
+            return Lower(a.name) < Lower(b.name);
+        }
+        if (a.lastUsed != b.lastUsed) return a.lastUsed > b.lastUsed;
+        return Lower(a.name) < Lower(b.name);
+    });
+    return out;
 }
 
 // =====================================================================
@@ -672,6 +874,16 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
         m.push_back(Sep());
         m.push_back(Item(L"Refresh targets", L"", ActLoaderRefresh));
         break;
+    case 11: { // Tab strip overflow: hidden tabs stay reachable.
+        for (int idx : a.overflowTabIndices) {
+            if (idx < 0 || idx >= static_cast<int>(a.tabs.size())) continue;
+            const Tab& t = a.tabs[static_cast<size_t>(idx)];
+            if (t.kind != TabKind::Script) continue;
+            m.push_back(Item(t.title, L"", ActTabSelect, idx, true, idx == a.activeTab && !a.showHome));
+        }
+        if (m.empty()) m.push_back(Item(L"No hidden tabs", L"", 0, 0, false));
+        break;
+    }
     default: break;
     }
 }
@@ -682,6 +894,7 @@ void App::OpenMenu(int index) {
     if (openMenu == index) { ClosePopups(); return; }
     snippetsOpen = false;
     openMenu = index;
+    popupSel = -1;
     BuildMenus(*this, index, popup);
     Invalidate();
 }
@@ -893,17 +1106,18 @@ void App::Do(int action, int arg) {
         if (arg >= 0 && arg < static_cast<int>(recent.size())) {
             std::wstring path = recent[static_cast<size_t>(arg)].path;
             std::wstring content;
-            if (LoadFile(path, content)) {
+            if (!path.empty() && LoadFile(path, content)) {
                 std::wstring title = recent[static_cast<size_t>(arg)].title;
                 NewScript(title, content, path);
             } else {
-                std::wstring title = recent[static_cast<size_t>(arg)].title;
-                std::wstring code = L"-- " + title + L"\n-- Opened from recent.\nprint(\"Hello from Aurion V1!\")\n";
-                NewScript(title, code, L"");
+                Toast(L"Could not open recent file: " + (path.empty() ? L"(no path)" : path));
             }
         }
         return;
-    case ActHomeDiscord: Toast(L"Discord invite copied to clipboard."); break;
+    case ActHomeDiscord:
+        SetClipboardText(hwnd, L"https://discord.gg/aurionv1");
+        Toast(L"Discord invite copied to clipboard.");
+        break;
     case ActDiscord:
         SetClipboardText(hwnd, L"https://discord.gg/aurionv1");
         Toast(L"Discord invite copied to clipboard.");
@@ -911,9 +1125,18 @@ void App::Do(int action, int arg) {
     case ActAbout:
         Toast(L"Aurion V1 Loader v1.0.7 \u2014 native Aurion V1 interface");
         break;
-    case ActOpenLogs:
-        Toast(L"Logs folder: C:\\Aurion V1\\logs");
+    case ActOpenLogs: {
+        wchar_t localAppData[MAX_PATH]{};
+        const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
+        std::wstring dir = (len > 0 && len < MAX_PATH) ? std::wstring(localAppData, len) : std::wstring(L"Aurion");
+        dir += L"\\Aurion\\logs";
+        std::error_code ec;
+        std::filesystem::create_directories(dir, ec);
+        const HINSTANCE launched = ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        if (reinterpret_cast<INT_PTR>(launched) > 32) Toast(L"Opened logs folder: " + dir);
+        else Toast(L"Logs folder: " + dir);
         break;
+    }
     case ActSettingsCategory:
         if (arg >= 0 && arg < static_cast<int>(categories.size())) {
             settingsCategory = categories[static_cast<size_t>(arg)].name;
@@ -946,11 +1169,16 @@ void App::Do(int action, int arg) {
             }
         }
         selectedTheme = L"Aurion V1";
+        if (!themes.empty()) ApplyThemePalette(themes.front());
+        multiInstance = IsOn(L"multiInstance");
         config.mcpEnabled = IsOn(L"mcpEnable");
         config.mcpPort = Num(L"mcpPort");
         config.mcpReadOnly = IsOn(L"mcpReadOnly");
         config.mcpBind = Num(L"mcpBind");
+        config.themeName = selectedTheme;
+        config.multiInstance = multiInstance;
         SetMcpMarker(config.mcpEnabled);
+        SaveConfig(config);
         settingsScroll = 0;
         RebuildSettingsRows();
         Toast(L"Preferences reset to defaults.");
@@ -975,6 +1203,10 @@ void App::Do(int action, int arg) {
                 SetWindowDisplayAffinity(hwnd, on ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
             } else if (row.id == L"showAccountChip") {
                 // reflected on Home
+            } else if (row.id == L"multiInstance") {
+                multiInstance = on;
+                config.multiInstance = on;
+                SaveConfig(config);
             }
         } else if (action == ActSetChoice || action == ActSetAction) {
             if (row.type == SetType::Choice && !row.choices.empty()) {
@@ -985,7 +1217,19 @@ void App::Do(int action, int arg) {
                     // values read live from numbers map
                 }
             } else if (row.type == SetType::Action) {
-                if (row.id == L"workspaceFolder") Toast(L"Workspace folder: C:\\Aurion V1");
+                if (row.id.rfind(L"theme:", 0) == 0) {
+                    const std::wstring themeName = row.id.substr(6);
+                    const auto it = std::find_if(themes.begin(), themes.end(), [&](const ThemeDef& th) {
+                        return th.name == themeName;
+                    });
+                    if (it != themes.end()) {
+                        ApplyThemePalette(*it);
+                        config.themeName = selectedTheme;
+                        SaveConfig(config);
+                        RebuildSettingsRows();
+                        Toast(L"Theme applied: " + selectedTheme);
+                    }
+                } else if (row.id == L"workspaceFolder") Toast(L"Workspace folder: C:\\Aurion V1");
                 else if (row.id == L"cssFile") Toast(L"Stylesheet: C:\\Aurion V1\\custom.css");
                 else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.0.7");
             }
@@ -996,7 +1240,9 @@ void App::Do(int action, int arg) {
     }
     case ActThemeCard: {
         if (arg >= 0 && arg < static_cast<int>(themes.size())) {
-            selectedTheme = themes[static_cast<size_t>(arg)].name;
+            ApplyThemePalette(themes[static_cast<size_t>(arg)]);
+            config.themeName = selectedTheme;
+            SaveConfig(config);
             Toast(L"Theme applied: " + selectedTheme);
         }
         break;
@@ -1017,6 +1263,10 @@ void App::Do(int action, int arg) {
         break;
     case ActThemeSearch: SetFocus(Focus::ThemeSearch); break;
     case ActThemeAction: {
+        if (themes.empty()) {
+            Toast(L"No theme definitions are loaded.");
+            break;
+        }
         if (arg == 0) {
             Toast(L"Theme import: no .json theme files found in C:\\Aurion V1\\themes.");
         } else if (arg == 1) {
@@ -1028,7 +1278,9 @@ void App::Do(int action, int arg) {
                 t.animated = true;
                 t.accent = 0xF472B6;
                 themes.push_back(t);
-                selectedTheme = t.name;
+                ApplyThemePalette(t);
+                config.themeName = selectedTheme;
+                SaveConfig(config);
                 Toast(L"Created custom theme: " + t.name);
             } else {
                 Toast(L"Clipboard does not contain a theme definition.");
@@ -1042,7 +1294,9 @@ void App::Do(int action, int arg) {
             if (n % 2 == 1) { t.bg1 = 0x101826; t.bg2 = 0x24406B; t.panel = 0x0A101A; t.accent = 0x60A5FA; t.code[0] = 0x93C5FD; t.code[1] = 0xFDE047; t.code[2] = 0xF9A8D4; t.code[3] = 0x86EFAC; }
             else { t.bg1 = 0x1B1024; t.bg2 = 0x4A1D6B; t.panel = 0x120A18; t.accent = 0xE879F9; t.code[0] = 0xF0ABFC; t.code[1] = 0x67E8F9; t.code[2] = 0xFDE047; t.code[3] = 0x86EFAC; }
             themes.push_back(t);
-            selectedTheme = t.name;
+            ApplyThemePalette(t);
+            config.themeName = selectedTheme;
+            SaveConfig(config);
             appearanceFilter = 0;
             Toast(L"Created custom theme: " + t.name);
         }
@@ -1063,16 +1317,30 @@ void App::Do(int action, int arg) {
     case ActHubCopy: HubCopyScript(arg); return;
     case ActHubSearch: SetFocus(Focus::HubSearch); break;
     case ActHubRefresh: StartHubFetch(hubSearch, true); break;
-    case ActVerTab: verTab = arg; break;
+    case ActVerTab: verTab = arg; verListScroll = 0; break;
     case ActVerFilter:
         verSideSel = arg;
+        verListScroll = 0;
         break;
     case ActVerCheck:
         if (arg == 0) verRunning = !verRunning;
         else if (arg == 1) verLatest = !verLatest;
+        verListScroll = 0;
         break;
-    case ActVerRefresh: Toast(L"Version list refreshed."); break;
-    case ActVerKill: Toast(installedVersions.empty() ? L"Kill Roblox: no installed client is running." : L"No Roblox client is currently running."); break;
+    case ActVerRefresh:
+        RefreshInstalledVersions();
+        verListScroll = 0;
+        Toast(L"Version list refreshed \u2014 " + std::to_wstring(installedVersions.size()) + L" installed build" +
+              (installedVersions.size() == 1 ? L"." : L"s."));
+        break;
+    case ActVerKill:
+        if (processes.empty()) {
+            Toast(L"Kill Roblox: no Roblox client is running.");
+        } else {
+            StartRobloxClose();
+            return;
+        }
+        break;
     case ActVerInput: SetFocus(Focus::VersionsInput); break;
     case ActVerSearch: SetFocus(Focus::VersionsSearch); break;
     case ActVerPreset:
@@ -1093,21 +1361,68 @@ void App::Do(int action, int arg) {
             Toast(L"Enter a version hash, for example version-43c2aca1168645f1.");
         } else if (hash.rfind(L"version-", 0) != 0 || hash.size() < 12) {
             Toast(L"Version hashes start with \"version-\" followed by the build id.");
-        } else if (std::find(installedVersions.begin(), installedVersions.end(), hash) != installedVersions.end()) {
-            Toast(hash + L" is already installed.");
+        } else if (std::find(installedVersions.begin(), installedVersions.end(), hash) != installedVersions.end() ||
+                   IsRobloxVersionDetected(hash)) {
+            RefreshInstalledVersions();
+            Toast(hash + L" is already installed locally.");
         } else {
-            installedVersions.push_back(hash);
-            versionsInput.clear();
-            Toast(L"Installed " + hash + L".");
+            Toast(hash + L" is not installed locally. Use Download Roblox in the toolbar or install that build through Roblox first.");
         }
         break;
     }
-    case ActAccMulti: multiInstance = !multiInstance; break;
-    case ActAccRefresh: Toast(L"Account list refreshed."); break;
-    case ActAccAdd: Toast(L"Add account: complete the Roblox sign-in in the browser window."); break;
+    case ActAccMulti:
+        multiInstance = !multiInstance;
+        toggles[L"multiInstance"] = multiInstance;
+        config.multiInstance = multiInstance;
+        SaveConfig(config);
+        break;
+    case ActAccRefresh:
+        RefreshAccountState();
+        accListScroll = 0;
+        Toast(L"Account list refreshed \u2014 " + std::to_wstring(accounts.size()) + L" local profile" +
+              (accounts.size() == 1 ? L"." : L"s."));
+        break;
+    case ActAccAdd: {
+        std::wstring name;
+        do {
+            name = L"Account " + std::to_wstring(accNextNumber++);
+        } while (std::any_of(accounts.begin(), accounts.end(), [&](const AccountEntry& a) { return a.name == name; }));
+        AccountEntry entry;
+        entry.name = name;
+        entry.id = L"local-" + std::to_wstring(accNextNumber - 1);
+        entry.note = L"Local profile";
+        entry.lastUsed = GetTickCount64();
+        accounts.push_back(entry);
+        if (activeAccount.empty()) activeAccount = entry.name;
+        accFilter = 0;
+        accountsSearch.clear();
+        accListScroll = 0;
+        PersistAccounts();
+        Toast(L"Added local account profile: " + entry.name);
+        break;
+    }
     case ActAccSearch: SetFocus(Focus::AccountsSearch); break;
-    case ActAccFilter: accFilter = arg; break;
-    case ActAccSort: accSort = (accSort + 1) % 3; break;
+    case ActAccFilter: accFilter = arg; accListScroll = 0; break;
+    case ActAccSort: accSort = (accSort + 1) % 3; accListScroll = 0; break;
+    case ActAccUse:
+        if (arg >= 0 && arg < static_cast<int>(accounts.size())) {
+            accounts[static_cast<size_t>(arg)].lastUsed = GetTickCount64();
+            activeAccount = accounts[static_cast<size_t>(arg)].name;
+            PersistAccounts();
+            Toast(L"Active account: " + activeAccount);
+        }
+        break;
+    case ActAccRemove:
+        if (arg >= 0 && arg < static_cast<int>(accounts.size())) {
+            const std::wstring removed = accounts[static_cast<size_t>(arg)].name;
+            accounts.erase(accounts.begin() + arg);
+            if (activeAccount == removed) activeAccount.clear();
+            RefreshAccountState();
+            accListScroll = 0;
+            PersistAccounts();
+            Toast(L"Removed account: " + removed);
+        }
+        break;
     // ---- loader actions ----
     case ActLoaderProcess: {
         const uint64_t now = GetTickCount64();
@@ -1555,6 +1870,16 @@ void App::ApplySliderX(float x) {
 
 void App::OnMouseMove(float x, float y) {
     mx = x; my = y;
+    if (openMenu >= 0 && !popup.empty()) {
+        int nextSel = -1;
+        const int hi = HitAt(x, y);
+        if (hi >= 0 && hits[static_cast<size_t>(hi)].action == ActPopupItem)
+            nextSel = hits[static_cast<size_t>(hi)].arg;
+        if (nextSel != popupSel) {
+            popupSel = nextSel;
+            Invalidate();
+        }
+    }
     if (mouseDown && !dragSliderId.empty()) {
         ApplySliderX(x);
         Invalidate();
@@ -1695,6 +2020,10 @@ void App::OnWheel(float x, float y, float delta) {
         hubScroll = std::clamp(hubScroll - notches * 80.0f, 0.0f, hubMaxScroll);
     } else if (page == Page::Settings) {
         settingsScroll = std::clamp(settingsScroll - notches * 80.0f, 0.0f, settingsMaxScroll);
+    } else if (page == Page::Versions && InRect(verListArea, x, y)) {
+        verListScroll = std::clamp(verListScroll - notches * 54.0f, 0.0f, verListMaxScroll);
+    } else if (page == Page::Accounts && InRect(accListArea, x, y)) {
+        accListScroll = std::clamp(accListScroll - notches * 54.0f, 0.0f, accListMaxScroll);
     }
     Invalidate();
 }
@@ -1724,11 +2053,12 @@ void App::OnChar(wchar_t ch) {
     if (ch >= 32 && ch != 127) {
         FocusText().push_back(ch);
         if (focus == Focus::SettingsSearch) {
-            if (settingsCategory == L"Appearance" && appearanceTab == L"Themes") {
-                // sidebar search searches settings, not themes
-            }
             RebuildSettingsRows();
             settingsScroll = 0;
+        } else if (focus == Focus::VersionsSearch) {
+            verListScroll = 0;
+        } else if (focus == Focus::AccountsSearch) {
+            accListScroll = 0;
         }
         ResetCaretBlink();
         Invalidate();
@@ -1775,9 +2105,30 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         return;
     }
 
-    // Popup keyboard nav: Up/Down/Enter
-    if (openMenu >= 0 && !popup.empty() && (vk == VK_DOWN || vk == VK_UP)) {
-        // simple cycling through enabled entries via arg tracking not needed; close on escape only
+    // Popup keyboard nav: Up/Down cycle enabled rows, Enter activates.
+    if (openMenu >= 0 && !popup.empty()) {
+        if (vk == VK_DOWN || vk == VK_UP) {
+            const int count = static_cast<int>(popup.size());
+            if (count > 0) {
+                int idx = popupSel;
+                for (int step = 0; step < count; ++step) {
+                    idx = (vk == VK_DOWN) ? (idx + 1) % count : (idx <= 0 ? count - 1 : idx - 1);
+                    if (idx < 0) idx = count - 1;
+                    const MenuEntry& e = popup[static_cast<size_t>(idx)];
+                    if (!e.separator && e.enabled && e.action != 0) {
+                        popupSel = idx;
+                        Invalidate();
+                        return;
+                    }
+                }
+            }
+        } else if (vk == VK_RETURN && popupSel >= 0 && popupSel < static_cast<int>(popup.size())) {
+            const MenuEntry& e = popup[static_cast<size_t>(popupSel)];
+            if (!e.separator && e.enabled && e.action != 0) {
+                Do(ActPopupItem, popupSel);
+                return;
+            }
+        }
     }
 
     // Non-editor text inputs
@@ -1786,7 +2137,9 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
             std::wstring& text = FocusText();
             if (!text.empty()) {
                 text.pop_back();
-                if (focus == Focus::SettingsSearch) RebuildSettingsRows();
+                if (focus == Focus::SettingsSearch) { RebuildSettingsRows(); settingsScroll = 0; }
+                else if (focus == Focus::VersionsSearch) verListScroll = 0;
+                else if (focus == Focus::AccountsSearch) accListScroll = 0;
                 ResetCaretBlink();
                 Invalidate();
             }

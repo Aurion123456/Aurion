@@ -17,7 +17,7 @@ bool IsPatched(const HubScript& s) {
 }
 
 void DrawSearchField(Gfx& g, const std::wstring& text, const std::wstring& placeholder, const RectF& r,
-                     bool focused, float fontSize, bool slashChip) {
+                     bool focused, float fontSize, bool slashChip, uint64_t resetTick) {
     g.FillRound(r, 10.0f, Hex(0x1A1A1A));
     g.StrokeRound(r, 10.0f, focused ? Hex(0x3D3D3D) : Hex(0x262626), 1.0f);
     DrawIcon(g, Icon::Search, R(r.left + 12, Cy(r) - 7, 14, 14), Hex(0x7C7C7C), 1.5f);
@@ -25,9 +25,6 @@ void DrawSearchField(Gfx& g, const std::wstring& text, const std::wstring& place
     float maxW = W(r) - (slashChip ? 74.0f : 46.0f);
     if (text.empty()) {
         g.Text(R(tx, r.top, maxW, H(r)), placeholder, fontSize, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center, true);
-        if (focused) {
-            // caret sits at the start
-        }
     } else {
         g.Text(R(tx, r.top, maxW, H(r)), text, fontSize, Col::Text, 400, false, Align::Near, Align::Center, true);
     }
@@ -35,7 +32,8 @@ void DrawSearchField(Gfx& g, const std::wstring& text, const std::wstring& place
         float tw = text.empty() ? 0.0f : g.MeasureW(text, fontSize, 400, false);
         if (tw < maxW) {
             uint64_t now = GetTickCount64();
-            if (((now - 0) % 1060) < 600) g.FillRect(R(tx + tw + 1.0f, Cy(r) - 8.0f, 1.4f, 16.0f), Col::Text);
+            if (((now - resetTick) % 1060) < 560)
+                g.FillRect(R(tx + tw + 1.0f, Cy(r) - 8.0f, 1.4f, 16.0f), Col::Text);
         }
     }
     if (slashChip) {
@@ -318,7 +316,7 @@ void App::RenderHub(Gfx& g) {
     g.Text(backR, L"\u2190 Editor", 12.0f, backHot ? Col::Text : Hex(0xC8C8C8), 600, false, Align::Center, Align::Center);
     AddHit(ActNavEditor, 0, backR);
     RectF searchR = R(cx + 100, top + 6, std::max(120.0f, cw - 132.0f - 100.0f), 30);
-    DrawSearchField(g, hubSearch, std::wstring(L"Search ") + curSrc + L"...", searchR, focus == Focus::HubSearch, 13.0f, true);
+    DrawSearchField(g, hubSearch, std::wstring(L"Search ") + curSrc + L"...", searchR, focus == Focus::HubSearch, 13.0f, true, caretResetTick);
     AddHit(ActHubSearch, 0, searchR);
     iBeamRects.push_back(searchR);
 
@@ -505,6 +503,8 @@ void App::RenderVersions(Gfx& g) {
     float bottom = AppBottom(*this);
     float sideW = 220.0f;
     float sideR = left + sideW;
+    verListArea = RectF{};
+    verListMaxScroll = 0.0f;
 
     g.FillRect(R(sideR - 1.0f, top, 1.0f, bottom - top), Col::Line);
 
@@ -525,6 +525,21 @@ void App::RenderVersions(Gfx& g) {
         g.Text(R(tr.left + 34, tr.top, 60, 26), tabNames[i], 12.0f, c, active ? 600 : 500, false, Align::Near, Align::Center);
         AddHit(ActVerTab, i, tr);
     }
+
+    auto versionRunning = [&](const std::wstring& version) {
+        std::wstring hash = version;
+        if (hash.rfind(L"version-", 0) == 0) hash = hash.substr(8);
+        return std::any_of(processes.begin(), processes.end(), [&](const RobloxProcess& p) {
+            return p.versionHash == hash;
+        });
+    };
+    int runningInstalled = 0;
+    for (const std::wstring& version : installedVersions) {
+        if (versionRunning(version)) ++runningInstalled;
+    }
+    const int installedCount = static_cast<int>(installedVersions.size());
+    const int idleInstalled = installedCount - runningInstalled;
+    const std::vector<std::wstring> filtered = FilteredVersions();
 
     float sx = left + 22.0f;
     if (verTab == 0) {
@@ -547,23 +562,22 @@ void App::RenderVersions(Gfx& g) {
                 } else {
                     g.StrokeRound(cb, 4.0f, Hex(0x4A4A4A), 1.3f);
                 }
-                g.Text(R(left + 46, r.top, 150, 30), label, 12.5f, checked ? Col::Text : Hex(0xBDBDBDB), 400, false, Align::Near, Align::Center);
+                g.Text(R(left + 46, r.top, 150, 30), label, 12.5f, checked ? Col::Text : Hex(0xBDBDBD), 400, false, Align::Near, Align::Center);
             } else {
                 DrawIcon(g, icon, R(left + 22, top + off - 7.0f, 14, 14), active ? Col::Text : iconTint, 1.6f);
-                g.Text(R(left + 46, r.top, 130, 30), label, 12.5f, active ? Col::Text : Hex(0xBDBDBDB), active ? 600 : 400, false, Align::Near, Align::Center);
-                g.Text(R(r.right - 36, r.top, 28, 30), std::to_wstring(count), 11.5f, active ? Hex(0xBDBDBDB) : Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
+                g.Text(R(left + 46, r.top, 130, 30), label, 11.5f, active ? Col::Text : Hex(0xBDBDBD), active ? 600 : 400, false, Align::Near, Align::Center);
+                g.Text(R(r.right - 36, r.top, 28, 30), std::to_wstring(count), 11.5f, active ? Hex(0xBDBDBD) : Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
             }
             AddHit(act, arg, r);
         };
         heading(80, L"FILTER BY LAUNCHER");
-        sideRow(111, L"All launchers", Icon::LayoutGrid, 0, verSideSel == 0, ActVerFilter, 0, false, false, Hex(0xBDBDBD));
+        sideRow(111, L"All launchers", Icon::LayoutGrid, installedCount, verSideSel == 0, ActVerFilter, 0, false, false, Hex(0xBDBDBD));
         heading(160, L"AURION V1");
-        int inst = static_cast<int>(installedVersions.size());
-        sideRow(192, L"All versions", Icon::LayoutGrid, inst, verSideSel == 1, ActVerFilter, 1, false, false, Hex(0xBDBDBD));
-        sideRow(228, L"Patched", Icon::LayoutGrid, 0, verSideSel == 2, ActVerFilter, 2, false, false, Hex(0x7C7C7C));
-        sideRow(264, L"Not patched", Icon::LayoutGrid, inst, verSideSel == 3, ActVerFilter, 3, false, false, Hex(0x7C7C7C));
+        sideRow(192, L"All versions", Icon::LayoutGrid, installedCount, verSideSel == 1, ActVerFilter, 1, false, false, Hex(0xBDBDBD));
+        sideRow(228, L"Running builds", Icon::LayoutGrid, runningInstalled, verSideSel == 2, ActVerFilter, 2, false, false, Hex(0x7C7C7C));
+        sideRow(264, L"Idle builds", Icon::LayoutGrid, idleInstalled, verSideSel == 3, ActVerFilter, 3, false, false, Hex(0x7C7C7C));
         heading(312, L"SHOW ONLY");
-        sideRow(346, L"Running", Icon::LayoutGrid, 0, false, ActVerCheck, 0, true, verRunning, Hex(0x7C7C7C));
+        sideRow(346, L"Running", Icon::LayoutGrid, runningInstalled, false, ActVerCheck, 0, true, verRunning, Hex(0x7C7C7C));
         sideRow(378, L"Latest", Icon::LayoutGrid, 0, false, ActVerCheck, 1, true, verLatest, Hex(0x7C7C7C));
 
         // Bottom actions
@@ -592,11 +606,10 @@ void App::RenderVersions(Gfx& g) {
     float cx0 = sideR + 20.0f;
     RectF searchR = R(cx0, top + 6, winW - cx0 - 92, 32);
     DrawSearchField(g, versionsSearch, verTab == 0 ? L"Search version hash..." : L"Search launchers...", searchR,
-                    focus == Focus::VersionsSearch, 12.5f, false);
+                    focus == Focus::VersionsSearch, 12.5f, false, caretResetTick);
     AddHit(ActVerSearch, 0, searchR);
     iBeamRects.push_back(searchR);
-    int instCount = static_cast<int>(installedVersions.size());
-    g.Text(R(winW - 110, top + 6, 96, 32), std::to_wstring(instCount) + L" installed", 11.5f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
+    g.Text(R(winW - 110, top + 6, 96, 32), std::to_wstring(installedCount) + L" installed", 11.5f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
 
     float cardX = sideR + 99.0f;
     float cardRight = winW - 60.0f;
@@ -677,27 +690,64 @@ void App::RenderVersions(Gfx& g) {
         if (presetHot) g.FillRect(R(presetR.left + 4, py + 18, g.MeasureW(L"Recommended", 12.0f, 500, false), 1.0f), Hex(0x8A8A8A));
         AddHit(ActVerPreset, 0, presetR);
 
-        // Installed versions
+        // Installed versions: full filtered list, scrollable in place.
         DrawIcon(g, Icon::Archive, R(cardX, top + 301, 13, 13), Hex(0x8A8A8A), 1.5f);
         g.TextSpaced(R(cardX + 20, top + 298, 300, 20), L"INSTALLED VERSIONS", 10.5f, Hex(0x8A8A8A), 600, 0.08f, Align::Near, Align::Center);
-        RectF panel = R(cardX, top + 332, cardW, 192);
+        if (!installedVersions.empty()) {
+            std::wstring filterNote = std::to_wstring(filtered.size()) + L" of " + std::to_wstring(installedCount);
+            g.Text(R(cardX + cardW - 130, top + 298, 130, 20), filterNote, 10.5f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
+        }
+        const float panelTop = top + 332.0f;
+        const float panelH = std::max(110.0f, bottom - 16.0f - panelTop);
+        RectF panel = R(cardX, panelTop, cardW, panelH);
         g.FillRound(panel, 14.0f, Color{ 0.0f, 0.0f, 0.0f, 0.012f });
         g.StrokeRound(panel, 14.0f, Hex(0x242424), 1.0f);
         if (installedVersions.empty()) {
-            DrawIcon(g, Icon::Archive, R(Cx(panel) - 11, panel.top + 62, 22, 22), Hex(0x8A8A8A), 1.5f);
-            g.Text(R(panel.left, panel.top + 96, W(panel), 22), L"No Roblox versions installed yet", 13.0f, Hex(0xC8C8C8), 500, false, Align::Center, Align::Center);
-            g.Text(R(panel.left, panel.top + 122, W(panel), 20), L"Install a version above to continue.", 12.0f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
+            DrawIcon(g, Icon::Archive, R(Cx(panel) - 11, panel.top + 54, 22, 22), Hex(0x8A8A8A), 1.5f);
+            g.Text(R(panel.left, panel.top + 88, W(panel), 22), L"No Roblox versions installed yet", 13.0f, Hex(0xC8C8C8), 500, false, Align::Center, Align::Center);
+            g.Text(R(panel.left, panel.top + 114, W(panel), 20), L"Install a version above to continue.", 12.0f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
+        } else if (filtered.empty()) {
+            DrawIcon(g, Icon::Archive, R(Cx(panel) - 11, panel.top + 54, 22, 22), Hex(0x8A8A8A), 1.5f);
+            g.Text(R(panel.left, panel.top + 88, W(panel), 22), L"No versions match the current filters", 13.0f, Hex(0xC8C8C8), 500, false, Align::Center, Align::Center);
+            g.Text(R(panel.left, panel.top + 114, W(panel), 20), L"Adjust the search box or sidebar filters.", 12.0f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
         } else {
-            float ry = panel.top + 14;
-            for (size_t i = 0; i < installedVersions.size() && i < 4; ++i) {
-                RectF rowR = R(panel.left + 14, ry, W(panel) - 28, 40);
-                g.FillRound(rowR, 9.0f, Hex(0x1A1A1A));
-                DrawIcon(g, Icon::Archive, R(rowR.left + 12, Cy(rowR) - 7, 14, 14), Hex(0xBDBDBD), 1.5f);
-                g.Text(R(rowR.left + 36, rowR.top, W(rowR) - 130, 40), installedVersions[i], 12.5f, Col::Text, 500, true, Align::Near, Align::Center, true);
-                RectF chip = R(rowR.right - 92, Cy(rowR) - 10, 78, 20);
-                g.FillRound(chip, 10.0f, Color{ 0.2f, 0.2f, 0.2f, 0.12f });
-                g.Text(chip, L"Installed", 10.5f, Col::Success, 600, false, Align::Center, Align::Center);
-                ry += 46;
+            const float rowH = 42.0f;
+            const float rowPad = 6.0f;
+            const float rowPitch = rowH + rowPad;
+            const float contentH = static_cast<float>(filtered.size()) * rowPitch + rowPad;
+            verListArea = R(panel.left + 8.0f, panel.top + 8.0f, W(panel) - 16.0f, H(panel) - 16.0f);
+            verListMaxScroll = std::max(0.0f, contentH - H(verListArea));
+            verListScroll = std::clamp(verListScroll, 0.0f, verListMaxScroll);
+
+            g.PushClip(verListArea);
+            float ry = verListArea.top + rowPad - verListScroll;
+            for (size_t i = 0; i < filtered.size(); ++i) {
+                const std::wstring& version = filtered[i];
+                RectF rowR = R(panel.left + 14.0f, ry, W(panel) - 28.0f, rowH);
+                if (rowR.bottom >= verListArea.top && rowR.top <= verListArea.bottom) {
+                    const bool running = versionRunning(version);
+                    const bool latest = !installedVersions.empty() && version == installedVersions.front();
+                    const bool hot = Hover(ClipTo(rowR, verListArea));
+                    g.FillRound(rowR, 9.0f, hot ? Hex(0x202020) : Hex(0x1A1A1A));
+                    DrawIcon(g, Icon::Archive, R(rowR.left + 12, Cy(rowR) - 7, 14, 14),
+                             running ? Col::Success : Hex(0xBDBDBD), 1.5f);
+                    g.Text(R(rowR.left + 36, rowR.top, W(rowR) - 180, rowH), version, 12.5f, Col::Text, 500, true,
+                           Align::Near, Align::Center, true);
+                    std::wstring chipText = running ? L"Running" : (latest ? L"Latest" : L"Installed");
+                    float cw = std::max(64.0f, g.MeasureW(chipText, 10.5f, 600, false) + 18.0f);
+                    RectF chip = R(rowR.right - cw - 10.0f, Cy(rowR) - 10.0f, cw, 20.0f);
+                    g.FillRound(chip, 10.0f, Color{ 0.2f, 0.2f, 0.2f, 0.12f });
+                    g.Text(chip, chipText, 10.5f, running ? Col::Success : Col::Text3, 600, false, Align::Center, Align::Center);
+                }
+                ry += rowPitch;
+            }
+            g.PopClip();
+            if (verListMaxScroll > 1.0f) {
+                const float trackH = std::max(20.0f, H(verListArea) - 8.0f);
+                const float thumbH = std::max(28.0f, trackH * std::clamp(H(verListArea) / contentH, 0.12f, 1.0f));
+                const float frac = verListMaxScroll > 0.0f ? verListScroll / verListMaxScroll : 0.0f;
+                const float ty = verListArea.top + 4.0f + (trackH - thumbH) * frac;
+                g.FillRound(R(panel.right - 8.0f, ty, 3.5f, thumbH), 1.75f, Color{ 0.0f, 0.0f, 0.0f, 0.16f });
             }
         }
     } else {
@@ -730,6 +780,9 @@ void App::RenderAccounts(Gfx& g) {
     float top = Metrics::TitleH;
     float bottom = AppBottom(*this);
     float x0 = left + 16.0f;
+    accListArea = RectF{};
+    accListMaxScroll = 0.0f;
+    accContentRect = RectF{ 0, 0, 0, 0 };
 
     // ---- header ----
     float headerH = 64.0f;
@@ -798,35 +851,147 @@ void App::RenderAccounts(Gfx& g) {
     }
 
     RectF searchR = R(x0, cy2 - 16.0f, filtR.left - 10.0f - x0, 32.0f);
-    DrawSearchField(g, accountsSearch, L"Search accounts", searchR, focus == Focus::AccountsSearch, 12.5f, false);
+    DrawSearchField(g, accountsSearch, L"Search accounts", searchR, focus == Focus::AccountsSearch, 12.5f, false, caretResetTick);
     AddHit(ActAccSearch, 0, searchR);
     iBeamRects.push_back(searchR);
 
     g.FillRect(R(left, row2Y + row2H, winW - left, 1.0f), Col::Line);
 
-    // ---- body: empty state ----
+    // ---- body: real local account list, or a truthful empty state ----
     float bodyTop = row2Y + row2H + 1.0f;
     float bodyBottom = bottom - 36.0f;
     float bcx = left + (winW - left) * 0.5f;
     float bcy = bodyTop + (bodyBottom - bodyTop) * 0.46f;
-    g.Circle(bcx, bcy - 42.0f, 26.0f, Hex(0x1A1A1A));
-    g.Ring(bcx, bcy - 42.0f, 25.5f, Hex(0x2A2A2A), 1.0f);
-    DrawIcon(g, Icon::User, R(bcx - 12, bcy - 54.0f, 24, 24), Hex(0x8A8A8A), 1.5f);
-    const wchar_t* emptyTitle = accFilter == 0 ? L"No accounts added" : L"No accounts in this view";
-    g.Text(R(left, bcy - 2.0f, winW - left, 24), emptyTitle, 15.0f, Col::Text, 600, false, Align::Center, Align::Center);
-    g.Text(R(left, bcy + 24.0f, winW - left, 20), L"Add a Roblox account to launch separate sessions from one place.", 12.5f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
+    const std::vector<int> filteredAccounts = FilteredAccounts();
+    int runningCount = 0;
+    if (!processes.empty() && !activeAccount.empty()) {
+        for (const AccountEntry& a : accounts)
+            if (a.name == activeAccount) { ++runningCount; break; }
+    }
 
-    RectF addBtn2 = R(bcx - 62, bcy + 58.0f, 124, 32);
-    bool ab2Hot = Hover(addBtn2);
-    g.FillRound(addBtn2, 8.0f, ab2Hot ? Hex(0x222222) : Hex(0x1A1A1A));
-    g.StrokeRound(addBtn2, 8.0f, ab2Hot ? Hex(0x3E3E3E) : Hex(0x2C2C2C), 1.0f);
-    DrawIcon(g, Icon::Plus, R(addBtn2.left + 18, Cy(addBtn2) - 6, 12, 12), ab2Hot ? Col::Text : Hex(0xBDBDBD), 1.7f);
-    g.Text(R(addBtn2.left + 35, addBtn2.top, 80, 32), L"Add account", 12.0f, ab2Hot ? Col::Text : Hex(0xBDBDBD), 500, false, Align::Near, Align::Center);
-    AddHit(ActAccAdd, 0, addBtn2);
+    auto drawEmptyState = [&](const wchar_t* title, const wchar_t* hint, bool offerAdd) {
+        g.Circle(bcx, bcy - 42.0f, 26.0f, Hex(0x1A1A1A));
+        g.Ring(bcx, bcy - 42.0f, 25.5f, Hex(0x2A2A2A), 1.0f);
+        DrawIcon(g, Icon::User, R(bcx - 12, bcy - 54.0f, 24, 24), Hex(0x8A8A8A), 1.5f);
+        g.Text(R(left, bcy - 2.0f, winW - left, 24), title, 15.0f, Col::Text, 600, false, Align::Center, Align::Center);
+        g.Text(R(left, bcy + 24.0f, winW - left, 20), hint, 12.5f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
+        if (offerAdd) {
+            RectF addBtn2 = R(bcx - 62, bcy + 58.0f, 124, 32);
+            bool ab2Hot = Hover(addBtn2);
+            g.FillRound(addBtn2, 8.0f, ab2Hot ? Hex(0x222222) : Hex(0x1A1A1A));
+            g.StrokeRound(addBtn2, 8.0f, ab2Hot ? Hex(0x3E3E3E) : Hex(0x2C2C2C), 1.0f);
+            DrawIcon(g, Icon::Plus, R(addBtn2.left + 18, Cy(addBtn2) - 6, 12, 12), ab2Hot ? Col::Text : Hex(0xBDBDBD), 1.7f);
+            g.Text(R(addBtn2.left + 35, addBtn2.top, 80, 32), L"Add account", 12.0f, ab2Hot ? Col::Text : Hex(0xBDBDBD), 500, false, Align::Near, Align::Center);
+            AddHit(ActAccAdd, 0, addBtn2);
+        }
+    };
+
+    if (accounts.empty()) {
+        drawEmptyState(L"No accounts added", L"Add a Roblox account to launch separate sessions from one place.", true);
+    } else {
+        // Counts reflect what the active filter/search can actually show.
+        g.Text(R(winW - 16.0f - 130.0f, bodyTop + 8.0f, 130.0f, 20.0f),
+               std::to_wstring(filteredAccounts.size()) + L" of " + std::to_wstring(accounts.size()) + L" shown",
+               10.5f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
+        if (filteredAccounts.empty()) {
+            const bool searching = !accountsSearch.empty() || accFilter != 0;
+            drawEmptyState(searching ? L"No accounts match the current view" : L"No accounts in this view",
+                           L"Clear the search or switch the filter to see all local profiles.", false);
+        } else {
+            const float rowH = 64.0f;
+            const float rowPitch = 72.0f;
+            const float pad = 6.0f;
+            accContentRect = R(x0, bodyTop + 34.0f, winW - x0 - 16.0f, bodyBottom - (bodyTop + 34.0f));
+            accListArea = R(accContentRect.left, accContentRect.top, W(accContentRect) - 14.0f, H(accContentRect));
+            const float contentH = static_cast<float>(filteredAccounts.size()) * rowPitch + pad;
+            accListMaxScroll = std::max(0.0f, contentH - H(accListArea));
+            accListScroll = std::clamp(accListScroll, 0.0f, accListMaxScroll);
+
+            g.PushClip(accListArea);
+            float ry = accListArea.top + pad - accListScroll;
+            for (size_t fi = 0; fi < filteredAccounts.size(); ++fi) {
+                const int idx = filteredAccounts[fi];
+                if (idx < 0 || idx >= static_cast<int>(accounts.size())) { ry += rowPitch; continue; }
+                const AccountEntry& acct = accounts[static_cast<size_t>(idx)];
+                RectF rowR = R(accListArea.left, ry, W(accListArea), rowH);
+                if (rowR.bottom >= accListArea.top && rowR.top <= accListArea.bottom) {
+                    RectF clipped = ClipTo(rowR, accListArea);
+                    const bool hot = InRect(clipped, mx, my);
+                    const bool active = acct.name == activeAccount;
+                    const bool running = active && !processes.empty();
+                    g.FillRound(rowR, 11.0f, hot ? Hex(0x1F1F1F) : Hex(0x191919));
+                    g.StrokeRound(rowR, 11.0f, active ? Hex(0x3C3C3C) : Hex(0x252525), 1.0f);
+
+                    g.Circle(rowR.left + 28.0f, Cy(rowR), 17.0f, Hex(0x222222));
+                    DrawIcon(g, Icon::User, R(rowR.left + 20.0f, Cy(rowR) - 8.0f, 16, 16),
+                             active ? Col::Text : Hex(0x9A9A9A), 1.5f);
+
+                    const float textLeft = rowR.left + 56.0f;
+                    const float buttonsReserve = 182.0f;
+                    const float nameW = std::max(80.0f, W(rowR) - (textLeft - rowR.left) - buttonsReserve);
+                    g.Text(R(textLeft, rowR.top + 12.0f, nameW, 22.0f), acct.name, 13.0f, Col::Text, 600,
+                           false, Align::Near, Align::Center, true);
+                    std::wstring sub = acct.id.empty() ? L"Local profile" : acct.id;
+                    if (!acct.note.empty()) sub += L" \u00b7 " + acct.note;
+                    g.Text(R(textLeft, rowR.top + 34.0f, nameW, 18.0f), sub, 11.5f, Hex(0x7C7C7C), 400,
+                           false, Align::Near, Align::Center, true);
+
+                    // Status chips sit before the action buttons.
+                    float chipRight = rowR.right - 132.0f;
+                    if (running) {
+                        float cw = g.MeasureW(L"Running", 10.0f, 600, false) + 18.0f;
+                        RectF chip = R(chipRight - cw, Cy(rowR) - 10.0f, cw, 20.0f);
+                        g.FillRound(chip, 10.0f, Color{ 0.2f, 0.2f, 0.2f, 0.12f });
+                        g.Text(chip, L"Running", 10.0f, Col::Success, 600, false, Align::Center, Align::Center);
+                        chipRight -= cw + 6.0f;
+                    }
+                    if (active) {
+                        float cw = g.MeasureW(L"Active", 10.0f, 600, false) + 18.0f;
+                        RectF chip = R(chipRight - cw, Cy(rowR) - 10.0f, cw, 20.0f);
+                        g.FillRound(chip, 10.0f, Hex(0x262626));
+                        g.Text(chip, L"Active", 10.0f, Col::Text, 600, false, Align::Center, Align::Center);
+                    }
+
+                    // Remove button (rightmost) and Use / Active button.
+                    RectF removeR = R(rowR.right - 42.0f, Cy(rowR) - 15.0f, 30.0f, 30.0f);
+                    bool removeHot = InRect(ClipTo(removeR, accListArea), mx, my);
+                    g.FillRound(removeR, 8.0f, removeHot ? Hex(0x2C1414) : Hex(0x222222));
+                    DrawIcon(g, Icon::Trash, R(Cx(removeR) - 6.5f, Cy(removeR) - 6.5f, 13, 13),
+                             removeHot ? Hex(0xF08080) : Hex(0x9A9A9A), 1.5f);
+                    RectF removeHit = ClipTo(removeR, accListArea);
+                    if (removeHit.right > removeHit.left && removeHit.bottom > removeHit.top)
+                        AddHit(ActAccRemove, idx, removeHit);
+
+                    RectF useR = R(removeR.left - 8.0f - 68.0f, Cy(rowR) - 15.0f, 68.0f, 30.0f);
+                    bool useHot = !active && InRect(ClipTo(useR, accListArea), mx, my);
+                    g.FillRound(useR, 8.0f, active ? Hex(0x232323) : (useHot ? Hex(0xFFFFFF) : Col::Text));
+                    Color useCol = active ? Hex(0x8A8A8A) : Hex(0x121212);
+                    g.Text(useR, active ? L"Active" : L"Use", 11.5f, useCol, 600, false, Align::Center, Align::Center);
+                    if (!active) {
+                        RectF useHit = ClipTo(useR, accListArea);
+                        if (useHit.right > useHit.left && useHit.bottom > useHit.top)
+                            AddHit(ActAccUse, idx, useHit);
+                    }
+                }
+                ry += rowPitch;
+            }
+            g.PopClip();
+            if (accListMaxScroll > 1.0f) {
+                const float trackH = std::max(20.0f, H(accListArea) - 8.0f);
+                const float thumbH = std::max(28.0f, trackH * std::clamp(H(accListArea) / contentH, 0.12f, 1.0f));
+                const float frac = accListScroll / accListMaxScroll;
+                const float ty = accListArea.top + 4.0f + (trackH - thumbH) * frac;
+                g.FillRound(R(accContentRect.right - 4.0f, ty, 3.5f, thumbH), 1.75f, Color{ 0.0f, 0.0f, 0.0f, 0.16f });
+            }
+        }
+    }
 
     // ---- footer strip ----
     float footY = bottom - 36.0f;
-    g.Circle(x0 + 4, footY + 18, 3.2f, Col::Success);
-    g.Text(R(x0 + 14, footY + 6, 90, 24), L"0 running", 11.5f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
-    g.Text(R(x0 + 82, footY + 6, 300, 24), L"\u00b7  Roblox install auto-detect", 11.5f, Hex(0x5E5E5E), 400, false, Align::Near, Align::Center);
+    g.FillRect(R(left, footY, winW - left, 1.0f), Col::Line);
+    g.Circle(x0 + 4, footY + 18, 3.2f, runningCount > 0 ? Col::Success : Hex(0x5E5E5E));
+    g.Text(R(x0 + 14, footY + 6, 120, 24), std::to_wstring(runningCount) + L" running", 11.5f,
+           Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
+    std::wstring activeNote = activeAccount.empty() ? L"\u00b7  No active account" : (L"\u00b7  Active: " + activeAccount);
+    g.Text(R(x0 + 92, footY + 6, 360, 24), activeNote, 11.5f, Hex(0x5E5E5E), 400, false, Align::Near, Align::Center);
 }

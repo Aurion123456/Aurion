@@ -284,12 +284,30 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
 
+    case WM_NCLBUTTONDBLCLK:
+        // Borderless caption hit-tests as HTCAPTION; make the OS caption
+        // double-click reliably toggle maximize/restore.
+        if (wParam == HTCAPTION) {
+            ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+            return 0;
+        }
+        break;
+
     case WM_LBUTTONDBLCLK: {
         float x, y;
         ClientPointDipF(lParam, x, y);
+        // Empty titlebar area toggles maximize; controls/tabs/content keep
+        // their click behaviour and must never trigger a caption gesture.
+        if (y >= 0.0f && y < Metrics::TitleH) {
+            if (g_app.HitAt(x, y) < 0)
+                ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
+            return 0;
+        }
         if (InRect(g_app.snippetsButtonRect, x, y) || InRect(g_app.popupRect, x, y)) return 0;
-        g_app.OnMouseDown(x, y);
-        InvalidateRect(hwnd, nullptr, FALSE);
+        if (g_app.HitAt(x, y) >= 0) {
+            g_app.OnMouseDown(x, y);
+            InvalidateRect(hwnd, nullptr, FALSE);
+        }
         return 0;
     }
 

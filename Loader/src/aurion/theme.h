@@ -16,50 +16,50 @@ inline Color Hex(unsigned rgb, float a = 1.0f) {
 inline Color Alpha(Color c, float a) { c.a = a; return c; }
 
 namespace Col {
-    inline const Color Bg          = Hex(0x121212);
-    inline const Color BgElev      = Hex(0x1A1A1A);
-    inline const Color BgActive    = Hex(0x232323);
-    inline const Color BgHover     = Hex(0x1F1F1F);
-    inline const Color Line        = Hex(0x1E1E1E);
-    inline const Color Border      = Hex(0x262626);
-    inline const Color Border2     = Hex(0x2E2E2E);
-    inline const Color Text        = Hex(0xF2F2F2);
-    inline const Color Text2       = Hex(0xBDBDBD);
-    inline const Color Text3       = Hex(0x8A8A8A);
-    inline const Color TextDim     = Hex(0x9A9A9A);
-    inline const Color Disabled    = Hex(0xBDBDBD, 0.35f);
-    inline const Color Accent      = Hex(0xE6E6E6);
-    inline const Color AccentFg    = Hex(0x121212);
+    inline Color Bg          = Hex(0x121212);
+    inline Color BgElev      = Hex(0x1A1A1A);
+    inline Color BgActive    = Hex(0x232323);
+    inline Color BgHover     = Hex(0x1F1F1F);
+    inline Color Line        = Hex(0x1E1E1E);
+    inline Color Border      = Hex(0x262626);
+    inline Color Border2     = Hex(0x2E2E2E);
+    inline Color Text        = Hex(0xF2F2F2);
+    inline Color Text2       = Hex(0xBDBDBD);
+    inline Color Text3       = Hex(0x8A8A8A);
+    inline Color TextDim     = Hex(0x9A9A9A);
+    inline Color Disabled    = Hex(0xBDBDBD, 0.35f);
+    inline Color Accent      = Hex(0xE6E6E6);
+    inline Color AccentFg    = Hex(0x121212);
     // Monochrome tokens: the whole shell reads in neutral greys, no colour
     // accents on status, log levels or script icons.
-    inline const Color Success     = Hex(0xE0E0E0);
-    inline const Color Warning     = Hex(0xBDBDBD);
-    inline const Color Danger      = Hex(0xF2F2F2);
-    inline const Color Info        = Hex(0x9A9A9A);
-    inline const Color LuaBlue     = Hex(0xBDBDBD);
-    inline const Color Clear       = Color{ 0, 0, 0, 0 };
+    inline Color Success     = Hex(0xE0E0E0);
+    inline Color Warning     = Hex(0xBDBDBD);
+    inline Color Danger      = Hex(0xF2F2F2);
+    inline Color Info        = Hex(0x9A9A9A);
+    inline Color LuaBlue     = Hex(0xBDBDBD);
+    inline Color Clear       = Color{ 0, 0, 0, 0 };
 
     // Translucent smoke-grey glass: neutral dark-grey frosted layers with
     // partial alpha so the blurred desktop colours keep bleeding through the
     // whole shell, like the reference glass over the Roblox scene.
-    inline const Color GlassTitle  = Color{ 0.10f, 0.10f, 0.10f, 0.34f };
-    inline const Color GlassRail   = Color{ 0.09f, 0.09f, 0.09f, 0.28f };
-    inline const Color GlassSide   = Color{ 0.11f, 0.11f, 0.11f, 0.30f };
-    inline const Color GlassStrip  = Color{ 0.10f, 0.10f, 0.10f, 0.24f };
-    inline const Color GlassCrumb  = Color{ 0.09f, 0.09f, 0.09f, 0.18f };
-    inline const Color GlassCanvas = Color{ 0.10f, 0.10f, 0.10f, 0.22f };
-    inline const Color GlassPanel  = Color{ 0.09f, 0.09f, 0.09f, 0.40f };
+    inline Color GlassTitle  = Color{ 0.10f, 0.10f, 0.10f, 0.34f };
+    inline Color GlassRail   = Color{ 0.09f, 0.09f, 0.09f, 0.28f };
+    inline Color GlassSide   = Color{ 0.11f, 0.11f, 0.11f, 0.30f };
+    inline Color GlassStrip  = Color{ 0.10f, 0.10f, 0.10f, 0.24f };
+    inline Color GlassCrumb  = Color{ 0.09f, 0.09f, 0.09f, 0.18f };
+    inline Color GlassCanvas = Color{ 0.10f, 0.10f, 0.10f, 0.22f };
+    inline Color GlassPanel  = Color{ 0.09f, 0.09f, 0.09f, 0.40f };
     // Frosted smoke-grey base painted over the blurred capture (or over the
     // transparent surface when capture is unavailable) so the shell reads as
     // grey smoked glass while the backdrop colours stay visible.
-    inline const Color GlassFallback = Color{ 0.10f, 0.10f, 0.10f, 0.42f };
-    inline const Color GlassPopup  = Color{ 0.10f, 0.10f, 0.10f, 0.90f };
-    inline const Color GlassDialog = Color{ 0.11f, 0.11f, 0.11f, 0.92f };
-    inline const Color GlassLine   = Color{ 1.0f, 1.0f, 1.0f, 0.08f };
-    inline const Color GlassLineSoft = Color{ 1.0f, 1.0f, 1.0f, 0.05f };
-    inline const Color Chip        = Color{ 1.0f, 1.0f, 1.0f, 0.05f };
-    inline const Color ChipHot     = Color{ 1.0f, 1.0f, 1.0f, 0.09f };
-    inline const Color ChipActive  = Color{ 1.0f, 1.0f, 1.0f, 0.13f };
+    inline Color GlassFallback = Color{ 0.10f, 0.10f, 0.10f, 0.42f };
+    inline Color GlassPopup  = Color{ 0.10f, 0.10f, 0.10f, 0.90f };
+    inline Color GlassDialog = Color{ 0.11f, 0.11f, 0.11f, 0.92f };
+    inline Color GlassLine   = Color{ 1.0f, 1.0f, 1.0f, 0.08f };
+    inline Color GlassLineSoft = Color{ 1.0f, 1.0f, 1.0f, 0.05f };
+    inline Color Chip        = Color{ 1.0f, 1.0f, 1.0f, 0.05f };
+    inline Color ChipHot     = Color{ 1.0f, 1.0f, 1.0f, 0.09f };
+    inline Color ChipActive  = Color{ 1.0f, 1.0f, 1.0f, 0.13f };
 }
 
 namespace Metrics {

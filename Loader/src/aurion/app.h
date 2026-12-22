@@ -38,7 +38,7 @@ enum Act {
     ActThemeCard, ActAppearanceTab, ActAppearanceFilter, ActThemeSearch, ActThemeAction,
     ActHubSource, ActHubFilter, ActHubSort, ActHubFeaturedToggle, ActHubPlay, ActHubCopy, ActHubSearch, ActHubRefresh,
     ActVerTab, ActVerFilter, ActVerCheck, ActVerRefresh, ActVerKill, ActVerInput, ActVerDownload, ActVerPreset, ActVerSearch, ActVerGetIt,
-    ActAccMulti, ActAccRefresh, ActAccAdd, ActAccSearch, ActAccFilter, ActAccSort,
+    ActAccMulti, ActAccRefresh, ActAccAdd, ActAccSearch, ActAccFilter, ActAccSort, ActAccUse, ActAccRemove,
     ActPopupItem, ActAbout, ActDiscord,
     // Loader integration
     ActLoaderProcess, ActLoaderInstance, ActLoaderRefresh,
@@ -153,6 +153,13 @@ struct RecentItem {
     std::wstring path;
 };
 
+struct AccountEntry {
+    std::wstring name;
+    std::wstring id;
+    std::wstring note;
+    uint64_t lastUsed = 0;
+};
+
 struct App {
     // ---- window ----
     HWND hwnd = nullptr;
@@ -176,7 +183,7 @@ struct App {
     int nextScriptNumber = 1;
 
     // ---- shell ----
-    bool showActivityBar = false;
+    bool showActivityBar = true;
     bool showExplorer = true;
     bool showStatusBar = false;
     std::vector<std::wstring> installedVersions;
@@ -218,6 +225,16 @@ struct App {
     float welcomeMaxScroll = 0.0f;
     float settingsMaxScroll = 0.0f;
     float hubMaxScroll = 0.0f;
+    float verListScroll = 0.0f;
+    float verListMaxScroll = 0.0f;
+    RectF verListArea{};
+    float accListScroll = 0.0f;
+    float accListMaxScroll = 0.0f;
+    RectF accListArea{};
+    std::vector<int> overflowTabIndices;
+    RectF tabOverflowRect{};
+    std::wstring navTipText;
+    float navTipY = 0.0f;
 
     // ---- editor metrics (computed in render) ----
     float edLineH = 21.0f;
@@ -261,6 +278,9 @@ struct App {
     int accFilter = 0;
     int accSort = 0;
     bool multiInstance = false;
+    std::vector<AccountEntry> accounts;
+    std::wstring activeAccount;
+    int accNextNumber = 1;
 
     // ---- settings ----
     std::vector<SetCategory> categories;
@@ -281,6 +301,7 @@ struct App {
 
     // ---- popups ----
     int openMenu = -1;
+    int popupSel = -1;
     std::vector<MenuEntry> popup;
     RectF popupRect{};
     bool snippetsOpen = false;
@@ -411,6 +432,15 @@ struct App {
     bool Hover(const RectF& r) const { return InRect(r, mx, my); }
     void Toast(const std::wstring& text);
     void RebuildSettingsRows();
+    void ApplyThemePalette(const ThemeDef& th);
+    void RefreshInstalledVersions();
+    bool IsRobloxVersionDetected(const std::wstring& version) const;
+    void RefreshAccountState();
+    std::vector<int> FilteredAccounts() const;
+    std::vector<std::wstring> FilteredVersions() const;
+    std::wstring SerializeAccounts() const;
+    void ParseAccounts(const std::wstring& data);
+    void PersistAccounts();
     bool IsOn(const std::wstring& id) const;
     int Num(const std::wstring& id) const;
     std::wstring ValueText(const SetRow& row) const;

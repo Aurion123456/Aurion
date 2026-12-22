@@ -217,7 +217,7 @@ void App::RenderSettings(Gfx& g) {
         DrawScrollbar(g, view.top, H(view), H(view), contentH, settingsScroll, settingsMaxScroll);
     };
 
-    if (settingsCategory == L"Appearance") {
+    if (settingsCategory == L"Appearance" && settingsSearch.empty()) {
         g.Text(R(cx, top + 42, contentW, 34), L"Appearance", 24.0f, Col::Text, 700, false, Align::Near, Align::Center);
         g.Text(R(cx, top + 80, contentW, 20), L"Theme, colors, and visual settings.", 13.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
 

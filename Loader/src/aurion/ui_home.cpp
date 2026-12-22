@@ -323,10 +323,12 @@ void App::RenderEditor(Gfx& g) {
         if (hasSel && li >= sl && li <= el) {
             int x1col = (li == sl) ? sc : 0;
             int x2col = (li == el) ? ec : static_cast<int>(line.size());
-            if (li == el && x2col <= x1col) x2col = x1col + 1; // show empty-line selection
             float sx1 = edTextX + x1col * charW;
             float sx2 = edTextX + x2col * charW;
-            g.FillRect(R(sx1, ly + 1, std::max(2.0f, sx2 - sx1), lineH - 2), Color{ 0.38f, 0.38f, 0.38f, 0.30f });
+            // Empty lines have no glyphs to cover; only paint a real range so a
+            // caret-only selection never leaves a phantom one-character block.
+            if (sx2 > sx1)
+                g.FillRect(R(sx1, ly + 1, sx2 - sx1, lineH - 2), Color{ 0.38f, 0.38f, 0.38f, 0.30f });
         }
 
         // token runs

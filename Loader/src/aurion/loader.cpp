@@ -21,7 +21,9 @@
 #include <exception>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <thread>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -763,6 +765,47 @@ void StartRuntimeSweeper(std::shared_ptr<App::LoaderShared> state, uint32_t pid,
 
 } // namespace
 
+void App::RefreshInstalledVersions() {
+    installedVersions.clear();
+    std::vector<std::pair<std::wstring, uint64_t>> found;
+    std::error_code rootEc;
+    for (const std::wstring& root : RobloxVersionRoots()) {
+        if (!std::filesystem::exists(root, rootEc)) continue;
+        std::error_code ec;
+        std::filesystem::directory_iterator it(root, std::filesystem::directory_options::skip_permission_denied, ec);
+        const std::filesystem::directory_iterator end;
+        size_t visited = 0;
+        for (; !ec && it != end && visited < 512; it.increment(ec), ++visited) {
+            std::error_code typeEc;
+            if (!it->is_directory(typeEc) || typeEc) continue;
+            const std::wstring name = it->path().filename().wstring();
+            if (name.rfind(L"version-", 0) != 0) continue;
+            const std::wstring exe = it->path().wstring() + L"\\RobloxPlayerBeta.exe";
+            if (!IsRegularFilePath(exe)) continue;
+            if (std::any_of(found.begin(), found.end(), [&](const auto& entry) { return entry.first == name; }))
+                continue;
+            found.push_back({ name, FileWriteTimeKey(exe) });
+        }
+    }
+    // Newest installed client first: "Latest" means newest on disk, not the
+    // lexicographically greatest hash.
+    std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
+        if (a.second != b.second) return a.second > b.second;
+        return a.first > b.first;
+    });
+    installedVersions.reserve(found.size());
+    for (const auto& entry : found) installedVersions.push_back(entry.first);
+}
+
+bool App::IsRobloxVersionDetected(const std::wstring& version) const {
+    if (version.rfind(L"version-", 0) != 0) return false;
+    const std::wstring exeName = L"\\RobloxPlayerBeta.exe";
+    for (const std::wstring& root : RobloxVersionRoots()) {
+        if (IsRegularFilePath(root + L"\\" + version + exeName)) return true;
+    }
+    return false;
+}
+
 // ===========================================================================
 // Lifecycle
 // ===========================================================================
@@ -929,6 +972,19 @@ void App::LoaderInit(HWND h) {
     numbers[L"mcpBind"] = config.mcpBind;
     SetMcpMarker(config.mcpEnabled);
 
+    multiInstance = config.multiInstance;
+    toggles[L"multiInstance"] = multiInstance;
+    ParseAccounts(config.accounts);
+    activeAccount = config.activeAccount;
+    RefreshAccountState();
+    RefreshInstalledVersions();
+    selectedTheme = config.themeName.empty() ? L"Aurion V1" : config.themeName;
+    const auto themeIt = std::find_if(themes.begin(), themes.end(), [this](const ThemeDef& th) {
+        return th.name == selectedTheme;
+    });
+    if (themeIt != themes.end()) ApplyThemePalette(*themeIt);
+    else { selectedTheme = themes.empty() ? L"Aurion V1" : themes.front().name; if (!themes.empty()) ApplyThemePalette(themes.front()); }
+
     WSADATA wsa{};
     wsaStarted = WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
 
@@ -999,6 +1055,11 @@ void App::LoaderShutdown() {
     config.mcpPort = Num(L"mcpPort");
     config.mcpReadOnly = IsOn(L"mcpReadOnly");
     config.mcpBind = Num(L"mcpBind");
+    config.themeName = selectedTheme;
+    config.accounts = SerializeAccounts();
+    config.activeAccount = activeAccount;
+    config.multiInstance = IsOn(L"multiInstance");
+    multiInstance = config.multiInstance;
     SetMcpMarker(config.mcpEnabled);
     SaveTabSession();
     SaveConfig(config);

@@ -3,6 +3,7 @@
 #include <Windows.h>
 
 #include <filesystem>
+#include <vector>
 
 namespace
 {
@@ -18,6 +19,16 @@ std::wstring ReadString(const wchar_t* key, const std::wstring& fallback = {})
     GetPrivateProfileStringW(kSection, key, fallback.c_str(), buffer, static_cast<DWORD>(std::size(buffer)),
                              ConfigFilePath().c_str());
     return buffer;
+}
+
+std::wstring ReadLongString(const wchar_t* key, const std::wstring& fallback = {})
+{
+    std::wstring path = ConfigFilePath();
+    // Accounts persist as a single escaped field; read with a larger ceiling
+    // than the fixed INI buffer so a long local profile list is not truncated.
+    std::vector<wchar_t> buffer(16384);
+    GetPrivateProfileStringW(kSection, key, fallback.c_str(), buffer.data(), static_cast<DWORD>(buffer.size()), path.c_str());
+    return std::wstring(buffer.data());
 }
 
 std::wstring AppDataPath()
@@ -72,6 +83,12 @@ LoaderConfig LoadConfig()
         config.windowW = kMinWidth;
     if (config.windowH < kMinHeight)
         config.windowH = kMinHeight;
+    config.themeName = ReadString(L"theme", L"Aurion V1");
+    if (config.themeName.empty())
+        config.themeName = L"Aurion V1";
+    config.accounts = ReadLongString(L"accounts");
+    config.activeAccount = ReadString(L"active_account");
+    config.multiInstance = GetPrivateProfileIntW(kSection, L"multi_instance", 0, ConfigFilePath().c_str()) != 0;
     return config;
 }
 
@@ -90,6 +107,10 @@ void SaveConfig(const LoaderConfig& config)
     WritePrivateProfileStringW(kSection, L"mcp_port", std::to_wstring(config.mcpPort).c_str(), path.c_str());
     WritePrivateProfileStringW(kSection, L"mcp_read_only", config.mcpReadOnly ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(kSection, L"mcp_bind", std::to_wstring(config.mcpBind).c_str(), path.c_str());
+    WritePrivateProfileStringW(kSection, L"theme", config.themeName.c_str(), path.c_str());
+    WritePrivateProfileStringW(kSection, L"accounts", config.accounts.c_str(), path.c_str());
+    WritePrivateProfileStringW(kSection, L"active_account", config.activeAccount.c_str(), path.c_str());
+    WritePrivateProfileStringW(kSection, L"multi_instance", config.multiInstance ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(nullptr, nullptr, nullptr, path.c_str()); // flush INI cache
 }
 

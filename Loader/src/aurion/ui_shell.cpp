@@ -14,7 +14,10 @@ void App::Render(Gfx& g) {
     hits.clear();
     iBeamRects.clear();
     sliderTracks.clear();
-    menuButtonRects.assign(11, RectF{ 0, 0, 0, 0 });
+    menuButtonRects.assign(12, RectF{ 0, 0, 0, 0 });
+    overflowTabIndices.clear();
+    tabOverflowRect = RectF{ 0, 0, 0, 0 };
+    navTipText.clear();
 
     {
         int fontIdx = Num(L"editorFontFamily");
@@ -33,9 +36,7 @@ void App::Render(Gfx& g) {
     // Terminals panel docked underneath. Page::Hub keeps its own catalogue
     // sidebar beside the rail. All panels stay translucent so the live blurred
     // backdrop keeps reading through the window.
-    showActivityBar = true;
-    showStatusBar = false;
-    RenderActivityBar(g);
+    if (showActivityBar) RenderActivityBar(g);
     if (page == Page::Hub) {
         RenderHub(g);
     } else if (page == Page::Editor) {
@@ -51,6 +52,14 @@ void App::Render(Gfx& g) {
         RenderAccounts(g);
     } else if (page == Page::Versions) {
         RenderVersions(g);
+    }
+    if (showStatusBar) RenderStatusBar(g);
+    if (showActivityBar && !navTipText.empty()) {
+        float tw = g.MeasureW(navTipText, 11.0f, 500, false);
+        RectF tr = R(Metrics::ActivityW + 8.0f, navTipY - 14.0f, tw + 20.0f, 28.0f);
+        g.FillRound(tr, 7.0f, Col::GlassPopup);
+        g.StrokeRound(tr, 7.0f, Col::GlassLine, 1.0f);
+        g.Text(R(tr.left + 10.0f, tr.top, tw + 4.0f, H(tr)), navTipText, 11.0f, Col::Text, 500, false, Align::Near, Align::Center);
     }
     RenderPopups(g);
     if (confirmKind != ConfirmKind::None) RenderConfirmModal(g);
@@ -70,7 +79,7 @@ void App::RenderBackground(Gfx& g) {
     // Neutral smoke-grey wash over the blurred desktop capture so the shell
     // reads as grey smoked glass with the backdrop colours bleeding through.
     // Only smooth gradients layer on top — no speckle noise.
-    g.FillRect(R(0, 0, winW, winH), Color{ 0.10f, 0.10f, 0.10f, 0.12f });
+    g.FillRect(R(0, 0, winW, winH), Alpha(Col::Bg, 0.22f));
     g.FillGradient(R(0, 0, winW, 160), 0.0f,
                    { { 0.0f, Color{ 0.0f, 0.0f, 0.0f, 0.05f } }, { 1.0f, Color{ 0.0f, 0.0f, 0.0f, 0.0f } } },
                    D2D1::Point2F(0, 0), D2D1::Point2F(0, 160));
@@ -123,19 +132,21 @@ void App::RenderActivityBar(Gfx& g) {
     g.FillRect(R(aw - 1.0f, top, 1.0f, bottom - top), Col::GlassLine);
 
     struct NavDef { Icon icon; int act; int arg; const wchar_t* tip; };
-    const NavDef defs[4] = {
+    const NavDef defs[5] = {
         { Icon::Home, ActGoHome, 0, L"Home" },
         { Icon::FilePen, ActNavEditor, 0, L"Scripts" },
         { Icon::Compass, ActNavHub, 0, L"Hub" },
         { Icon::User, ActNavAccounts, 0, L"Accounts" },
+        { Icon::Download, ActNavVersions, 0, L"Versions" },
     };
-    for (int i = 0; i < 4; ++i) {
+    for (int i = 0; i < 5; ++i) {
         bool active = false;
         switch (i) {
         case 0: active = page == Page::Editor && showHome; break;
         case 1: active = page == Page::Editor && !showHome; break;
         case 2: active = page == Page::Hub; break;
         case 3: active = page == Page::Accounts; break;
+        case 4: active = page == Page::Versions; break;
         default: break;
         }
         RectF r = R(6, top + 10 + i * 40, aw - 13, 34);
@@ -149,6 +160,10 @@ void App::RenderActivityBar(Gfx& g) {
         }
         Color c = active ? Col::Text : (hot ? Hex(0xC8C8C8) : Hex(0x808080));
         DrawIcon(g, defs[i].icon, R(Cx(r) - 9, Cy(r) - 9, 18, 18), c, 1.6f);
+        if (hot) {
+            navTipText = defs[i].tip;
+            navTipY = Cy(r);
+        }
         AddHit(defs[i].act, defs[i].arg, r);
     }
 
@@ -165,6 +180,10 @@ void App::RenderActivityBar(Gfx& g) {
     }
     Color gc = gActive ? Col::Text : (gHot ? Hex(0xC8C8C8) : Hex(0x808080));
     DrawIcon(g, Icon::Gear, R(Cx(gr) - 9, Cy(gr) - 9, 18, 18), gc, 1.5f);
+    if (gHot) {
+        navTipText = L"Settings";
+        navTipY = Cy(gr);
+    }
     AddHit(ActNavSettings, 0, gr);
 }
 
@@ -563,7 +582,8 @@ void App::RenderTabsAndToolbar(Gfx& g) {
     menuButtonRects[9] = moreR;
     snippetsButtonRect = moreR;
 
-    // ---- tabs: Home + open scripts ----
+    // ---- tabs: Home + open scripts. Hidden tabs remain reachable through
+    // an overflow menu appended after the "+" button. ----
     float x = mainX + 6.0f;
     float tabRectY = tabTop + 5.0f;
     float tabRectH = rowH - 8.0f;
@@ -582,44 +602,82 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         if (home) AddHit(ActGoHome, 0, tr);
         else AddHit(ActTabSelect, index, R(tx, tr.top, tw - 22.0f, H(tr)));
     };
-    // Home tab (virtual: always first, selects the welcome stage).
-    {
-        float tw = 10.0f + 13.0f + 6.0f + g.MeasureW(L"Home", 11.5f, 600, false) + 14.0f;
-        if (x + tw < clusterLeft - 4.0f) {
-            RectF tr = R(x, tabRectY, tw, tabRectH);
-            bool active = page == Page::Editor && showHome;
-            drawTab(x, tw, Icon::Home, L"Home", active, Hover(tr), true, -1);
-            x += tw + 2.0f;
-        }
-    }
+    const float homeW = 10.0f + 13.0f + 6.0f + g.MeasureW(L"Home", 11.5f, 600, false) + 14.0f;
+    std::vector<int> scriptTabs;
+    std::vector<float> scriptTabW;
     for (size_t i = 0; i < tabs.size(); ++i) {
-        const Tab& tab = tabs[i];
-        if (tab.kind != TabKind::Script) continue;
-        bool act = !showHome && static_cast<int>(i) == activeTab;
-        float titleW = g.MeasureW(tab.title, 11.5f, act ? 600 : 500, false);
-        float tabW = 10.0f + 13.0f + 6.0f + titleW + 8.0f + 18.0f + 4.0f;
-        if (x + tabW > clusterLeft - 30.0f) break;
+        if (tabs[i].kind != TabKind::Script) continue;
+        const bool act = !showHome && static_cast<int>(i) == activeTab;
+        const float titleW = g.MeasureW(tabs[i].title, 11.5f, act ? 600 : 500, false);
+        scriptTabs.push_back(static_cast<int>(i));
+        scriptTabW.push_back(10.0f + 13.0f + 6.0f + titleW + 8.0f + 18.0f + 4.0f);
+    }
+    float simX = mainX + 6.0f;
+    bool allFit = true;
+    if (simX + homeW < clusterLeft - 4.0f) simX += homeW + 2.0f;
+    for (float tw : scriptTabW) {
+        if (simX + tw > clusterLeft - 30.0f) { allFit = false; break; }
+        simX += tw;
+    }
+    const float overflowReserve = allFit ? 0.0f : 56.0f;
+
+    // Home tab (virtual: always first, selects the welcome stage).
+    if (x + homeW < clusterLeft - 4.0f - overflowReserve) {
+        RectF tr = R(x, tabRectY, homeW, tabRectH);
+        bool active = page == Page::Editor && showHome;
+        drawTab(x, homeW, Icon::Home, L"Home", active, Hover(tr), true, -1);
+        x += homeW + 2.0f;
+    } else {
+        allFit = false;
+    }
+    std::vector<int> hiddenTabs;
+    for (size_t k = 0; k < scriptTabs.size(); ++k) {
+        const int i = scriptTabs[k];
+        const float tabW = scriptTabW[k];
+        if (x + tabW > clusterLeft - 30.0f - overflowReserve) {
+            hiddenTabs.push_back(i);
+            continue;
+        }
+        const Tab& tab = tabs[static_cast<size_t>(i)];
+        bool act = !showHome && i == activeTab;
         RectF tr = R(x, tabRectY, tabW, tabRectH);
-        drawTab(x, tabW, Icon::Script, tab.title, act, Hover(tr), false, static_cast<int>(i));
+        drawTab(x, tabW, Icon::Script, tab.title, act, Hover(tr), false, i);
         // close button
         RectF xr = R(x + tabW - 22.0f, Cy(tr) - 8.0f, 16, 16);
         bool xh = Hover(xr);
         if (tabs.size() > 1) {
             if (xh) g.FillRound(xr, 5.0f, Col::ChipHot);
             DrawIcon(g, Icon::X, R(Cx(xr) - 4.0f, Cy(xr) - 4.0f, 8, 8), xh ? Col::Text : Hex(0x8A8A8A), 1.5f);
-            AddHit(ActTabClose, static_cast<int>(i), xr);
+            AddHit(ActTabClose, i, xr);
         }
         x += tabW;
     }
 
-    // "+" new tab sits right after the tabs, clear of the action cluster.
+    // "+" new tab sits right after the visible tabs, clear of the action cluster.
     {
-        float plusX = std::clamp(x + 2.0f, mainX + 4.0f, std::max(mainX + 4.0f, clusterLeft - 30.0f));
+        const float plusLimit = std::max(mainX + 4.0f, clusterLeft - (hiddenTabs.empty() ? 30.0f : 58.0f));
+        float plusX = std::clamp(x + 2.0f, mainX + 4.0f, plusLimit);
         RectF newR = R(plusX, tabTop + (rowH - 24.0f) * 0.5f, 24, 24);
         bool newHot = Hover(newR);
         if (newHot) g.FillRound(newR, 6.0f, Col::ChipHot);
         DrawIcon(g, Icon::Plus, R(Cx(newR) - 6.5f, Cy(newR) - 6.5f, 13, 13), newHot ? Col::Text : Hex(0x9A9A9A), 1.6f);
         AddHit(ActNewScript, 0, newR);
+
+        if (!hiddenTabs.empty()) {
+            RectF ovR = R(newR.right + 2.0f, newR.top, 24, 24);
+            bool ovHot = Hover(ovR);
+            bool ovOpen = openMenu == 11;
+            if (ovHot || ovOpen) g.FillRound(ovR, 6.0f, ovOpen ? Col::ChipActive : Col::ChipHot);
+            Color dc = ovHot || ovOpen ? Col::Text : Hex(0x9A9A9A);
+            float dy = Cy(ovR);
+            g.Circle(Cx(ovR) - 4.5f, dy, 1.4f, dc);
+            g.Circle(Cx(ovR), dy, 1.4f, dc);
+            g.Circle(Cx(ovR) + 4.5f, dy, 1.4f, dc);
+            menuButtonRects[11] = ovR;
+            tabOverflowRect = ovR;
+            overflowTabIndices = hiddenTabs;
+            AddHit(ActTitleMenu, 11, ovR);
+        }
     }
 
     // ---- Run pill (primary light pill) ----
@@ -715,10 +773,13 @@ void App::RenderCrumbBar(Gfx& g) {
     DrawIcon(g, Icon::ChevronRight, R(x, cy - 4.5f, 9, 9), Hex(0x555555), 1.4f);
     x += 13.0f;
     std::wstring leaf = showHome ? L"Home" : (ActiveIsScript() ? ActiveTab().title : L"untitled");
-    float avail = std::max(40.0f, (winW - 160.0f) - x);
+    const bool dirty = !showHome && ActiveIsScript() && ActiveTab().dirty;
+    const float chipLeft = menuButtonRects[10].left > 0.0f ? menuButtonRects[10].left : winW - 160.0f;
+    const float rightLimit = chipLeft - 10.0f;
+    float avail = std::max(20.0f, rightLimit - x - (dirty ? 12.0f : 0.0f));
     g.Text(R(x, top, avail, h), leaf, 11.0f, Col::Text, 500, false, Align::Near, Align::Center, true);
     float leafW = std::min(avail, g.MeasureW(leaf, 11.0f, 500, false));
-    if (!showHome && ActiveIsScript() && ActiveTab().dirty) {
+    if (dirty) {
         g.Circle(x + leafW + 8.0f, cy, 2.2f, Hex(0xBDBDBD));
     }
 }
@@ -767,9 +828,8 @@ void App::RenderInstanceMenu(Gfx& g) {
     height += kSepH + kRowH + kPad;
 
     const RectF anchor = menuButtonRects[10];
-    const float topStripBottom = Metrics::TitleH + Metrics::TabH;
     const float x = std::clamp(anchor.right - kWidth, 8.0f, winW - kWidth - 8.0f);
-    const float y = topStripBottom + 3.0f;
+    const float y = std::clamp(anchor.bottom + 3.0f, 8.0f, std::max(8.0f, winH - height - 8.0f));
     popupRect = R(x, y, kWidth, height);
     DrawGlassSheet(g, popupRect, 10.0f);
 
@@ -798,7 +858,7 @@ void App::RenderInstanceMenu(Gfx& g) {
         for (int i = 0; i < 2; ++i) {
             const bool active = (i == 0) ? targetAll : !targetAll;
             const RectF seg = R(innerX + 3.0f + segW * static_cast<float>(i), cy + 3.0f, segW, segH);
-            const bool hot = hasInstances && Hover(seg);
+            const bool hot = hasInstances && (Hover(seg) || popupSel == i);
             if (active && hasInstances) {
                 g.FillRound(seg, 5.0f, Color{ 0.0f, 0.0f, 0.0f, 0.115f });
                 g.StrokeRound(seg, 5.0f, Color{ 0.0f, 0.0f, 0.0f, 0.10f }, 1.0f);
@@ -832,7 +892,7 @@ void App::RenderInstanceMenu(Gfx& g) {
             const bool checkedInSelection = selectedInstances.count(inst.id) != 0;
             const bool targeted = targetAll || checkedInSelection;
             const RectF pill = R(innerX, cy + 1.0f, innerW, kRowH - 2.0f);
-            const bool hot = Hover(pill);
+            const bool hot = Hover(pill) || popupSel == 3 + static_cast<int>(i);
             if (hot) g.FillRound(pill, 6.0f, Color{ 0.0f, 0.0f, 0.0f, 0.065f });
 
             g.Circle(pill.left + 12.0f, Cy(pill), 2.7f, targeted ? Hex(0xEDEDED) : Hex(0x5C5C5C));
@@ -878,7 +938,7 @@ void App::RenderInstanceMenu(Gfx& g) {
     cy += kSepH;
     {
         const RectF pill = R(innerX, cy + 1.0f, innerW, kRowH - 2.0f);
-        const bool hot = Hover(pill);
+        const bool hot = Hover(pill) || popupSel == static_cast<int>(popup.size()) - 1;
         if (hot) g.FillRound(pill, 6.0f, Color{ 0.0f, 0.0f, 0.0f, 0.065f });
         DrawIcon(g, Icon::Refresh, R(pill.left + 12.0f, Cy(pill) - 6.0f, 12.0f, 12.0f),
                  hot ? Col::Text : Hex(0x9A9A9A), 1.5f);
@@ -904,14 +964,21 @@ void App::RenderPopups(Gfx& g) {
         if (openMenu == 8) {
             x = anchor.left + W(anchor) * 0.5f - width * 0.5f;
             y = topStripBottom + 3.0f;
-        } else if (openMenu == 9 || openMenu == 10) {
+        } else if (openMenu == 9) {
             x = anchor.right - width;
+            y = topStripBottom + 3.0f;
+        } else if (openMenu == 10) {
+            x = anchor.right - width;
+            y = anchor.bottom + 3.0f;
+        } else if (openMenu == 11) {
+            x = anchor.left;
             y = topStripBottom + 3.0f;
         } else {
             x = anchor.left;
             y = Metrics::TitleH + 4.0f;
         }
-        x = std::clamp(x, 8.0f, winW - width - 8.0f);
+        x = std::clamp(x, 8.0f, std::max(8.0f, winW - width - 8.0f));
+        y = std::clamp(y, 8.0f, std::max(8.0f, winH - height - 8.0f));
         popupRect = R(x, y, width, height);
         DrawGlassSheet(g, popupRect, 9.0f);
 
@@ -924,7 +991,7 @@ void App::RenderPopups(Gfx& g) {
                 continue;
             }
             RectF r = R(x + 4, cy, width - 8, rowH);
-            bool hot = e.enabled && Hover(r);
+            bool hot = e.enabled && (Hover(r) || static_cast<int>(i) == popupSel);
             if (hot) g.FillRound(r, 5.0f, Color{ 0.0f, 0.0f, 0.0f, 0.085f });
             const float checkReserve = 24.0f;
             const float shortcutReserve = e.shortcut.empty() ? 0.0f : 100.0f;
@@ -974,19 +1041,50 @@ void App::RenderToast(Gfx& g) {
     float alpha = 1.0f;
     if (toastUntil - now < 350) alpha = static_cast<float>(toastUntil - now) / 350.0f;
     // Slide in from the left over the first 200ms (Toast lives 3200ms).
-    const uint64_t remaining = toastUntil - now;
-    const uint64_t age = remaining < 3200 ? 3200 - remaining : 0;
+    const uint64_t remainingMs = toastUntil - now;
+    const uint64_t age = remainingMs < 3200 ? 3200 - remainingMs : 0;
     const float slideT = age >= 200 ? 1.0f : static_cast<float>(age) / 200.0f;
     const float ease = 1.0f - (1.0f - slideT) * (1.0f - slideT) * (1.0f - slideT);
-    float tw = g.MeasureW(toastText, 12.5f, 500, false);
-    float w = tw + 44.0f;
-    float h = 36.0f;
+    const float maxToastW = std::max(180.0f, std::min(480.0f, winW - 28.0f));
+    const float maxTextW = maxToastW - 36.0f;
+    std::vector<std::wstring> lines;
+    std::wstring remaining = toastText;
+    while (!remaining.empty() && lines.size() < 4) {
+        if (g.MeasureW(remaining, 12.5f, 500, false) <= maxTextW) {
+            lines.push_back(remaining);
+            remaining.clear();
+            break;
+        }
+        size_t cut = remaining.size();
+        while (cut > 1 && g.MeasureW(remaining.substr(0, cut), 12.5f, 500, false) > maxTextW) --cut;
+        size_t space = remaining.rfind(L' ', cut);
+        if (space != std::wstring::npos && space > 0) cut = space;
+        if (cut == 0) cut = 1;
+        lines.push_back(remaining.substr(0, cut));
+        size_t next = cut;
+        while (next < remaining.size() && remaining[next] == L' ') ++next;
+        remaining = remaining.substr(next);
+    }
+    if (!remaining.empty() && !lines.empty()) {
+        std::wstring& last = lines.back();
+        while (!last.empty() && g.MeasureW(last + L"\u2026", 12.5f, 500, false) > maxTextW) last.pop_back();
+        last += L"\u2026";
+    }
+    float maxLineW = 0.0f;
+    for (const auto& line : lines) maxLineW = std::max(maxLineW, g.MeasureW(line, 12.5f, 500, false));
+    float w = std::min(maxToastW, maxLineW + 44.0f);
+    const float lineH = 17.0f;
+    float h = std::max(36.0f, static_cast<float>(lines.size()) * lineH + 18.0f);
     float x = 14.0f - (1.0f - ease) * 22.0f;
     float y = EditorBottom(*this) - h - 16.0f;
     g.FillRound(R(x, y, w, h), 8.0f, Alpha(Col::GlassPopup, 0.86f * alpha));
     g.StrokeRound(R(x, y, w, h), 8.0f, Color{ 1.0f, 1.0f, 1.0f, 0.12f * alpha }, 1.0f);
     g.FillRound(R(x + 10, y + 8, 3, h - 16.0f), 1.5f, Color{ 0.949f, 0.949f, 0.949f, alpha });
-    g.Text(R(x + 20, y, w - 30, h), toastText, 12.5f, Color{ 0.949f, 0.949f, 0.949f, alpha }, 500, false, Align::Near, Align::Center);
+    float ly = y + (h - static_cast<float>(lines.size()) * lineH) * 0.5f;
+    for (const auto& line : lines) {
+        g.Text(R(x + 20, ly, w - 30, lineH), line, 12.5f, Color{ 0.949f, 0.949f, 0.949f, alpha }, 500, false, Align::Near, Align::Center);
+        ly += lineH;
+    }
 }
 
 // =====================================================================
