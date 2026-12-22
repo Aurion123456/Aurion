@@ -312,7 +312,7 @@ struct editor_tab_t
     editor_tab_t(const std::string& n = ("tab")) : name(n) {}
 };
 
-// Creates Scripts/ inside the shared Orion data folder and seeds any missing
+// Creates Scripts/ inside the shared Aurion data folder and seeds any missing
 // built-in scripts there. Existing files are left untouched so edits persist.
 void ensure_builtin_scripts();
 

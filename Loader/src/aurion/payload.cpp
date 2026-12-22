@@ -27,7 +27,7 @@ namespace
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/latest/download/Module.dll";
 constexpr uint64_t kModuleSize = 7460352;
-constexpr char kModuleSha256[] = "10dfd4e015a379337069fdad956ff99687a7b1ec00462e8eb28f0e4f5a8b5b14";
+constexpr char kModuleSha256[] = "59a8160ccc4346284a3d486ebb34faa33ca8aa976a84d7ab0708a9e4b8f836f8";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/latest/download/decompiler.exe";
@@ -460,6 +460,107 @@ bool LooksLikePe64(const std::vector<uint8_t>& bytes, bool wantDll)
     return isDll == wantDll;
 }
 
+// Bounds-checked export-name lookup over the local buffer. Only the local
+// override path needs it: a stale Module.dll beside the loader (for example an
+// older build exporting another attach symbol) must be rejected before staging so
+// the loader falls back to the cached or CDN build that matches the pin.
+bool PeHasExport(const std::vector<uint8_t>& bytes, const char* exportName)
+{
+    auto inBounds = [&](size_t offset, size_t size) {
+        return offset <= bytes.size() && size <= bytes.size() - offset;
+    };
+    auto readU16 = [&](size_t offset) -> uint16_t {
+        uint16_t value = 0;
+        if (inBounds(offset, sizeof(value)))
+            std::memcpy(&value, bytes.data() + offset, sizeof(value));
+        return value;
+    };
+    auto readU32 = [&](size_t offset) -> uint32_t {
+        uint32_t value = 0;
+        if (inBounds(offset, sizeof(value)))
+            std::memcpy(&value, bytes.data() + offset, sizeof(value));
+        return value;
+    };
+    if (bytes.size() < 0x40 || bytes[0] != 'M' || bytes[1] != 'Z')
+        return false;
+    const size_t peOffset = readU32(0x3C);
+    if (peOffset > bytes.size() || bytes.size() - peOffset < 24 || readU32(peOffset) != 0x00004550u)
+        return false;
+    const uint16_t sectionCount = readU16(peOffset + 6);
+    const uint16_t optionalSize = readU16(peOffset + 20);
+    const size_t optional = peOffset + 24;
+    if (sectionCount == 0 || sectionCount > 96 || optionalSize < 120 || !inBounds(optional, optionalSize))
+        return false;
+    if (readU16(optional) != 0x20Bu)
+        return false;
+    const uint32_t exportRva = readU32(optional + 112);
+    const uint32_t exportSize = readU32(optional + 116);
+    if (exportRva == 0 || exportSize == 0)
+        return false;
+    const size_t sectionTable = optional + optionalSize;
+    if (!inBounds(sectionTable, static_cast<size_t>(sectionCount) * 40))
+        return false;
+
+    struct Section
+    {
+        uint32_t virtualSize;
+        uint32_t virtualAddress;
+        uint32_t rawSize;
+        uint32_t rawPointer;
+    };
+    std::vector<Section> sections;
+    sections.reserve(sectionCount);
+    for (uint16_t i = 0; i < sectionCount; ++i)
+    {
+        const size_t entry = sectionTable + static_cast<size_t>(i) * 40;
+        sections.push_back(Section{readU32(entry + 8), readU32(entry + 12), readU32(entry + 16),
+                                   readU32(entry + 20)});
+    }
+    auto rvaToOffset = [&](uint32_t rva, size_t size, size_t& out) {
+        for (const Section& section : sections)
+        {
+            const uint64_t span = std::max(section.virtualSize, section.rawSize);
+            const uint64_t start = section.virtualAddress;
+            if (rva < start || static_cast<uint64_t>(rva) >= start + span)
+                continue;
+            const uint64_t delta = static_cast<uint64_t>(rva) - start;
+            if (delta + size > section.rawSize)
+                return false;
+            const uint64_t fileOffset = static_cast<uint64_t>(section.rawPointer) + delta;
+            if (fileOffset + size > bytes.size())
+                return false;
+            out = static_cast<size_t>(fileOffset);
+            return true;
+        }
+        return false;
+    };
+
+    size_t exportOffset = 0;
+    if (!rvaToOffset(exportRva, 40, exportOffset))
+        return false;
+    const uint32_t nameCount = readU32(exportOffset + 24);
+    const uint32_t namesRva = readU32(exportOffset + 32);
+    if (nameCount == 0 || nameCount > 65536)
+        return false;
+    size_t namesOffset = 0;
+    if (!rvaToOffset(namesRva, static_cast<size_t>(nameCount) * 4, namesOffset))
+        return false;
+    const size_t wantedLength = std::strlen(exportName);
+    for (uint32_t i = 0; i < nameCount; ++i)
+    {
+        const uint32_t nameRva = readU32(namesOffset + static_cast<size_t>(i) * 4);
+        size_t nameOffset = 0;
+        if (!rvaToOffset(nameRva, 1, nameOffset))
+            continue;
+        const size_t available = bytes.size() - nameOffset;
+        if (available <= wantedLength || bytes[nameOffset + wantedLength] != 0)
+            continue;
+        if (std::memcmp(bytes.data() + nameOffset, exportName, wantedLength) == 0)
+            return true;
+    }
+    return false;
+}
+
 // Local-mode override: a Module.dll / decompiler.exe dropped next to the
 // loader executable wins over cache and CDN so a freshly rebuilt DLL can be
 // tested without touching the CDN pins. Local files are NOT hash-pinned (their
@@ -468,8 +569,8 @@ bool LooksLikePe64(const std::vector<uint8_t>& bytes, bool wantDll)
 // the log shows exactly which local build was staged. `present` is set when a
 // file exists at the path even if it was rejected, so the caller can explain
 // why it fell through to the cache/CDN.
-bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, std::vector<uint8_t>& bytes, bool& present,
-                         std::string& detail)
+bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requiredExport,
+                         std::vector<uint8_t>& bytes, bool& present, std::string& detail)
 {
     present = false;
     detail.clear();
@@ -503,6 +604,12 @@ bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, std::vector<uint
     if (!LooksLikePe64(bytes, wantDll))
     {
         detail = Utf8FromWide(path) + " is not an x64 " + (wantDll ? "DLL" : "EXE") + " image";
+        bytes.clear();
+        return false;
+    }
+    if (requiredExport && !PeHasExport(bytes, requiredExport))
+    {
+        detail = Utf8FromWide(path) + " is missing the " + requiredExport + " export (stale local build)";
         bytes.clear();
         return false;
     }
@@ -997,7 +1104,8 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
     bool moduleReady = false;
     bool localModulePresent = false;
     std::string localModuleDetail;
-    if (TryReadLocalPayload(L"Module.dll", true, moduleBytes, localModulePresent, localModuleDetail))
+    if (TryReadLocalPayload(L"Module.dll", true, "Aurion_emu_attach", moduleBytes, localModulePresent,
+                               localModuleDetail))
     {
         moduleReady = true;
         Report(progress, "Using local Module.dll beside loader: " + localModuleDetail);
@@ -1042,7 +1150,8 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
 
     bool localDecompilerPresent = false;
     std::string localDecompilerDetail;
-    if (TryReadLocalPayload(L"decompiler.exe", false, decompilerBytes, localDecompilerPresent, localDecompilerDetail))
+    if (TryReadLocalPayload(L"decompiler.exe", false, nullptr, decompilerBytes, localDecompilerPresent,
+                                localDecompilerDetail))
     {
         hasDecompiler = true;
         Report(progress, "Using local decompiler.exe beside loader: " + localDecompilerDetail);
@@ -1156,7 +1265,7 @@ void PrefetchPayloads(const ProgressFn& progress)
         std::vector<uint8_t> localBytes;
         bool localPresent = false;
         std::string localDetail;
-        if (TryReadLocalPayload(L"Module.dll", true, localBytes, localPresent, localDetail))
+        if (TryReadLocalPayload(L"Module.dll", true, "Aurion_emu_attach", localBytes, localPresent, localDetail))
         {
             Report(progress, "Local Module.dll beside loader will be used; skipping CDN fetch.");
         }
@@ -1195,7 +1304,7 @@ void PrefetchPayloads(const ProgressFn& progress)
         std::vector<uint8_t> localBytes;
         bool localPresent = false;
         std::string localDetail;
-        if (TryReadLocalPayload(L"decompiler.exe", false, localBytes, localPresent, localDetail))
+        if (TryReadLocalPayload(L"decompiler.exe", false, nullptr, localBytes, localPresent, localDetail))
         {
             Report(progress, "Local decompiler.exe beside loader will be used; skipping CDN fetch.");
         }

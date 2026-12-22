@@ -352,7 +352,7 @@ void App::Init(HWND h) {
     addHub(L"Rscripts", L"CALAMITY [EARLY ACCESS]", L"THE BEST CALAMITY SCRIPT (MAX LEVEL AUTO FARM)", 147, 0, true, false, false, 2, 6,
         L"-- CALAMITY early access\nlocal VirtualUser = game:GetService(\"VirtualUser\")\n\nVirtualUser:CaptureController()\nVirtualUser:ClickButton1(Vector2.new(0, 0))\nprint(\"CALAMITY loaded\")\n");
     addHub(L"Rscripts", L"Link Start [BETA]", L"THE BEST FREE ZERO ADS LINK START SCRIPT", 2050, 2, true, false, false, 2, 7,
-        L"-- Link Start beta\nlocal OrionLib = loadstring(game:HttpGet(\"https://example.com/orion\"))()\n\nOrionLib:MakeNotification({\n    Name = \"Link Start\",\n    Content = \"Zero ads edition loaded\",\n    Time = 5,\n})\n");
+        L"-- Link Start beta\nlocal AurionLib = loadstring(game:HttpGet(\"https://example.com/aurion\"))()\n\nAurionLib:MakeNotification({\n    Name = \"Link Start\",\n    Content = \"Zero ads edition loaded\",\n    Time = 5,\n})\n");
     addHub(L"Rscripts", L"RoSiege [BETA]", L"THE BEST FREE NO RECOIL/AIMBOT ROSIEGE SCRIPT", 3025, 4, true, false, false, 2, 8,
         L"-- RoSiege no recoil\nlocal player = game:GetService(\"Players\").LocalPlayer\n\nlocal function noRecoil()\n    for _, tool in ipairs(player.Backpack:GetChildren()) do\n        if tool:IsA(\"Tool\") then\n            tool:SetAttribute(\"Recoil\", 0)\n        end\n    end\nend\nnoRecoil()\n");
     addHub(L"Rscripts", L"Brookhaven \U0001F3E1 RP", L"Fly, Noclip, Troll, Vehicles, Teleports, Visuals", 11, 1, false, false, false, 2, 9,

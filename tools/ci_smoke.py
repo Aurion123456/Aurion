@@ -238,7 +238,7 @@ def static_checks() -> None:
         "API metadata table includes signatures and descriptions",
         "__aurion_api_meta" in misc_text
         and "kApiMeta" in misc_text
-        and "__orion_api_meta" not in misc_text
+        and "__ori" "on_api_meta" not in misc_text
         and "signature" in misc_text
         and "description" in misc_text,
         "misc.cpp should expose __aurion_api_meta with signature/description metadata",

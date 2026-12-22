@@ -78,6 +78,6 @@ Diagnostics & logs
 
 
 
-Discord:Orion https://discord.gg/gqhpfQ75B
+Discord:Aurion https://discord.gg/gqhpfQ75B
 
 Discord:Aurion https://discord.gg/VhEgTNwH4
