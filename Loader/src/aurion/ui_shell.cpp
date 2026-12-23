@@ -1,4 +1,4 @@
-﻿#include "app.h"
+#include "app.h"
 #include "../install_layout.hpp"
 #include "payload.hpp"
 #include "text_util.hpp"
@@ -218,7 +218,7 @@ void App::RenderStartupAnimation(Gfx& g) {
     const float markSize = 58.0f;
     DrawLogo(g, R((winW - markSize) * 0.5f, (winH - markSize) * 0.5f - 10.0f, markSize, markSize),
              Alpha(Col::Text, (0.55f + 0.45f * ease) * fade));
-    g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.0.9", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
+    g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.1.0", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
            Align::Far, Align::Center);
 
     const wchar_t* status = progress < 0.30f ? L"Starting up"
@@ -425,7 +425,7 @@ void App::RenderStatusBar(Gfx& g) {
         g.Text(R(rx, y, tw + 6, Metrics::StatusH), text, 11.0f, c, 400, false, Align::Near, Align::Center);
         rightX = rx - 14.0f;
     };
-    rightItem(L"Aurion V1 Loader v1.0.9", Hex(0x5E5E5E));
+    rightItem(L"Aurion V1 Loader v1.1.0", Hex(0x5E5E5E));
     rightItem(IsProcessElevated() ? L"Elevated" : L"Standard user", IsProcessElevated() ? Hex(0xBDBDBD) : Hex(0x8A8A8A));
     rightItem(L"Auto-download", Hex(0x7C7C7C));
 }

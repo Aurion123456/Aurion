@@ -32,7 +32,7 @@
 
 namespace {
 
-constexpr const wchar_t* kLoaderVersion = L"1.0.9";
+constexpr const wchar_t* kLoaderVersion = L"1.1.0";
 constexpr DWORD kRefreshIntervalMs = 1500;
 constexpr size_t kMaxScriptBytes = 8u * 1024u * 1024u;
 constexpr DWORD kDecompilerLaunchWaitMs = 3000;
@@ -49,9 +49,9 @@ constexpr const char* kDefaultScript =
 // and SHA-256, extracts it with the in-box bsdtar into
 // %LOCALAPPDATA%\Roblox\Versions and then detects RobloxPlayerBeta.exe.
 // Re-upload the archive and update these three pins when the build changes.
-// Exact v1.0.9 asset URL: the archive lives under the current release.
+// Exact v1.1.0 asset URL: the archive lives under the current release.
 constexpr wchar_t kRobloxArchiveUrl[] =
-    L"https://github.com/Aurion123456/Aurion/releases/download/v1.0.9/"
+    L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.0/"
     L"version-c1f9d027352b4852.rar";
 constexpr uint64_t kRobloxArchiveSize = 251613716ull;
 constexpr char kRobloxArchiveSha256[] = "b04b6892d36e9a08719005306e3c75f700985f2d5f08e7ba2ec730dc92dd6956";

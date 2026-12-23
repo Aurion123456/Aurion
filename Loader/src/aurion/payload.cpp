@@ -22,17 +22,17 @@ namespace AurionPayload
 {
 namespace
 {
-// Pinned defaults: exact GitHub Releases asset URLs for v1.0.9 (stable even
+// Pinned defaults: exact GitHub Releases asset URLs for v1.1.0 (stable even
 // when a newer release becomes "latest"). Runtime overrides AURION_PAYLOAD_CDN
 // (https base) and AURION_RELEASE_REPO (owner/repo) are tried before these
 // defaults; every candidate still has to match the size + SHA-256 pin.
 constexpr wchar_t kModuleUrl[] =
-    L"https://github.com/Aurion123456/Aurion/releases/download/v1.0.9/Module.dll";
+    L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.0/Module.dll";
 constexpr uint64_t kModuleSize = 8068096;
-constexpr char kModuleSha256[] = "561614258ec95d1a6c46a86d00617f990cc7ea7feb2a727a831c25e238a8117";
+constexpr char kModuleSha256[] = "84feb99933594c443148ee02f9fcf07a1414710ffcc1cca793a8beb2a0fb1b0a";
 
 constexpr wchar_t kDecompilerUrl[] =
-    L"https://github.com/Aurion123456/Aurion/releases/download/v1.0.9/decompiler.exe";
+    L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.0/decompiler.exe";
 constexpr uint64_t kDecompilerSize = 14163968;
 constexpr char kDecompilerSha256[] = "4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f";
 
