@@ -28,6 +28,7 @@ All notable changes to Aurion are documented here. Release binaries are publishe
 ### Loader / release
 
 - Startup now always opens on the Home view; restored script tabs remain available in the tab strip without being focused.
+- Moved the Delete/Download Roblox button from the tab toolbar to the Home action row (Launch/Close Roblox stays in the toolbar), and let the Home action row wrap to a second line on narrow windows, giving open tabs more room in the strip.
 - Updated the Loader, Launcher, manifest, and Module version to `v1.1.0`.
 - Pinned exact `v1.1.0` GitHub release asset URLs for the Loader payloads and the Roblox client archive instead of `latest`, with the rebuilt `Module.dll` size/SHA-256 pin and matching validation for every candidate.
 - Switched the Roblox client archive download to the pinned Discord CDN mirror of `version-c1f9d027352b4852.rar` (251 956 237 bytes, SHA-256 `69bd416b72adf1e02a5b2c108e7284b6c4e29ced50b0546cdeb95ac46c2a2671`).

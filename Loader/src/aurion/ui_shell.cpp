@@ -703,29 +703,20 @@ void App::RenderTabsAndToolbar(Gfx& g) {
     const float chipH = 24.0f;
     const float chipY = tabTop + (rowH - chipH) * 0.5f;
 
-    // ---- right cluster, laid out right-to-left: overflow, Layout, Roblox
-    // actions, Run. The instance chip sits in the breadcrumb row directly below
-    // so the two Roblox buttons stay visible in the toolbar without squeezing
-    // open tabs; below ~980 DIP they collapse to icon chips. ----
+    // ---- right cluster, laid out right-to-left: overflow, Layout, Launch,
+    // Run. Delete/Download Roblox lives on Home so the tab strip keeps more
+    // horizontal room for open scripts. ----
     RectF moreR = R(winW - 10.0f - chipH, chipY, chipH, chipH);
     float layoutTw = g.MeasureW(L"Layout", labelSize, 500, false);
     float layoutW = 9.0f + 12.0f + 5.0f + layoutTw + 4.0f + 10.0f + 8.0f;
     RectF layoutR = R(moreR.left - 6.0f - layoutW, chipY, layoutW, chipH);
-    const bool compactRoblox = winW < 980.0f;
     // A running client turns the launch chip into Close Roblox; the poll
     // clears processes when the client exits, flipping it back to Launch.
     const bool robloxRunning = !processes.empty();
-    const bool robloxInstalled = RobloxInstalled();
     const wchar_t* launchLabel = robloxRunning ? L"Close Roblox" : L"Launch";
-    // Launch keeps its label at every width so the Roblox mark always reads
-    // as a Launch button instead of an unlabeled icon chip.
     const float launchTw = g.MeasureW(launchLabel, labelSize, 500, false);
-    const wchar_t* manageLabel = robloxInstalled ? L"Delete Roblox" : L"Download Roblox";
-    const float manageTw = compactRoblox ? 0.0f : g.MeasureW(manageLabel, labelSize, 500, false);
     const float launchW = 9.0f + 12.0f + 6.0f + launchTw + 11.0f;
-    const float manageW = compactRoblox ? chipH : (9.0f + 12.0f + 6.0f + manageTw + 11.0f);
-    RectF manageR = R(layoutR.left - 6.0f - manageW, chipY, manageW, chipH);
-    RectF launchR = R(manageR.left - 4.0f - launchW, chipY, launchW, chipH);
+    RectF launchR = R(layoutR.left - 6.0f - launchW, chipY, launchW, chipH);
     float runTw = g.MeasureW(L"Run", labelSize, 600, false);
     float runW = 11.0f + 10.0f + 5.0f + runTw + 13.0f;
     RectF runR = R(launchR.left - 8.0f - runW, chipY, runW, chipH);
@@ -857,27 +848,18 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         AddHit(ActToggleLayout, 0, layoutR);
     }
 
-    // ---- Roblox buttons: Launch Roblox / Download Roblox (Delete Roblox once installed) ----
+    // ---- Launch / Close Roblox chip (Delete / Download Roblox is on Home) ----
     {
-        auto robloxButton = [&](const RectF& r, Icon icon, const wchar_t* label, float textW, int action) {
-            bool hot = Hover(r);
-            g.FillRound(r, 7.0f, hot ? Col::ChipHot : Col::Chip);
-            g.StrokeRound(r, 7.0f, Col::GlassLineSoft, 1.0f);
-            Color ic = hot ? Col::Text : Hex(0xC8C8C8);
-            if (icon == Icon::Roblox) ic = hot ? Hex(0x66CCFF) : Hex(0x00A2FF);
-            if (textW <= 0.0f) {
-                DrawIcon(g, icon, R(Cx(r) - 6.5f, Cy(r) - 6.5f, 13, 13), ic, 1.55f);
-            } else {
-                DrawIcon(g, icon, R(r.left + 9.0f, Cy(r) - 6.0f, 12, 12), ic, 1.5f);
-                g.Text(R(r.left + 26.0f, r.top, textW + 4.0f, H(r)), label, labelSize,
-                       hot ? Col::Text : Hex(0xD0D0D0), 500, false, Align::Near, Align::Center);
-            }
-            AddHit(action, 0, r);
-        };
-        robloxButton(launchR, robloxRunning ? Icon::X : Icon::Roblox, launchLabel, launchTw,
-                     robloxRunning ? ActRobloxClose : ActRobloxLaunch);
-        robloxButton(manageR, robloxInstalled ? Icon::Trash : Icon::Download, manageLabel, manageTw,
-                     robloxInstalled ? ActRobloxDelete : ActRobloxDownload);
+        bool hot = Hover(launchR);
+        g.FillRound(launchR, 7.0f, hot ? Col::ChipHot : Col::Chip);
+        g.StrokeRound(launchR, 7.0f, Col::GlassLineSoft, 1.0f);
+        const Icon icon = robloxRunning ? Icon::X : Icon::Roblox;
+        Color ic = hot ? Col::Text : Hex(0xC8C8C8);
+        if (icon == Icon::Roblox) ic = hot ? Hex(0x66CCFF) : Hex(0x00A2FF);
+        DrawIcon(g, icon, R(launchR.left + 9.0f, Cy(launchR) - 6.0f, 12, 12), ic, 1.5f);
+        g.Text(R(launchR.left + 26.0f, launchR.top, launchTw + 4.0f, H(launchR)), launchLabel, labelSize,
+               hot ? Col::Text : Hex(0xD0D0D0), 500, false, Align::Near, Align::Center);
+        AddHit(robloxRunning ? ActRobloxClose : ActRobloxLaunch, 0, launchR);
     }
 
     // ---- overflow "..." button (full command menu) ----

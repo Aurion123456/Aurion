@@ -174,23 +174,34 @@ void App::RenderWelcome(Gfx& g) {
         g.Text(R(chip.left + 29, chip.top, tw + 6, H(chip)), priv, 11.0f, Hex(0xBDBDBD), 500, false, Align::Near, Align::Center);
     }
 
-    // ---- action row ----
+    // ---- action row: quick actions plus the Roblox delete/download control
+    // (moved off the tab toolbar; Launch/Close stays in the toolbar so the
+    // tab strip keeps the room freed by the manage chip). Wraps to a second
+    // row when the window is too narrow. ----
     float y = topY + 74.0f;
     {
         struct BtnDef { Icon icon; const wchar_t* label; int arg; bool primary; };
-        const BtnDef btns[4] = {
+        const bool robloxInstalled = RobloxInstalled();
+        const BtnDef btns[5] = {
             { Icon::Plus, L"New script", 0, true },
             { Icon::Compass, L"Script Hub", 1, false },
             { Icon::Bolt, L"Inject Module.dll", 2, false },
             { Icon::Gear, L"Settings", 3, false },
+            { robloxInstalled ? Icon::Trash : Icon::Download,
+              robloxInstalled ? L"Delete Roblox" : L"Download Roblox", 4, false },
         };
-        float bx = contentX;
         const float bh = 34.0f;
-        for (int i = 0; i < 4; ++i) {
+        const float gap = 8.0f;
+        float bx = contentX;
+        float by = y;
+        for (int i = 0; i < 5; ++i) {
             float tw = g.MeasureW(btns[i].label, 12.0f, 600, false);
             float bw = 13.0f + 12.0f + 6.0f + tw + 14.0f;
-            if (bx + bw > contentX + contentW) break;
-            RectF b = R(bx, y, bw, bh);
+            if (bx > contentX && bx + bw > contentX + contentW) {
+                bx = contentX;
+                by += bh + gap;
+            }
+            RectF b = R(bx, by, bw, bh);
             bool hot = hoverIn(b);
             if (btns[i].primary) {
                 g.FillRound(b, 8.0f, hot ? Hex(0xFFFFFF) : Hex(0xEDEDED));
@@ -205,12 +216,13 @@ void App::RenderWelcome(Gfx& g) {
                 g.Text(R(b.left + 31, b.top, tw + 6, bh), btns[i].label, 12.0f, tc, 500, false, Align::Near, Align::Center);
             }
             hitIn(ActHomeCard, btns[i].arg, b);
-            bx += bw + 8.0f;
+            bx += bw + gap;
         }
+        y = by + bh;
     }
 
     // ---- single status line ----
-    y += 34.0f + 22.0f;
+    y += 22.0f;
     {
         const bool hasProcs = !processes.empty();
         const bool hasInst = !instances.empty();

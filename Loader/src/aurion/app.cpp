@@ -1212,6 +1212,10 @@ void App::Do(int action, int arg) {
         case 1: GoPage(Page::Hub); break;
         case 2: StartInject(selectedPid); return;
         case 3: GoPage(Page::Settings); break;
+        case 4:
+            if (RobloxInstalled()) StartRobloxDelete();
+            else StartRobloxDownload();
+            return;
         default: break;
         }
         return;
