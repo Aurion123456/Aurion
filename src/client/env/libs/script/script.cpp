@@ -469,25 +469,55 @@ static bool FetchBytecodeWithRaw(std::uintptr_t script, bool moduleScript, std::
     const std::uintptr_t primary =
         moduleScript ? Offsets::Scripts::ModuleScriptByteCode : Offsets::Scripts::LocalScriptByteCode;
 
+    const char* via = nullptr;
+    std::uintptr_t usedOffset = 0;
+
     if (primary != 0 && ReadBytecodeAt(script + primary, out, outEncoded))
-        return true;
-
-    std::uintptr_t& learned = LearnedOffset(moduleScript);
-    if (learned != 0 && ReadBytecodeAt(script + learned, out, outEncoded))
-        return true;
-
-    for (std::uintptr_t offset = ScanBegin; offset <= ScanEnd; offset += sizeof(std::uintptr_t))
     {
-        if (offset == learned)
-            continue;
+        via = "primary";
+        usedOffset = primary;
+    }
 
-        if (ReadBytecodeAt(script + offset, out, outEncoded))
+    if (!via)
+    {
+        std::uintptr_t& learned = LearnedOffset(moduleScript);
+        if (learned != 0 && ReadBytecodeAt(script + learned, out, outEncoded))
         {
-            learned = offset;
-            return true;
+            via = "learned";
+            usedOffset = learned;
+        }
+        else
+        {
+            for (std::uintptr_t offset = ScanBegin; offset <= ScanEnd; offset += sizeof(std::uintptr_t))
+            {
+                if (offset == learned)
+                    continue;
+
+                if (ReadBytecodeAt(script + offset, out, outEncoded))
+                {
+                    learned = offset;
+                    via = "scan";
+                    usedOffset = offset;
+                    break;
+                }
+            }
         }
     }
 
+    if (via)
+    {
+        LOGF("Script", "FetchBytecode hit via=%s off=0x%llx module=%d script=0x%llx len=%zu b0=%d b1=%d learned=0x%llx",
+             via, static_cast<unsigned long long>(usedOffset), static_cast<int>(moduleScript),
+             static_cast<unsigned long long>(script), out.size(),
+             out.size() > 0 ? static_cast<int>(static_cast<unsigned char>(out[0])) : -1,
+             out.size() > 1 ? static_cast<int>(static_cast<unsigned char>(out[1])) : -1,
+             static_cast<unsigned long long>(LearnedOffset(moduleScript)));
+        return true;
+    }
+
+    LOGF("Script", "FetchBytecode miss module=%d script=0x%llx learned=0x%llx primary=0x%llx",
+         static_cast<int>(moduleScript), static_cast<unsigned long long>(script),
+         static_cast<unsigned long long>(LearnedOffset(moduleScript)), static_cast<unsigned long long>(primary));
     return false;
 }
 
@@ -576,6 +606,17 @@ int getscriptbytecode(lua_State* L)
     {
         decoded = false;
     }
+
+    LOGF("Script", "getscriptbytecode returned name=%s class=%s script=0x%llx decoded=%d len=%zu", [&]()
+         {
+             std::string n;
+             lua_getfield(L, 1, ("Name"));
+             if (lua_isstring(L, -1))
+                 n = lua_tostring(L, -1);
+             lua_pop(L, 1);
+             return n;
+         }().c_str(), className.c_str(), static_cast<unsigned long long>(script), static_cast<int>(decoded),
+         bytecode.size());
 
     if (!decoded || bytecode.empty())
     {
