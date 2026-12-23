@@ -10,6 +10,7 @@ All notable changes to Aurion are documented here. Release binaries are publishe
 - Repaired sUNC environment and closure checks: `getrenv`, bytecode header validation, debug stack level remapping, `replicatesignal` CastArgs handling, and closure hook/restore paths.
 - Stabilized namecall and `require` continuation handling so computed returns and game module loads no longer corrupt results.
 - Reduced Instance metamethod hot-path locking and smoothed GC pause cleanup for faster script execution.
+- Fixed games that failed to load or hung during instance/module streaming.
 
 ### Loader / release
 
