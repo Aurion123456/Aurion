@@ -119,6 +119,11 @@ class PeImage
         importSize_ = ReadU32(optional + 124);
         relocRva_ = ReadU32(optional + 152); // DataDirectory[5]
         relocSize_ = ReadU32(optional + 156);
+        if (optional_size >= 192)
+        {
+            tlsRva_ = ReadU32(optional + 184); // DataDirectory[9]
+            tlsSize_ = ReadU32(optional + 188);
+        }
         entryRva_ = ReadU32(optional + 16);
         imageBase_ = ReadU64(optional + 24);
         sizeOfImage_ = ReadU32(optional + 56);
@@ -155,6 +160,8 @@ class PeImage
     uint32_t ImportSize() const { return importSize_; }
     uint32_t RelocRva() const { return relocRva_; }
     uint32_t RelocSize() const { return relocSize_; }
+    uint32_t TlsRva() const { return tlsRva_; }
+    uint32_t TlsSize() const { return tlsSize_; }
     uint32_t EntryRva() const { return entryRva_; }
     uint64_t ImageBase() const { return imageBase_; }
     uint32_t SizeOfImage() const { return sizeOfImage_; }
@@ -252,6 +259,8 @@ class PeImage
     uint32_t importSize_ = 0;
     uint32_t relocRva_ = 0;
     uint32_t relocSize_ = 0;
+    uint32_t tlsRva_ = 0;
+    uint32_t tlsSize_ = 0;
     uint32_t entryRva_ = 0;
     uint64_t imageBase_ = 0;
     uint32_t sizeOfImage_ = 0;

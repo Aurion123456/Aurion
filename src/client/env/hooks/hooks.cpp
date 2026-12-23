@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cstdio>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -1953,49 +1954,14 @@ int newindex_hook(lua_State* L)
     return result;
 }
 
-static std::mutex g_namecallYieldMutex;
-struct NamecallYieldEntry
-{
-    int nargs = 0;
-    uint64_t generation = 0;
-};
-// Per-thread LIFO stack: yields/continuations of the same thread nest, and
-// keying by ci depth alone mismatched when resuming. Stale-generation entries
-// are pruned on every push; ClearNamecallYieldEntries() drops the map on reset.
-static std::unordered_map<lua_State*, std::vector<NamecallYieldEntry>> g_namecallYieldNargs;
-static constexpr size_t kMaxNamecallYieldEntriesPerThread = 64;
-
 static void ClearHookedGlobals();
 
 void ClearNamecallYieldEntries()
 {
-    std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
-    g_namecallYieldNargs.clear();
     ClearHookedGlobals();
 }
 
-static int RecordNamecallResult(lua_State* L, int nargs, int ret)
-{
-    if (ret < 0 || L->status == LUA_YIELD || L->status == SCHEDULED_REENTRY || L->status == LUA_BREAK)
-    {
-        const uint64_t generation = Shared::StateGeneration.load();
-        std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
-        auto& entries = g_namecallYieldNargs[L];
-        size_t write = 0;
-        for (size_t read = 0; read < entries.size(); ++read)
-        {
-            if (entries[read].generation == generation)
-                entries[write++] = entries[read];
-        }
-        entries.resize(write);
-        if (entries.size() >= kMaxNamecallYieldEntriesPerThread)
-            entries.erase(entries.begin());
-        entries.push_back({nargs, generation});
-    }
-    return ret;
-}
-
-static int DispatchTrackedInvoke(lua_State* L, int entryNargs, DeferredLuaError& error)
+static int DispatchTrackedInvoke(lua_State* L, DeferredLuaError& error)
 {
     if (!lua_isuserdata(L, 1))
         return -1;
@@ -2031,7 +1997,7 @@ static int DispatchTrackedInvoke(lua_State* L, int entryNargs, DeferredLuaError&
         {
             // Callback suspended mid-call on its own thread: leave its stack
             // untouched; results are unavailable synchronously.
-            return RecordNamecallResult(L, entryNargs, 0);
+            return 0;
         }
         if (pcallStatus != LUA_OK)
         {
@@ -2051,7 +2017,7 @@ static int DispatchTrackedInvoke(lua_State* L, int entryNargs, DeferredLuaError&
         lua_xmove(cbThread, L, nres);
         for (int i = 0; i < argc + 1; ++i)
             lua_remove(L, 1);
-        return RecordNamecallResult(L, entryNargs, nres);
+        return nres;
     }
 
     if (!lua_checkstack(L, argc + 2))
@@ -2073,12 +2039,11 @@ static int DispatchTrackedInvoke(lua_State* L, int entryNargs, DeferredLuaError&
     const int nres = lua_gettop(L) - argc - 1;
     for (int i = 0; i < argc + 1; ++i)
         lua_remove(L, 1);
-    return RecordNamecallResult(L, entryNargs, nres);
+    return nres;
 }
 
 static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
 {
-    const int entryNargs = lua_gettop(L);
     const bool executorState = is_executor_state(L);
 
     auto call_original_namecall = [&]() -> int {
@@ -2087,7 +2052,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
 
     if (L->namecall && L->namecall->len == 6 && std::memcmp(L->namecall->data, "Invoke", 6) == 0)
     {
-        const int dispatched = DispatchTrackedInvoke(L, entryNargs, error);
+        const int dispatched = DispatchTrackedInvoke(L, error);
         if (error.Pending())
             return 0;
         if (dispatched >= 0)
@@ -2109,7 +2074,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
             error.SetObject();
             return 0;
         }
-        return RecordNamecallResult(L, entryNargs, lua_gettop(L));
+        return lua_gettop(L);
     }
 
     std::string scratch;
@@ -2131,7 +2096,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
             if (key == "FindService")
             {
                 lua_pushnil(L);
-                return RecordNamecallResult(L, entryNargs, 1);
+                return 1;
             }
             error.SetMessage("Unable to find service " + std::string(serviceKey));
             return 0;
@@ -2139,10 +2104,10 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
     }
 
     if (!executorState && !has_hooked_c_closure() && Shared::HiddenGuiPtr.load(std::memory_order_acquire) == 0)
-        return RecordNamecallResult(L, entryNargs, call_original_namecall());
+        return call_original_namecall();
 
     if (key.empty())
-        return RecordNamecallResult(L, entryNargs, call_original_namecall());
+        return call_original_namecall();
 
     if (!executorState && Shared::HiddenGuiPtr.load(std::memory_order_acquire) != 0)
     {
@@ -2166,7 +2131,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
                 }
                 lua_remove(L, tblIdx);
             }
-            return RecordNamecallResult(L, entryNargs, res);
+            return res;
         }
         if (key == "FindFirstChild" || key == "FindFirstChildOfClass" || key == "FindFirstChildWhichIsA" ||
             key == "WaitForChild")
@@ -2177,17 +2142,17 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
                 lua_pop(L, 1);
                 lua_pushnil(L);
             }
-            return RecordNamecallResult(L, entryNargs, res);
+            return res;
         }
         if (key == "PreloadAsync" && lua_isuserdata(L, 1) && lua_gettop(L) >= 2 && lua_istable(L, 2))
         {
             FilterPreloadAsyncList(L, 2);
-            return RecordNamecallResult(L, entryNargs, call_original_namecall());
+            return call_original_namecall();
         }
     }
 
     if (!executorState && !has_hooked_c_closure())
-        return RecordNamecallResult(L, entryNargs, call_original_namecall());
+        return call_original_namecall();
 
     if (executorState)
     {
@@ -2236,7 +2201,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
                 error.SetObject();
                 return 0;
             }
-            return RecordNamecallResult(L, entryNargs, lua_gettop(L));
+            return lua_gettop(L);
         }
 
         if (key == "Invoke" && lua_isuserdata(L, 1))
@@ -2282,7 +2247,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
                     lua_xmove(cbThread, L, nres);
                     for (int i = 0; i < argc + 1; ++i)
                         lua_remove(L, 1);
-                    return RecordNamecallResult(L, entryNargs, nres);
+                    return nres;
                 }
 
                 if (!lua_checkstack(L, argc + 2))
@@ -2301,7 +2266,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
                 const int nres = lua_gettop(L) - argc - 1;
                 for (int i = 0; i < argc + 1; ++i)
                     lua_remove(L, 1);
-                return RecordNamecallResult(L, entryNargs, nres);
+                return nres;
             }
         }
 
@@ -2317,30 +2282,30 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
             {
                 lua_insert(L, 1);
                 luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-                return RecordNamecallResult(L, entryNargs, Closures::finish_yieldable_call(L));
+                return Closures::finish_yieldable_call(L);
             }
             lua_pop(L, 1);
         }
         if (key == "HttpGet" || key == "HttpGetAsync")
-            return RecordNamecallResult(L, entryNargs, module::core::environment::c_http::http_get(L));
+            return module::core::environment::c_http::http_get(L);
         else if (key == "HttpPost" || key == "HttpPostAsync")
-            return RecordNamecallResult(L, entryNargs, module::core::environment::c_http::http_post(L));
+            return module::core::environment::c_http::http_post(L);
         else if (key == "GetObjects" || key == "GetObjectsAsync")
-            return RecordNamecallResult(L, entryNargs, Miscellaneous::GetObjects(L));
+            return Miscellaneous::GetObjects(L);
         else if (key == "BindToRenderStep")
         {
             Signals::RecordRenderStepBinding(L);
-            return RecordNamecallResult(L, entryNargs, call_original_namecall());
+            return call_original_namecall();
         }
         else if (key == "UnbindFromRenderStep")
         {
             Signals::ForgetRenderStepBindingByArg(L);
-            return RecordNamecallResult(L, entryNargs, call_original_namecall());
+            return call_original_namecall();
         }
     }
 
     if (!has_hooked_c_closure() || (Shared::RobloxState && L->global != Shared::RobloxState->global))
-        return RecordNamecallResult(L, entryNargs, call_original_namecall());
+        return call_original_namecall();
     TString* methodName = L->namecall;
     const int methodSlot = L->cachedslot;
     lua_pushlightuserdata(L, const_cast<char*>(&g_NativeInstanceIndexKey));
@@ -2353,7 +2318,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
     if (lookupStatus != LUA_OK)
     {
         lua_pop(L, 1);
-        return RecordNamecallResult(L, entryNargs, call_original_namecall());
+        return call_original_namecall();
     }
     if (lua_isfunction(L, -1))
     {
@@ -2367,11 +2332,11 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
         {
             lua_insert(L, 1);
             luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-            return RecordNamecallResult(L, entryNargs, Closures::finish_yieldable_call(L));
+            return Closures::finish_yieldable_call(L);
         }
     }
     lua_pop(L, 1);
-    return RecordNamecallResult(L, entryNargs, call_original_namecall());
+    return call_original_namecall();
 }
 
 int namecall_hook(lua_State* L)
@@ -2392,35 +2357,6 @@ int namecall_hook(lua_State* L)
     if (error.Pending())
         error.Raise(L);
     return result;
-}
-
-static int namecall_cont(lua_State* L, int status)
-{
-    int savedNargs = 0;
-    {
-        const uint64_t generation = Shared::StateGeneration.load();
-        std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
-        auto it = g_namecallYieldNargs.find(L);
-        if (it != g_namecallYieldNargs.end())
-        {
-            auto& entries = it->second;
-            while (!entries.empty())
-            {
-                const NamecallYieldEntry e = entries.back();
-                entries.pop_back();
-                if (e.generation == generation)
-                {
-                    savedNargs = e.nargs;
-                    break;
-                }
-            }
-            if (entries.empty())
-                g_namecallYieldNargs.erase(it);
-        }
-    }
-    module::core::environment::c_http::check_http_error(L, status);
-    const int top = lua_gettop(L);
-    return (top > savedNargs) ? (top - savedNargs) : 0;
 }
 
 // Installed over the Instance userdata tag's direct namecall pointer so the
@@ -2643,8 +2579,13 @@ void initialize_hooks(lua_State* L)
         if (original_namecall == nullptr)
             original_namecall = namecall_closure->c.f;
         namecall_closure->c.f = namecall_hook;
-        if (namecall_closure->c.cont == nullptr)
-            namecall_closure->c.cont = namecall_cont;
+        // Keep the native __namecall closure's continuation slot untouched.
+        // Installing a continuation here made the VM call it after every
+        // ordinary synchronous namecall with the original arguments still on
+        // the stack, so the hook reported those arguments as return values
+        // (every call appeared to return its self Instance). The native
+        // closure has no continuation; the VM's yield path already returns
+        // resumed values via the standard no-cont callinfo handling.
 
         if (L->global && gameTag >= 0 && gameTag < UTAG_INTERNAL_LIMIT)
         {

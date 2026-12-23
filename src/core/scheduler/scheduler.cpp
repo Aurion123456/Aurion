@@ -43,6 +43,7 @@
 #include <lfunc.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <exception>
@@ -339,11 +340,12 @@ inline lua_State* GetLuaStateForInstance(uintptr_t sc)
 // sandboxed thread require a game module is flipped on only while one of our
 // own threads (identity 8) is inside require(), then restored to whatever it
 // was. Between calls the byte reads clear, so memory-sampling integrity checks
-// never see a lifted flag. The wrapper is a C function-pointer swap on the
-// shared `require` closure, so it survives yielding/deferred callbacks that a
-// per-thread Lua wrapper never saw, and it stays a C closure to reflection.
+// never see a lifted flag. Shadow `require` only in the executor's own global
+// table with a wrapper C closure; the client's shared require closure is never
+// modified because game module loads run through its native c.f/c.cont.
 static std::recursive_mutex g_RequireBypassMutex;
 static lua_CFunction g_OriginalRequireFunction = nullptr;
+static lua_Continuation g_OriginalRequireContinuation = nullptr;
 static uintptr_t g_RequireScriptContext = 0;
 
 // Per-call require state. A yieldable require suspends the outer Lua frame, so
@@ -367,7 +369,6 @@ struct RequirePassThroughEntry
 
 static std::unordered_map<lua_State*, std::vector<RequirePendingEntry>> g_RequirePending;
 static std::unordered_map<lua_State*, std::vector<RequirePassThroughEntry>> g_RequirePassThroughTops;
-static std::unordered_map<Closure*, lua_Continuation> g_RequireOriginalConts;
 static BOOLEAN* g_RequireBypassAddress = nullptr;
 static BOOLEAN g_RequireBypassOriginal = FALSE;
 static uint32_t g_RequireBypassActive = 0;
@@ -534,15 +535,15 @@ static void ResetScopedRequireState()
     g_RequireBypassOriginal = FALSE;
     g_RequirePending.clear();
     g_RequirePassThroughTops.clear();
-    g_RequireOriginalConts.clear();
     g_OriginalRequireFunction = nullptr;
+    g_OriginalRequireContinuation = nullptr;
     g_RequireScriptContext = 0;
 }
 
 // Runs when a require call either completes synchronously inside
 // lua_pcallyieldable or is resumed after a yield. Executor entries restore the
-// bypass byte first and propagate errors; game pass-through entries forward to
-// the original closure continuation (or emulate the null-continuation return).
+// bypass byte first and propagate errors; pass-through entries forward to the
+// original closure continuation (or emulate the null-continuation return).
 static int ScopedRequireContinuation(lua_State* L, int Status)
 {
     if (!L)
@@ -569,13 +570,7 @@ static int ScopedRequireContinuation(lua_State* L, int Status)
     bool HaveSavedTop = false;
     {
         std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
-        if (L->ci > L->base_ci && L->ci->func && ttisfunction(L->ci->func))
-        {
-            Closure* Self = clvalue(L->ci->func);
-            auto It = g_RequireOriginalConts.find(Self);
-            if (It != g_RequireOriginalConts.end())
-                OriginalCont = It->second;
-        }
+        OriginalCont = g_OriginalRequireContinuation;
         HaveSavedTop = PopRequirePassThroughLocked(L, FrameDepth, SavedTop);
     }
     if (OriginalCont)
@@ -599,24 +594,26 @@ static int ScopedRequireDispatch(lua_State* L)
         return 0;
     const int EntryDepth = CurrentRequireFrameDepth(L);
     const bool FromExecutor = L->userdata && L->userdata->Identity >= 8;
+
+    lua_CFunction Original = nullptr;
+    lua_Continuation OriginalCont = nullptr;
+    {
+        std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
+        Original = g_OriginalRequireFunction;
+        OriginalCont = g_OriginalRequireContinuation;
+    }
+    if (!Original)
+    {
+        lua_pushliteral(L, "require is unavailable");
+        lua_error(L);
+        return 0;
+    }
+
     if (!FromExecutor)
     {
-        // The require closure is shared with the game's script environments, so
-        // ordinary game calls land here too. Delegate straight to Roblox's C
-        // function: wrapping it in lua_pcall (which is not yieldable) made every
-        // module require fail with "thread is not yieldable". Our continuation
-        // forwards to the original closure continuation saved at install.
-        lua_CFunction Original = nullptr;
-        {
-            std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
-            Original = g_OriginalRequireFunction;
-        }
-        if (!Original)
-        {
-            lua_pushliteral(L, "require is unavailable");
-            lua_error(L);
-            return 0;
-        }
+        // Only the executor environment carries this wrapper; if a lowered
+        // identity or engine callback reaches it, delegate straight to
+        // Roblox's C function and hand any yield back to the VM untouched.
         const int Result = Original(L);
         if (Result < 0 || L->status == LUA_YIELD || L->status == SCHEDULED_REENTRY || L->status == LUA_BREAK)
         {
@@ -626,34 +623,16 @@ static int ScopedRequireDispatch(lua_State* L)
         return Result;
     }
 
-    lua_CFunction Original = nullptr;
-    lua_Continuation OriginalCont = nullptr;
-    Closure* Self = nullptr;
-    if (L->ci > L->base_ci && L->ci->func && ttisfunction(L->ci->func))
-        Self = clvalue(L->ci->func);
-    {
-        std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
-        Original = g_OriginalRequireFunction;
-        if (Self)
-        {
-            auto [It, Inserted] = g_RequireOriginalConts.try_emplace(Self, nullptr);
-            if (Inserted && Self->c.cont != ScopedRequireContinuation)
-                It->second = Self->c.cont;
-            OriginalCont = It->second;
-            Self->c.cont = ScopedRequireContinuation;
-        }
-    }
-    if (!Original)
-    {
-        lua_pushliteral(L, "require is unavailable");
-        lua_error(L);
-        return 0;
-    }
-
     {
         std::lock_guard<std::recursive_mutex> Lock(g_RequireBypassMutex);
         PushRequirePendingLocked(L, EntryDepth);
     }
+
+    // Call a clean copy of the wrapper closure carrying Roblox's original
+    // require function and continuation through the VM's yieldable pcall path.
+    Closure* Self = nullptr;
+    if (L->ci > L->base_ci && L->ci->func && ttisfunction(L->ci->func))
+        Self = clvalue(L->ci->func);
 
     const int Nargs = lua_gettop(L);
     lua_rawcheckstack(L, 1);
@@ -699,22 +678,23 @@ static void InstallScopedRequire(lua_State* L)
         Closure* Require = clvalue(luaA_toobject(L, -1));
         if (Require && Require->isC)
         {
-            if (Require->c.f == ScopedRequireDispatch)
-            {
-                // Re-installing on a state that already carries the wrapper must
-                // keep the original C function and continuation captured first.
-                auto [It, Inserted] = g_RequireOriginalConts.try_emplace(Require, nullptr);
-                if (Inserted && Require->c.cont != ScopedRequireContinuation)
-                    It->second = Require->c.cont;
-                Require->c.cont = ScopedRequireContinuation;
-            }
-            else
-            {
-                g_OriginalRequireFunction = Require->c.f;
-                g_RequireOriginalConts[Require] = Require->c.cont;
-                Require->c.f = ScopedRequireDispatch;
-                Require->c.cont = ScopedRequireContinuation;
-            }
+            g_OriginalRequireFunction = Require->c.f;
+            g_OriginalRequireContinuation = Require->c.cont;
+
+            // Shadow `require` in the executor's sandbox globals with a fresh
+            // C closure. The shared client closure stays byte-for-byte intact
+            // so ordinary game module loads keep their native C function and
+            // continuation, while executor scripts still get the scoped bypass.
+            Closure* Wrapper = luaF_newCclosure(L, Require->nupvalues, Require->env);
+            Wrapper->stacksize = Require->stacksize;
+            Wrapper->preload = Require->preload;
+            Wrapper->c.f = ScopedRequireDispatch;
+            Wrapper->c.cont = ScopedRequireContinuation;
+            Wrapper->c.debugname = Require->c.debugname;
+            for (int i = 0; i < Require->nupvalues; ++i)
+                setobj2n(L, &Wrapper->c.upvals[i], &Require->c.upvals[i]);
+            Closures::push_closure(L, Wrapper);
+            lua_setglobal(L, "require");
         }
     }
     lua_settop(L, Top);

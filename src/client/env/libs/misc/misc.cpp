@@ -830,6 +830,24 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
 }
 } // namespace Tovek
 
+// Roblox's engine capability word for a thread identity. Identity 6 (the
+// game-script identity executors expose) additionally needs bit 25 for
+// CoreGui/RobloxGui to resolve; without it game:GetService("CoreGui")
+// returns nil and sUNC fails gethui/RobloxGui checks. Keep WritePlayer and
+// the other engine denials intact, and reserve MaxCapabilities for identity
+// 8 because checkcaller keys on that exact word.
+constexpr uint64_t kCoreGuiCapability = 0x02000000ULL;
+
+uint64_t CapabilitiesForIdentity(int identity)
+{
+    if (identity >= 8)
+        return MaxCapabilities;
+    uint64_t caps = Roblox::GetCapabilities(&identity);
+    if (identity == 6)
+        caps |= kCoreGuiCapability;
+    return caps;
+}
+
 // Existing functions
 int SetIdentity(lua_State* L)
 {
@@ -837,7 +855,11 @@ int SetIdentity(lua_State* L)
     if (lua_type(L, 1) != LUA_TNUMBER)
         luaL_typeerrorL(L, 1, lua_typename(L, LUA_TNUMBER));
     int identity = (int)lua_tointeger(L, 1);
-    task_scheduler::SetThreadCapabilities(L, identity, identity == 8 ? MaxCapabilities : identity);
+    if (identity < 0)
+        identity = 0;
+    else if (identity > 8)
+        identity = 8;
+    task_scheduler::SetThreadCapabilities(L, identity, CapabilitiesForIdentity(identity));
     return 0;
 }
 int setthreadidentity(lua_State* L)
@@ -858,10 +880,10 @@ int setthreadidentity(lua_State* L)
     // Identity 8 keeps the executor's all-capabilities word: the high-byte
     // pattern checkcaller keys on and the gates that must always pass depend
     // on it. Every lower identity gets exactly the engine's capability set,
-    // or sUNC's capability-separation checks (identity 6 may not create a
-    // Player, identity 2 may not write GameplayPaused) pass when they must
-    // not.
-    uint64_t caps = identity >= 8 ? MaxCapabilities : Roblox::GetCapabilities(&identity);
+    // with only CoreGui bit 25 added at identity 6, so sUNC's
+    // capability-separation checks (identity 6 may not create a Player,
+    // identity 2 may not write GameplayPaused) pass when they must not.
+    const uint64_t caps = CapabilitiesForIdentity(identity);
     L->userdata->Identity = identity;
     L->userdata->Capabilities = caps;
 

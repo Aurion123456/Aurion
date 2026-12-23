@@ -1,0 +1,495 @@
+[FLog::Output] All use of Roblox services must comply with Roblox's Terms of Use, Privacy Policy, Community Standards, and applicable laws. Processing of User personal information is limited to the purposes expressly permitted therein.
+2026-12-23T15:40:34.041Z,0.041450,0748,6,Warning [FLog::RobloxStarter] Starting module: Logging
+2026-12-23T15:40:34.041Z,0.041450,0748,6,Warning [FLog::RobloxStarter] Starting module: Network
+2026-12-23T15:40:34.041Z,0.041450,0748,6,Warning [FLog::RobloxStarterNetworkStarterModule] userAgent: Roblox/WinInetRobloxApp/0.751.0.7511602 (GlobalDist; RobloxDirectDownload)
+2026-12-23T15:40:34.041Z,0.041450,0748,6,Warning [FLog::RobloxStarter] Roblox stage ReadyForFlagFetch completed
+2026-12-23T15:40:34.042Z,0.042450,0748,6 [FLog::Output] RobloxChannel has been set to ztestthreadconvertpccontrol
+2026-12-23T15:40:34.042Z,0.042450,0748,6,Info [FLog::UpdateController] UpdateController: versionQueryUrl: https://clientsettingscdn.roblox.com/v2/client-version/WindowsPlayer/channel/ztestthreadconvertpccontrol
+2026-12-23T15:40:34.042Z,0.042450,0748,6,Info [FLog::UpdateController] WindowsUpdateController: updaterFullPath: C:\Users\Admin\AppData\Local\Roblox\Versions\version-c1f9d027352b4852\RobloxPlayerInstaller.exe
+2026-12-23T15:40:34.042Z,0.042450,0170,6,Info [FLog::UpdateController] Update check thread started
+2026-12-23T15:40:34.042Z,0.042450,0170,6,Info [FLog::UpdateController] Checking if updater exists at C:\Users\Admin\AppData\Local\Roblox\Versions\version-c1f9d027352b4852\RobloxPlayerInstaller.exe. Returning true
+2026-12-23T15:40:34.043Z,0.043450,196c,6,Warning [FLog::RobloxStarter] Starting module: FlagFetching
+2026-12-23T15:40:34.043Z,0.043450,196c,6,Warning [FLog::FlagFetchingStarterModule] Starting FlagFetchingStarterModule
+2026-12-23T15:40:34.043Z,0.043450,196c,6,Warning [FLog::FlagFetchingStarterModule] Fetching and loading flags from CDN
+2026-12-23T15:40:34.043Z,0.043450,196c,6,Warning [FLog::FlagFetchingStarterModule] Fetching flags from CDN, attempt: 0
+2026-12-23T15:40:34.043Z,0.043450,196c,6,Warning [FLog::Output] settingsUrl: https://clientsettingscdn.roblox.com/v2/settings-compressed/application/PCDesktopClient/bucket/ztestthreadconvertpccontrol/749afc932788ca787d1c467f43d2724de0fdc3542d41c75e5e91e2a554c62fb8.dcz
+2026-12-23T15:40:34.205Z,0.205067,196c,6,Warning [FLog::FlagFetchingStarterModule] Successfully loaded flags
+2026-12-23T15:40:34.209Z,0.209103,0748,6,Debug [FLog::UpdateController] channel: "ztestthreadconvertpccontrol", timestamp: 1798040249, json: {"version":"0.751.0.7511602","clientVersionUpload":"version-c1f9d027352b4852","bootstrapperVersion":"","forceInstall":false}
+2026-12-23T15:40:34.209Z,0.209103,0748,6,Info [FLog::UpdateController] Cache valid (3 minutes old)
+2026-12-23T15:40:34.209Z,0.209103,0748,6,Debug [FLog::UpdateController] Burned UpdateController cache
+2026-12-23T15:40:34.209Z,0.209103,0748,6,Debug [FLog::UpdateController] Loaded UpdateController cache: {"version":"0.751.0.7511602","clientVersionUpload":"version-c1f9d027352b4852","bootstrapperVersion":"","forceInstall":false}, 1798040249
+2026-12-23T15:40:34.210Z,0.210111,0748,6,Info [FLog::CrashReportLog] added file C:\Users\Admin\AppData\Local\Roblox\logs\0.751.0.7511602_20261223T154034Z_Player_1DD84_last.log as attachment 0.751.0.7511602_20261223T154034Z_Player_1DD84_last.log
+2026-12-23T15:40:34.217Z,0.217174,0748,6 [FLog::LogWin32BTId] LogWin32BTId, App, cookie Native => Engine set RBXEventTrackerV2 as CreateDate=12/21/2026 12:55:40&rbxuid=7868780020&browserid=1797878939089002
+2026-12-23T15:40:34.224Z,0.224953,0748,6,Warning [FLog::Systray] Tray treatment is ON)
+2026-12-23T15:40:34.224Z,0.224953,0748,6,Warning [FLog::Systray] In Tray ELT Treatment group
+2026-12-23T15:40:34.224Z,0.224953,0748,6,Info [FLog::Systray] Systray initialized in async mode
+2026-12-23T15:40:34.224Z,0.224953,0b8c,6,Info [FLog::WndProcessCheck] waitForNewPlayerProcess new waiting for mutex result is 0X000000, ERROR The operation completed successfully.
+2026-12-23T15:40:34.225Z,0.225949,0b8c,6,Info [FLog::WndProcessCheck] WindowsAppReloadTelemetry MutexWaitResultLoopUpdate
+2026-12-23T15:40:34.225Z,0.225949,0748,6,Info [FLog::UpdateController] Using cached update check values.
+2026-12-23T15:40:34.225Z,0.225949,0748,6,Warning [FLog::Output] FLog::DebugDurationLogging milestone:[process_boot_to_main_duration], duration:[953]
+2026-12-23T15:40:34.227Z,0.227941,0748,6 [FLog::Output] DUAR is on.
+2026-12-23T15:40:34.227Z,0.227941,0748,6,Warning [FLog::RobloxStarter] Starting module: AppRemoteCheck
+2026-12-23T15:40:34.229Z,0.229934,0748,6 [FLog::Output] No launchtime argument, Logging experience_launch_begin with current time.
+2026-12-23T15:40:34.231Z,0.231926,0748,6 [FLog::LogWin32BTId] LogWin32BTId, App, cookie Native => Engine set RBXEventTrackerV2 as CreateDate=12/21/2026 12:55:40&rbxuid=7868780020&browserid=1797878939089002
+2026-12-23T15:40:34.231Z,0.231926,0748,6,Warning [FLog::AppRemoteCheckStarterModule] No BTID override detected.
+2026-12-23T15:40:34.231Z,0.231926,0748,6,Warning [FLog::AppRemoteCheckStarterModule] AppRemoteCheckStarterModule started
+2026-12-23T15:40:34.233Z,0.233919,0748,6,Warning [FLog::AppRemoteCheckStarterModule] AppRemoteCheckStarterModule finished: stage = 2, BTID = 1797878939089002, upgradeStatus = 3.
+2026-12-23T15:40:34.233Z,0.233919,0748,6 [FLog::LogWin32BTId] LogWin32BTId, App, cookie Engine => Native set RBXEventTrackerV2 as CreateDate=12/21/2026 12:55:40&rbxuid=7868780020&browserid=1797878939089002
+2026-12-23T15:40:34.233Z,0.233919,0748,6,Warning [FLog::RobloxStarter] AppRemoteCheck module completed
+2026-12-23T15:40:34.233Z,0.233919,0748,6,Warning [FLog::RobloxStarter] Starting module: GlobalInstance
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Critical [DFLog::Mimalloc] Mimalloc integration detected, settings:
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Critical [DFLog::Mimalloc] mi_option_show_errors=1
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_show_stats=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_verbose=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_eager_commit=1
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_arena_eager_commit=2
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_purge_decommits=1
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_allow_large_os_pages=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_reserve_huge_os_pages=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_reserve_huge_os_pages_at=-1
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_reserve_os_memory=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_deprecated_segment_cache=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_deprecated_page_reset=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_abandoned_page_purge=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_purge_delay=1000
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_deprecated_segment_reset=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_eager_commit_delay=1
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_use_numa_nodes=0
+2026-12-23T15:40:34.250Z,0.250855,0748,6,Info [DFLog::Mimalloc] mi_option_disallow_os_alloc=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_os_tag=100
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_max_errors=32
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_max_warnings=32
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_deprecated_max_segment_reclaim=10
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_destroy_on_exit=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_arena_reserve=1048576
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_arena_reserve_max=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_commit_retry_on_oom=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_retire_cycles=16
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_retire_max_size=-1
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_arena_purge_mult=1
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_deprecated_purge_extend_delay=1
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_disallow_arena_alloc=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_retry_on_oom=400
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_visit_abandoned=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_guarded_min=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_guarded_max=1073741824
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_guarded_precise=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_guarded_sample_rate=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_guarded_sample_seed=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_generic_collect=10000
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_reclaim_on_free=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_full_retain=2
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_max_candidates=4
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_medium_shared_heaps=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_shared_heap_min_size=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_max_vabits=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_pagemap_commit=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_commit_on_demand=0
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_max_reclaim=-1
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_page_cross_thread_max_reclaim=32
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Info [DFLog::Mimalloc] mi_option_palette_drain_budget=32
+2026-12-23T15:40:34.251Z,0.251851,0748,6,Critical [FLog::Output] Build system id: 2
+2026-12-23T15:40:34.253Z,0.253844,0748,6,Info [DFLog::RbxTransportIoLibContext] RbxTransport I/O backend chosen: sys
+2026-12-23T15:40:34.253Z,0.253844,0748,6,Info [FLog::AppMemUsageStatus] 923286370
+2026-12-23T15:40:34.258Z,0.258825,2844,12 [DFLog::HttpTraceError] HttpResponse(#1 0x1b819b915f0) time:217.2ms (net:205.8ms timeInRetryQueue:0.0ms)status:404 Not Found bodySize:0 url:{ "https://apis.roblox.com/" } ip:128.116.13.3 external:1 numberOfTimesRetried:0
+2026-12-23T15:40:34.258Z,0.258825,2844,12 [DFLog::HttpTraceError] HttpResponse(#2 0x1b819b91cf0) time:217.3ms (net:206.0ms timeInRetryQueue:0.0ms)status:404 Not Found bodySize:0 url:{ "https://apis.roblox.com/" } ip:128.116.13.3 external:1 numberOfTimesRetried:0
+2026-12-23T15:40:34.266Z,0.266795,0748,6 [FLog::Output] *******
+** Validated reflection database in 11.955036 ms, found 8099 entries with the following skipped: 0 enums, 0 properties, 0 functions, 0 events, 0 callbacks, 0 classes.
+*******
+
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Info [FLog::TombstoneCache] [FlagCache] Tombstone 1, expiry 360, holdout false, channel 'ztestthreadconvertpccontrol', read from file: C:\Users\Admin\AppData\Local\Temp\Roblox\cache\tombstone.dat
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Info [FLog::TombstoneCache] [FlagCache] Setting holdout experiment state to: false
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Warning [FLog::LocalStorageHandler] Not available on the current platform.
+2026-12-23T15:40:34.267Z,0.267792,0748,6 [FLog::ClientRunInfo] RobloxGitHash: 14b5dc1303ea41a7f2177b159013105100146338
+2026-12-23T15:40:34.267Z,0.267792,0748,6 [FLog::ClientRunInfo] The base url is http://www.roblox.com/
+2026-12-23T15:40:34.267Z,0.267792,0748,6 [FLog::ClientRunInfo] The channel is ztestthreadconvertpccontrol
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Info [DFLog::SystemDialogHandler] Platform handler was instanced.
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Info [DFLog::AppPlatformQoSEmergency] AppPlatformQoSEmergencyHandler was instanced.
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Warning [FLog::RobloxStarter] GlobalInstance module completed
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Warning [FLog::RobloxStarter] All PreDM modules completed
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Info [DFLog::DesignFoundationsWin32] Win32DesignFoundationsImpl: registering platform implementation
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Info [FLog::DesignFoundationsCore] setPlatformImpl: registering platform implementation.
+2026-12-23T15:40:34.267Z,0.267792,0748,6,Warning [FLog::RobloxStarter] RobloxStarter destroyed
+2026-12-23T15:40:34.268Z,0.268788,2844,12 [DFLog::HttpTraceError] HttpResponse(#3 0x1b819b923f0) time:226.9ms (net:215.6ms timeInRetryQueue:0.0ms)status:404 Not Found bodySize:0 url:{ "https://apis.roblox.com/" } ip:128.116.13.3 external:1 numberOfTimesRetried:0
+2026-12-23T15:40:34.270Z,0.270780,0748,6 [FLog::Warning] WebView2, cannot report without a btid
+2026-12-23T15:40:34.274Z,0.274765,0748,6,Info [FLog::WindowsNativeAdsProtocol] Creating WindowsNativeAdsImpl instance
+2026-12-23T15:40:34.274Z,0.274765,0748,6,Warning [FLog::RobloxStarter] Starting module: DataModel
+2026-12-23T15:40:34.274Z,0.274765,0748,6 [FLog::SingleSurfaceApp] initializeWithAppStarter
+2026-12-23T15:40:34.274Z,0.274765,0748,6 [FLog::SingleSurfaceApp] initializeSingleton
+2026-12-23T15:40:34.275Z,0.275762,2844,12 [DFLog::HttpTraceError] HttpResponse(#4 0x1b819b92af0) time:234.0ms (net:222.7ms timeInRetryQueue:0.0ms)status:404 Not Found bodySize:0 url:{ "https://apis.roblox.com/" } ip:128.116.13.3 external:1 numberOfTimesRetried:0
+2026-12-23T15:40:34.276Z,0.276758,0748,6 [FLog::Output] Evaluating deferred inferred crashes
+2026-12-23T15:40:34.277Z,0.277754,0170,6,Debug [FLog::UpdateController] version response: {"version":"0.751.0.7511602","clientVersionUpload":"version-c1f9d027352b4852","bootstrapperVersion":"","forceInstall":false}
+2026-12-23T15:40:34.277Z,0.277754,0170,6,Debug [FLog::UpdateController] Wrote UpdateController cache to AppStorage; json: {"version":"0.751.0.7511602","clientVersionUpload":"version-c1f9d027352b4852","bootstrapperVersion":"","forceInstall":false}, channel: "ztestthreadconvertpccontrol"
+2026-12-23T15:40:34.278Z,0.278750,0170,6,Info [FLog::UpdateController] Update check thread: updateRequired FALSE
+2026-12-23T15:40:34.279Z,0.279747,0748,6 [FLog::SingleSurfaceApp] setStage: (stage:Native)
+2026-12-23T15:40:34.279Z,0.279747,0748,6,Warning [FLog::SingleSurfaceApp] instantiate controllers
+2026-12-23T15:40:34.279Z,0.279747,0748,6 [FLog::SurfaceController] SurfaceController[_:1]::SurfaceController, count: 1
+2026-12-23T15:40:34.279Z,0.279747,0748,6,Warning [FLog::SingleSurfaceApp] instantiate experience coordinator
+2026-12-23T15:40:34.280Z,0.280743,0748,6,Warning [FLog::DataModelStarterModule] Launching Lua App
+2026-12-23T15:40:34.280Z,0.280743,0748,6 [FLog::SingleSurfaceApp] initializeLuaAppWithLoggedInUser: (stage:Native).
+2026-12-23T15:40:34.280Z,0.280743,0748,6 [FLog::SingleSurfaceApp] applyLocale
+2026-12-23T15:40:34.281Z,0.281739,0748,100 [FLog::DataModelPatchConfigurer] [_UniversalAppPatch] Load configs for user key: app:1847598975252865807
+2026-12-23T15:40:34.282Z,0.282735,2758,100 [FLog::DataModelPatchConfigurer] [_UniversalAppPatch] Retrieving patch
+2026-12-23T15:40:34.282Z,0.282735,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch Local Patch DataModelPatchConfig : type=2, assetId=118593852151835, assetVersion=19672, maxAppVersion=751, localAssetURI=rbxasset://models/UniversalApp/UniversalApp.rbxm
+2026-12-23T15:40:34.282Z,0.282735,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: config: 118593852151835.19672
+2026-12-23T15:40:34.282Z,0.282735,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: numAttemptsRemaining: 1
+2026-12-23T15:40:34.282Z,0.282735,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatchFromConfig: contentId=rbxasset://models/UniversalApp/UniversalApp.rbxm
+2026-12-23T15:40:34.282Z,0.282735,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: get patch from content provider for Model
+2026-12-23T15:40:34.282Z,0.282735,2758,6,Warning [DFLog::RbxmFileManager] LocalStorageManager is not available.
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello world, CLI-208683!
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello world, CLI-207485!
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello again, world 206748!
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello world CLI-206426!
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello World! from CLI-206127
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello World! CLI210530
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello World CLI-212185!
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello World! CLI-222132
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello World CLI-226375
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello World! CLI-226477
+2026-12-23T15:40:34.284Z,0.284728,0748,6,Warning [FLog::Output] Hello World? CLI-238857
+2026-12-23T15:40:34.292Z,0.292698,2758,100 [FLog::DataModelPatchConfigurer] deserializeAndVerifyPatch with blake3
+2026-12-23T15:40:34.440Z,0.440865,2844,6,Info [FLog::PerformanceControlIXP] Is device exposed to experiments: false
+2026-12-23T15:40:34.526Z,0.526619,0748,6 [FLog::SingleSurfaceApp] setStage: (stage:InitializedLuaApp)
+2026-12-23T15:40:34.526Z,0.526619,0748,6 [FLog::SingleSurfaceApp] startLuaApp: (stage:InitializedLuaApp).
+2026-12-23T15:40:34.526Z,0.526619,0748,6 [FLog::SingleSurfaceApp] returnToLuaApp: (stage:InitializedLuaApp).
+2026-12-23T15:40:34.526Z,0.526619,0748,6 [FLog::SingleSurfaceApp] returnToLuaAppInternal: ... App has been initialized, returning from game.
+2026-12-23T15:40:34.526Z,0.526619,0748,6 [FLog::SurfaceController] [_:1]::replaceDataModel: (stage:0, window = 0x1505fa) [tid:0x000748]
+2026-12-23T15:40:34.526Z,0.526619,0748,6,Warning [FLog::Graphics] RenderView created[1]
+Info: DataModel Loading rbxasset://places/Mobile.rbxl
+2026-12-23T15:40:34.532Z,0.532601,0748,6 [FLog::Graphics] Adapter[0] info: Description=AMD Radeon RX 7800 XT, VendorId=0x1002, DeviceId=0x747e, DedicatedVideoMemory=17179869184, DedicatedSystemMemory=0, SharedSystemMemory=8589934592
+2026-12-23T15:40:34.532Z,0.532601,0748,6 [FLog::Graphics] Adapter[1] info: Description=AMD Radeon RX 7800 XT, VendorId=0x1002, DeviceId=0x747e, DedicatedVideoMemory=17179869184, DedicatedSystemMemory=0, SharedSystemMemory=8589934592
+2026-12-23T15:40:34.532Z,0.532601,0748,6 [FLog::Graphics] Adapter[2] info: Description=AMD Radeon RX 7800 XT, VendorId=0x1002, DeviceId=0x747e, DedicatedVideoMemory=17179869184, DedicatedSystemMemory=0, SharedSystemMemory=8589934592
+2026-12-23T15:40:34.532Z,0.532601,2758,6,Info [FLog::TestServiceLog] [onServiceProvider] DebugUTPLauncherWebSocketUri='' wsOptIn=0
+2026-12-23T15:40:34.532Z,0.532601,2758,6,Info [FLog::TestServiceLog] [onServiceProvider] this=0x1b824b240d0 dm=0x1b81aecf0d0 wsOptIn=0 isStudio=0 isServer=0 isPlayClient=0 isNonNetworkEdit=1
+2026-12-23T15:40:34.551Z,0.551543,2758,6,Info [FLog::ExtractPackageDefinition] No captured package definitions to restore
+2026-12-23T15:40:34.551Z,0.551543,2758,100 [FLog::DataModelPatchConfigurer] OTAPollingEnabled set to: false
+2026-12-23T15:40:34.590Z,0.590426,0748,6,Warning [FLog::Graphics] VRAM Local Budget: 3611324416 bytes, CurrentUsage: 2228224 bytes.
+2026-12-23T15:40:34.590Z,0.590426,0748,6,Warning [FLog::Graphics] VRAM Non Local Budget: 3547599668 bytes, CurrentUsage: 1777664 bytes.
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [FLog::Graphics] D3D11 Adapter: AMD Radeon(TM) RX 6500M
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [FLog::Graphics] D3D11 Adapter: Vendor 1002 Device 743f VRAM 4051 RAM 3759
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: ThreadSafe 0 Framebuffer 1 FpFramebuffer 1 Shaders 1 Compute 1 Instancing 1 PerInstanceStream 1 ConstBuffers 1
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Framebuffer: MRT 8 MSAA 8 Stencil 1
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Framebuffer: Depth16 1 Depth24 1 DepthFloat 1 DepthClamp 1
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Border Color 1
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Texture: RGB10A2 1 RG11B10F 1 R16I 1
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Texture: BC6H 1 ASTC HDR 0
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Texture: DXT 1 PVR 0 ETC1 0 ETC2 0 Half 1
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Texture: 3D 1 Array 1 Depth 1 MSAA 1 MSAAFP16 0
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Texture: NPOT 1 PartialMips 1 CubeMipGen 1 CubeFramebuffer 1
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: Texture: Size 16384 Units 32 VertexUnits 16
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: ConstantBufferSize 65536
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: isAppleGPU 0
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: 32bIdx 1 Memoryless 0
+2026-12-23T15:40:34.611Z,0.611363,0748,6 [channel] Caps: RTFlip 0 MinusOneToOneDepth 0
+2026-12-23T15:40:34.625Z,0.625522,0748,6,Warning [FLog::Graphics] D3D11: GfxCardName AMD Radeon(TM) RX 6500M GfxCardVendor 1002 GfxFeatureLevel D3D11.1
+2026-12-23T15:40:34.625Z,0.625522,0748,6 [FLog::Graphics] Video memory size: 2147483648
+2026-12-23T15:40:34.681Z,0.681461,2844,12 [DFLog::HttpTraceError] HttpResponse(#10 0x1b819b938f8) time:474.2ms (net:474.1ms timeInRetryQueue:0.0ms)status:403  bodySize:263 url:{ "https://setup.rbxcdn.com/benchmark-configs/0a09d51ab4d20fff98bcd850f41e3b08b422c3cc81f5ca743b9cf39e048d08f0.json" } ip:184.25.102.145 external:0 numberOfTimesRetried:0
+2026-12-23T15:40:35.016Z,1.016982,0748,6,Warning [FLog::Graphics] Loaded 4060 shaders from pack d3d11 variant default (34384672 bytes)
+2026-12-23T15:40:35.016Z,1.016982,0748,6,Warning [FLog::Graphics] Compiled 1361 shaders in 391 ms
+2026-12-23T15:40:35.020Z,1.020981,0748,6,Warning [FLog::Graphics] TM2: maxCloudAssetDimension: 4096
+2026-12-23T15:40:35.020Z,1.020981,0748,6,Warning [FLog::Graphics] Using TexturePackGenerator.
+2026-12-23T15:40:35.020Z,1.020981,0748,6,Warning [FLog::Graphics] LightGrid is unified
+2026-12-23T15:40:35.046Z,1.046071,1218,6 [FLog::SessionTransitionFSM] Initialized.
+2026-12-23T15:40:35.048Z,1.048072,0748,6,Warning [FLog::Graphics] DRS init: deviceKey=PC:AMD Radeon(TM) RX 6500M: deviceDenied=false fullSizeFramebufferDenied=false canUseHighDPIFullFB=true
+2026-12-23T15:40:35.050Z,1.050073,1218,6,Warning [DFLog::DMNotificationMonitor] DM notification received. Type 10
+2026-12-23T15:40:35.059Z,1.059078,1218,6,Info [DFLog::DesignFoundationsWin32] Win32DesignFoundationsImpl: onTokensCleared, 0 callbacks
+2026-12-23T15:40:35.062Z,1.062080,0748,6 [FLog::SurfaceController] SurfaceController::disableVR
+2026-12-23T15:40:35.062Z,1.062080,0748,6,Warning [FLog::SurfaceController] SurfaceController[_:1]::initialize
+2026-12-23T15:40:35.062Z,1.062080,0748,6 [FLog::SurfaceController] SurfaceController[_:1]::start dataModel(000001B82571CAD0)
+2026-12-23T15:40:35.062Z,1.062080,0748,6 [FLog::SurfaceController] SurfaceController::RenderJob[_:1]::RenderJob
+2026-12-23T15:40:35.062Z,1.062080,0748,6 [FLog::SurfaceController] SurfaceController[_:1]::run dataModel(000001B82571CAD0)
+2026-12-23T15:40:35.062Z,1.062080,0748,6 [FLog::SingleSurfaceApp] setStage: (stage:LuaApp)
+2026-12-23T15:40:35.062Z,1.062080,0748,6 [FLog::SingleSurfaceApp] userDidLogin
+2026-12-23T15:40:35.062Z,1.062080,0748,6 [FLog::SingleSurfaceApp] applyLocale
+2026-12-23T15:40:35.062Z,1.062080,2758,6 [FLog::Output] Begin machine id check
+2026-12-23T15:40:35.062Z,1.062080,0748,6,Warning [FLog::RobloxStarter] RobloxStarter destroyed
+2026-12-23T15:40:35.062Z,1.062080,0748,6,Warning [FLog::RobloxStarter] RobloxStarter destroyed
+2026-12-23T15:40:35.093Z,1.093098,1218,6,Info [DFLog::RbxTransportIoLibContext] RbxTransport I/O backend chosen: sys
+2026-12-23T15:40:35.179Z,1.179233,1218,6 [FLog::SurfaceController] SurfaceController::RenderJob::stepDataModelJob: No DM yet. Continue...
+2026-12-23T15:40:35.179Z,1.179233,0748,6 [FLog::SurfaceController] SurfaceController::RenderJob::scheduleRender: No data model. Bind workspace now...
+2026-12-23T15:40:35.179Z,1.179233,0748,6,Warning [FLog::Graphics] TM2: maxCloudAssetDimension: 4096
+2026-12-23T15:40:35.181Z,1.181222,0748,6,Warning [FLog::Graphics] DTM: Harmony V3 tunable 'DTM texture memory' is not allowlisted; EditableImage memory-pressure handling is disabled.
+2026-12-23T15:40:35.187Z,1.187191,0748,6,Info [DFLog::VideoScreenCaptureService] Checking GPU AMD Radeon(TM) RX 6500M against blacklist  for all captures
+2026-12-23T15:40:35.187Z,1.187191,0748,6,Info [FLog::D3D11SwapChain] validate: resize triggered swapChain=0x1b81bea7400 dims=1920x1080 hasFB=true
+2026-12-23T15:40:35.187Z,1.187191,0748,6,Info [FLog::D3D11SwapChain] validate: gpu=AMD Radeon(TM) RX 6500M
+2026-12-23T15:40:35.187Z,1.187191,0748,6,Info [FLog::D3D11SwapChain] resizeWindowData: swapChain=0x1b81bea7400 windowHandle=0x1505fa dims=1920x1080
+2026-12-23T15:40:35.187Z,1.187191,0748,6,Info [FLog::D3D11SwapChain] resizeSwapchain: ResizeBuffers explicit 1920x1080 swapChain=0x1b81bea7400
+2026-12-23T15:40:35.188Z,1.188186,0748,6 [FLog::Graphics] Future is bright shadows
+2026-12-23T15:40:35.191Z,1.191170,0748,6 [FLog::Graphics] LayeredClothingMode updated: LC=1 HSR=1
+2026-12-23T15:40:35.192Z,1.192165,0748,6 [FLog::Graphics] Terrain TextureArray 512x512, arraySize: 37, mip: 10
+2026-12-23T15:40:35.202Z,1.202113,0748,6 [FLog::Graphics] SceneManager: resizing main targets to 1920x1080
+2026-12-23T15:40:35.209Z,1.209076,2758,6,Warning [DFLog::DMNotificationMonitor] DM notification received. Type 10
+2026-12-23T15:40:35.211Z,1.211066,278c,6,Critical [DFLog::RbxStorage] RbxStorage::init [DONE] name: MultiCache(TelemetryCache(SqliteCache+TelemetryCache(FileCache(temp))), TelemetryCache(FileCache(perm)), TelemetryCache(FileCache(session_scoped))), duration: 12.932 ms, dbOpenCount: 200, dbFileSize: 41.488 MiB
+2026-12-23T15:40:35.211Z,1.211066,05bc,6 [FLog::Error] Asset (Image) "rbxthumb://type=AvatarHeadShot&id=&w=48&h=48&filters=circular&includebackground=true&includeprofileframe=true" load failed: Error parsing batch thumbnail request, invalid format
+2026-12-23T15:40:35.281Z,1.281697,0274,6,Info [DFLog::RbxTransportStunPopProbe] TURN seed: 27 PoPs (carried 0, fresh 27)
+2026-12-23T15:40:35.302Z,1.302850,2758,6 [FLog::Output] Flag AppThemeHalloween2026 referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.302Z,1.302850,2758,6 [FLog::Output] Flag AppThemeHalloween2026ForAll referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.302Z,1.302850,2758,6 [FLog::Output] Flag HomepagePromptsHalloween2026Theme referenced from Lua isn't defined in C++ code
+Warning: [Roblox][CorePackages.LuauForgeChunks.bundled] SduiCapabilities: ignored 0 invalid runtime flag names and 3 unreadable flags
+2026-12-23T15:40:35.332Z,1.332237,0748,6 [FLog::Error] Asset (Image) "rbxthumb://type=AvatarHeadShot&id=&w=48&h=48&filters=circular&includebackground=true&includeprofileframe=true" load failed: Temp read failed.
+2026-12-23T15:40:35.407Z,1.407217,1d58,6 [FLog::Error] Asset (Image) "rbxthumb://type=AvatarHeadShot&id=0&w=48&h=48&filters=circular&includebackground=true&includeprofileframe=true" load failed: The requested Ids are invalid, of an invalid type or missing.
+2026-12-23T15:40:35.410Z,1.410216,1218,6,Warning [DFLog::DMNotificationMonitor] DM notification received. Type 10
+2026-12-23T15:40:35.410Z,1.410216,1218,6,Warning [DFLog::DMNotificationMonitor] DM notification received. Type 10
+2026-12-23T15:40:35.500Z,1.500891,1218,6 [FLog::Output] Flag AppThemeHalloween2026 referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.500Z,1.500891,1218,6 [FLog::Output] Flag AppThemeHalloween2026ForAll referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.500Z,1.500891,1218,6 [FLog::Output] Flag HomepagePromptsHalloween2026Theme referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.506Z,1.506879,1218,6 [FLog::Output] Flag AppThemeHalloween2026 referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.506Z,1.506879,1218,6 [FLog::Output] Flag AppThemeHalloween2026ForAll referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.506Z,1.506879,1218,6 [FLog::Output] Flag HomepagePromptsHalloween2026Theme referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.575Z,1.575259,1218,6 [FLog::Output] Flag AppThemeHalloween2026 referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.575Z,1.575259,1218,6 [FLog::Output] Flag AppThemeHalloween2026ForAll referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.575Z,1.575259,1218,6 [FLog::Output] Flag HomepagePromptsHalloween2026Theme referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:35.581Z,1.581229,1218,100 [FLog::DataModelPatchConfigurer] [_UniversalAppPatch] Update OTA config
+2026-12-23T15:40:35.582Z,1.582224,1218,100 [FLog::DataModelPatchConfigurer] [_InExperiencePatch] Load configs for user key: app:1847598975252865807
+2026-12-23T15:40:35.582Z,1.582224,1218,100 [FLog::DataModelPatchConfigurer] [_InExperiencePatch] Update OTA config
+2026-12-23T15:40:35.583Z,1.583218,1218,6,Info [DFLog::FlagCache] [FlagCache] Writing pending flag cache to disk
+2026-12-23T15:40:35.584Z,1.584213,1d58,6,Info [DFLog::FlagCache] [FlagCache] writeFlagCache: Writing flag cache file to : C:\Users\Admin\AppData\Local\Temp\Roblox\cache\flag_cache.dat
+2026-12-23T15:40:35.584Z,1.584213,1d58,6,Debug [DFLog::FlagCache] [FlagCache] writeFlagCache: Wrote signatureSize: 88
+2026-12-23T15:40:35.584Z,1.584213,1d58,6,Debug [DFLog::FlagCache] [FlagCache] writeFlagCache: Wrote signature of length 88. Signature: Qn/Z...
+2026-12-23T15:40:35.584Z,1.584213,1d58,6,Debug [DFLog::FlagCache] [FlagCache] writeFlagCache: Wrote compression type: 0
+2026-12-23T15:40:35.584Z,1.584213,1d58,6,Info [DFLog::FlagCache] [FlagCache] writeFlagCache: Writing uncompressed flag cache data
+2026-12-23T15:40:35.585Z,1.585208,1d58,6,Info [DFLog::FlagCache] [FlagCache] writeFlagCache: Successfully wrote 1615607 bytes to file: C:\Users\Admin\AppData\Local\Temp\Roblox\cache\flag_cache.dat, time: 0.994899999996024ms
+2026-12-23T15:40:35.585Z,1.585208,2758,6,Info [FLog::TombstoneCache] [FlagCache] Tombstone 1, expiry time 360, holdout false, channel 'ztestthreadconvertpccontrol', written to file: C:\Users\Admin\AppData\Local\Temp\Roblox\cache\tombstone.dat
+2026-12-23T15:40:35.662Z,1.662650,1218,6,Warning [DFLog::RbxmFileManager] LocalStorageManager is not available.
+Warning: [Roblox][CorePackages.Packages._Index.Promise.Promise] When returning a Promise from andThen, extra arguments are discarded! See:
+
+CorePackages.Packages._Index.Promise.Promise:2045 function retryWithDelay
+CorePackages.LuauForgeChunks.bundled:921702 function fetchCampaignEligibility
+CorePackages.LuauForgeChunks.bundled:935294 function startStandardAppSecondClassPagePreloadOperations
+CorePackages.LuauForgeChunks.bundled:935383
+CorePackages.LuauForgeChunks.bundled:822 function fire
+CorePackages.LuauForgeChunks.bundled:262899 function setInteractive
+CorePackages.LuauForgeChunks.bundled:1085194
+
+2026-12-23T15:40:35.695Z,1.695678,0748,6 [FLog::Error] Asset (Image) "rbxthumb://type=AvatarHeadShot&id=&w=48&h=48&filters=circular&includebackground=true&includeprofileframe=true" load failed: Temp read failed.
+Warning: [Roblox][CorePackages.LuauForgeChunks.bundled] HTTP error url:`https://apis.roblox.com/attribution/v1/events/post-authentication`
+Warning: [Roblox][CorePackages.LuauForgeChunks.bundled] HTTP error code:`nil`
+Warning: [Roblox][CorePackages.LuauForgeChunks.bundled] HTTP error body:`nil`
+2026-12-23T15:40:35.699Z,1.699681,1d58,6,Info [FLog::Systray] Auto startup is enabled
+2026-12-23T15:40:35.712Z,1.712692,0748,6 [FLog::LogWin32BTId] LogWin32BTId, App, cookie Engine => Native set RBXEventTrackerV2 as CreateDate=12/21/2026 12:55:40&rbxuid=7868780020&browserid=1797878939089002
+2026-12-23T15:40:35.714Z,1.714693,0748,6 [FLog::SingleSurfaceApp] launchUGCGame: (stage:LuaApp).
+2026-12-23T15:40:35.714Z,1.714693,0748,6 [FLog::SingleSurfaceApp] launchUGCGameInternal
+2026-12-23T15:40:35.718Z,1.718696,1d58,6,Info [FLog::Systray] Show the tray icon
+2026-12-23T15:40:35.729Z,1.729570,0748,6 [FLog::SingleSurfaceApp] applyLocale
+2026-12-23T15:40:35.730Z,1.730570,0748,6,Warning [FLog::UgcExperienceController] UgcExperienceController: stop: Did not start due to state.
+2026-12-23T15:40:35.730Z,1.730570,0748,6,Warning [FLog::UgcExperienceController] UgcExperienceController: finalize: Did not finalize due to state.
+2026-12-23T15:40:35.730Z,1.730570,0748,6,Info [FLog::UgcExperienceController] UgcExperienceController: initialize:
+2026-12-23T15:40:35.730Z,1.730570,1218,6,Warning [DFLog::DMNotificationMonitor] DM notification received. Type 28
+2026-12-23T15:40:35.732Z,1.732569,2758,100 [FLog::DataModelPatchConfigurer] [_InExperiencePatch] Retrieving patch
+2026-12-23T15:40:35.732Z,1.732569,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch Local Patch DataModelPatchConfig : type=2, assetId=80471914653504, assetVersion=19565, maxAppVersion=751, localAssetURI=rbxasset://models/InExperience/InExperience.rbxm
+2026-12-23T15:40:35.732Z,1.732569,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: config: 80471914653504.19565
+2026-12-23T15:40:35.732Z,1.732569,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: numAttemptsRemaining: 1
+2026-12-23T15:40:35.732Z,1.732569,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatchFromConfig: contentId=rbxasset://models/InExperience/InExperience.rbxm
+2026-12-23T15:40:35.733Z,1.733569,2758,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: get patch from content provider for Model
+2026-12-23T15:40:35.733Z,1.733569,2758,6,Warning [DFLog::RbxmFileManager] LocalStorageManager is not available.
+2026-12-23T15:40:35.735Z,1.735568,0748,6,Warning [FLog::Output] Hello world, CLI-208683!
+2026-12-23T15:40:35.735Z,1.735568,0748,6,Warning [FLog::Output] Hello world, CLI-207485!
+2026-12-23T15:40:35.735Z,1.735568,0748,6,Warning [FLog::Output] Hello again, world 206748!
+2026-12-23T15:40:35.735Z,1.735568,0748,6,Warning [FLog::Output] Hello world CLI-206426!
+2026-12-23T15:40:35.735Z,1.735568,0748,6,Warning [FLog::Output] Hello World! from CLI-206127
+2026-12-23T15:40:35.735Z,1.735568,0748,6,Warning [FLog::Output] Hello World! CLI210530
+2026-12-23T15:40:35.736Z,1.736567,0748,6,Warning [FLog::Output] Hello World CLI-212185!
+2026-12-23T15:40:35.736Z,1.736567,0748,6,Warning [FLog::Output] Hello World! CLI-222132
+2026-12-23T15:40:35.736Z,1.736567,0748,6,Warning [FLog::Output] Hello World CLI-226375
+2026-12-23T15:40:35.736Z,1.736567,0748,6,Warning [FLog::Output] Hello World! CLI-226477
+2026-12-23T15:40:35.736Z,1.736567,0748,6,Warning [FLog::Output] Hello World? CLI-238857
+2026-12-23T15:40:35.745Z,1.745563,2758,100 [FLog::DataModelPatchConfigurer] deserializeAndVerifyPatch with blake3
+2026-12-23T15:40:35.769Z,1.769553,1d58,6 [FLog::Warning] LinkingProtocol::startListening: attempted to start listening when already listening
+2026-12-23T15:40:35.769Z,1.769553,1d58,6 [FLog::Warning] ExperienceProtocol::startListeningWithCallback: attempted to start listening when already listening
+2026-12-23T15:40:35.771Z,1.771552,1218,6,Info [FLog::Systray] Auto startup is enabled
+2026-12-23T15:40:35.774Z,1.774551,1218,6,Warning [FLog::Systray] Shell_NotifyIconW failed: Unspecified error
+2026-12-23T15:40:35.774Z,1.774551,1218,6,Info [FLog::Systray] Show the tray icon
+2026-12-23T15:40:35.775Z,1.775550,1218,6,Warning [DFLog::DMNotificationMonitor] DM notification received. Type 28
+2026-12-23T15:40:35.782Z,1.782547,0748,6,Info [FLog::Audio] OutputDevice 0: Speakers (2- High Definition Audio Device) [HDAUDIO] 48000/2
+2026-12-23T15:40:35.784Z,1.784546,0274,6,Info [DFLog::RbxTransportStunPopProbe] burst: 27 sent, 0 failed
+2026-12-23T15:40:35.803Z,1.803538,0748,6,Info [FLog::Audio] InputDevice 0: Microphone Array (AMD Audio Device)([d5b0708f-a553-434e-aadad38caded4167]) 48000/2/4
+2026-12-23T15:40:35.983Z,1.983447,2844,12 [DFLog::HttpTraceError] HttpResponse(#67 0x1b84d6807f8) time:311.1ms (net:120.0ms timeInRetryQueue:0.0ms)status:404  bodySize:37 url:{ "https://friends.roblox.com/v1/users/friends?userSort=StatusFrequents" } ip:128.116.13.3 external:0 numberOfTimesRetried:0
+2026-12-23T15:40:36.053Z,2.053255,2844,100 [FLog::DataModelPatchConfigurer] [_UniversalAppPatch] Update OTA succeeded
+2026-12-23T15:40:36.053Z,2.053255,2844,100 [FLog::DataModelPatchConfigurer] [_UniversalAppPatch] Update OTA config not deployed
+2026-12-23T15:40:36.063Z,2.063245,2844,100 [FLog::DataModelPatchConfigurer] [_InExperiencePatch] Update OTA succeeded
+2026-12-23T15:40:36.063Z,2.063245,2844,100 [FLog::DataModelPatchConfigurer] [_InExperiencePatch] Update OTA config not deployed
+2026-12-23T15:40:36.283Z,2.283559,0274,6,Info [DFLog::RbxTransportStunPopProbe] burst: 27 sent, 0 failed
+2026-12-23T15:40:36.426Z,2.426837,0748,6,Info [FLog::UgcExperienceController] UgcExperienceController: submitEnableVRGameTask: User game settings disabled for VR
+2026-12-23T15:40:36.426Z,2.426837,0748,6,Info [FLog::UgcExperienceController] UgcExperienceController: join: initialized dm 0x1b8566e55d0
+2026-12-23T15:40:36.427Z,2.427839,0748,6 [FLog::SurfaceController] [_:1]::replaceDataModel: (stage:3, window = 0x1505fa) [tid:0x000748]
+2026-12-23T15:40:36.427Z,2.427839,0748,6,Warning [FLog::SurfaceController] SurfaceController[_:1]::pause destroyView:false.
+2026-12-23T15:40:36.427Z,2.427839,0748,6 [FLog::SurfaceController] stop
+2026-12-23T15:40:36.427Z,2.427839,0748,6 [FLog::SurfaceController] drainRenderingJobs
+2026-12-23T15:40:36.428Z,2.428840,2758,6 [FLog::SurfaceController] SurfaceController::enableVR
+Warning: [Roblox][CorePackages.LuauForgeChunks.bundled] HTTP error url:`https://apis.roblox.com/attribution/v1/events/post-authentication`
+Warning: [Roblox][CorePackages.LuauForgeChunks.bundled] HTTP error code:`nil`
+Warning: [Roblox][CorePackages.LuauForgeChunks.bundled] HTTP error body:`nil`
+2026-12-23T15:40:36.450Z,2.450864,0748,6,Warning [FLog::Graphics] TM2: maxCloudAssetDimension: 4096
+2026-12-23T15:40:36.451Z,2.451865,0748,6 [FLog::SurfaceController] SurfaceController[_:1]::start dataModel(000001B8566E55D0)
+2026-12-23T15:40:36.451Z,2.451865,0748,6 [FLog::SurfaceController] SurfaceController::RenderJob[_:2]::RenderJob
+2026-12-23T15:40:36.451Z,2.451865,0748,6 [FLog::SurfaceController] SurfaceController[_:1]::run dataModel(000001B8566E55D0)
+2026-12-23T15:40:36.451Z,2.451865,0748,6 [FLog::SingleSurfaceApp] setStage: (stage:UGCGame)
+2026-12-23T15:40:36.451Z,2.451865,0748,6 [FLog::LogWin32BTId] LogWin32BTId, App, cookie Engine => Native set RBXEventTrackerV2 as CreateDate=12/21/2026 12:55:40&rbxuid=7868780020&browserid=1797878939089002
+2026-12-23T15:40:36.564Z,2.564904,1218,6 [FLog::SessionTransitionFSM] Session history: IA
+2026-12-23T15:40:36.564Z,2.564904,1218,6 [FLog::SessionTransitionFSM] Entered app session.
+2026-12-23T15:40:36.591Z,2.591918,1218,6 [FLog::Output] Flag AppThemeHalloween2026 referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:36.591Z,2.591918,1218,6 [FLog::Output] Flag AppThemeHalloween2026ForAll referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:36.591Z,2.591918,1218,6 [FLog::Output] Flag HomepagePromptsHalloween2026Theme referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:36.591Z,2.591918,1d58,6,Info [FLog::UgcExperienceController] UgcExperienceController: submitStartGameTask: scrips are loaded 0x1b8566e55d0
+2026-12-23T15:40:36.596Z,2.596920,1218,6 [FLog::Output] Flag AppThemeHalloween2026 referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:36.596Z,2.596920,1218,6 [FLog::Output] Flag AppThemeHalloween2026ForAll referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:36.596Z,2.596920,1218,6 [FLog::Output] Flag HomepagePromptsHalloween2026Theme referenced from Lua isn't defined in C++ code
+2026-12-23T15:40:36.662Z,2.662508,2720,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch Local Patch DataModelPatchConfig : type=2, assetId=80471914653504, assetVersion=19565, maxAppVersion=751, localAssetURI=rbxasset://models/InExperience/InExperience.rbxm
+2026-12-23T15:40:36.662Z,2.662508,2720,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: config: 80471914653504.19565
+2026-12-23T15:40:36.662Z,2.662508,2720,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: numAttemptsRemaining: 1
+2026-12-23T15:40:36.662Z,2.662508,2720,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatchFromConfig: contentId=rbxasset://models/InExperience/InExperience.rbxm
+2026-12-23T15:40:36.662Z,2.662508,2720,100,Warning [FLog::DataModelPatchConfigurer] getCachedPatch: get patch from content provider for Model
+2026-12-23T15:40:36.662Z,2.662508,2720,6,Warning [DFLog::RbxmFileManager] LocalStorageManager is not available.
+2026-12-23T15:40:36.671Z,2.671548,2844,12 [DFLog::HttpTraceError] HttpResponse(#104 0x1b84d6807f8) time:212.8ms (net:212.7ms timeInRetryQueue:0.0ms)status:400 Bad Request bodySize:55 url:{ "https://contacts.roblox.com/v1/user/get-tags" } ip:128.116.13.3 external:0 numberOfTimesRetried:0
+2026-12-23T15:40:36.676Z,2.676571,2720,100 [FLog::DataModelPatchConfigurer] deserializeAndVerifyPatch with blake3
+2026-12-23T15:40:36.721Z,2.721772,2720,6 [FLog::Warning] roblox.*//testing/preauth.* was already registered by Lua
+2026-12-23T15:40:36.721Z,2.721772,2720,6 [FLog::Warning] roblox.*://navigation/account_recovery.* was already registered by Lua
+2026-12-23T15:40:36.740Z,2.740359,2720,6 [FLog::SurfaceController] SurfaceController::RenderJob::stepDataModelJob: No DM yet. Continue...
+2026-12-23T15:40:36.740Z,2.740359,0748,6 [FLog::SurfaceController] SurfaceController::RenderJob::scheduleRender: No data model. Bind workspace now...
+2026-12-23T15:40:36.740Z,2.740359,0748,6,Warning [FLog::Graphics] TM2: maxCloudAssetDimension: 4096
+2026-12-23T15:40:36.743Z,2.743334,0748,6,Warning [FLog::Graphics] DTM: Harmony V3 tunable 'DTM texture memory' is not allowlisted; EditableImage memory-pressure handling is disabled.
+2026-12-23T15:40:36.747Z,2.747302,0748,6,Info [DFLog::VideoScreenCaptureService] Checking GPU AMD Radeon(TM) RX 6500M against blacklist  for all captures
+2026-12-23T15:40:36.748Z,2.748294,0748,6 [FLog::Graphics] Future is bright shadows
+2026-12-23T15:40:36.784Z,2.784992,0274,6,Info [DFLog::RbxTransportStunPopProbe] burst: 27 sent, 0 failed
+2026-12-23T15:40:36.807Z,2.807804,1218,7 [FLog::Network] NetworkClient:Create
+2026-12-23T15:40:36.809Z,2.809788,1218,10 [DFLog::KeyRing] Parsed config created at: 11:59 4/1/2024.
+2026-12-23T15:40:36.809Z,2.809788,1218,10 [DFLog::KeyRing] Parsed config created at: 11:59 8/18/2025.
+2026-12-23T15:40:36.830Z,2.830331,1218,6 [FLog::Output] AnalyticsSessionId is 83236693-12c6-451b-87c6-99ebea554470.
+2026-12-23T15:40:36.830Z,2.830331,1218,6 [FLog::Output] ! Joining game 'b267479a-0043-4a33-a08c-5b36d960cd2b' place 90441122676618 at 10.34.6.147
+2026-12-23T15:40:36.830Z,2.830331,1218,6 [FLog::GameJoinLoadTime] Report game_join_loadtime: placeid:90441122676618, join_time:1.1101069999996435733, universeid:9605218461, referral_page:DeepLink, sid:83236693-12c6-451b-87c6-99ebea554470, clienttime:1798040437.1940000057, userid:11098037837,
+2026-12-23T15:40:36.832Z,2.832346,2720,6 [FLog::SessionTransitionFSM] Sent app session success.
+2026-12-23T15:40:36.832Z,2.832346,2720,6 [FLog::SessionTransitionFSM] Session history: IASP
+2026-12-23T15:40:36.833Z,2.833353,1218,6 [FLog::SessionTransitionFSM] Entered play session.
+2026-12-23T15:40:36.835Z,2.835368,1218,6,Info [DFLog::RbxTransportIoLibContext] RbxTransport I/O backend chosen: sys
+2026-12-23T15:40:36.835Z,2.835368,1218,6,Info [DFLog::NetworkClient] Transport selection: useRbxTransportEnabled=true, rbxTransportHasValidPort=true, rbxTransportHasValidAddress=true, rbxTransportHasValidPubKey=true, canUseRbxTransport=true, selectedTransport=RbxTransport, rccPort=54517, DatacenterId=25960
+2026-12-23T15:40:36.835Z,2.835368,1218,7 [FLog::Network] UDMUX Address = 128.116.31.33, Port = 54517 | RCC Server Address = 10.34.6.147, Port = 54517
+2026-12-23T15:40:36.835Z,2.835368,1218,6,Info [DFLog::RbxTransportRnaExp] Initialized RtcIoRna with 1 event loop threads
+2026-12-23T15:40:36.835Z,2.835368,1218,6,Info [DFLog::RbxTransportRnaExp] Creating connection to 128.116.31.33:54517
+2026-12-23T15:40:36.898Z,2.898845,11b0,6,Info [DFLog::RbxTransportRnaExpConnection] 128.116.31.33:54517. Handshake complete. scid=25417418dbed37e3d39c6ee7a220e0a59f3e1228, dcid=69f5048f249cffe2c49801f3ab6b32c701000000
+2026-12-23T15:40:36.900Z,2.900860,2758,6,Info [DFLog::NetworkClient] Connection accepted from 128.116.31.33|54517
+2026-12-23T15:40:36.918Z,2.918996,2758,7 [FLog::Network] serverId: 128.116.31.33|54517
+2026-12-23T15:40:36.918Z,2.918996,2758,7 [FLog::Network] Replicator created for player 128.116.31.33|54517
+2026-12-23T15:40:36.918Z,2.918996,2758,7 [FLog::Network] Replicator created: 000001B864A859F0
+2026-12-23T15:40:36.920Z,2.920004,2758,6,Info [FLog::AppMemUsageStatus] 3748799858.1
+2026-12-23T15:40:37.019Z,3.019627,2720,7 [FLog::Network] Time taken to initialize schema = 15.156700 ms
+2026-12-23T15:40:37.021Z,3.021652,2720,7 [FLog::Network] Assigned peer id = 5
+2026-12-23T15:40:37.021Z,3.021652,2720,6,Info [FLog::TestServiceLog] [onServiceProvider] DebugUTPLauncherWebSocketUri='' wsOptIn=0
+2026-12-23T15:40:37.021Z,3.021652,2720,6,Info [FLog::TestServiceLog] [onServiceProvider] this=0x1b88a9e50d0 dm=0x1b8468e90d0 wsOptIn=0 isStudio=0 isServer=0 isPlayClient=1 isNonNetworkEdit=0
+2026-12-23T15:40:37.022Z,3.022645,2720,7 [FLog::Network] Join snapshot timer: 0.772000
+2026-12-23T15:40:37.286Z,3.286617,0274,6,Info [DFLog::RbxTransportStunPopProbe] burst: 27 sent, 0 failed
+2026-12-23T15:40:37.789Z,3.789301,0274,6,Info [DFLog::RbxTransportStunPopProbe] burst: 27 sent, 0 failed
+Error: ReplicatedFirst.bleepbloop.///Inform Me pls////
+Error: ReplicatedFirst.poopydoopy.ILOVEBEING########
+Error: ReplicatedFirst.bro what.CreateOtherRemoteSpammers
+Warning: TuxPhysicsTails 2.1.7 — @R3dTuxedo
+Hello world!
+Warning: SCRIPT OF MODULES BOY
+2026-12-23T15:40:38.054Z,4.054333,2844,6,Info [FLog::PerformanceControlIXP] Is device exposed to experiments: false
+Error: Players.Storne4671.PlayerScripts.boidontbemean
+Error: Players.Storne4671.PlayerScripts.LocalScript
+2026-12-23T15:40:38.215Z,4.215565,2758,6 [FLog::Output] Server RobloxGitHash: a9eee1b1c513425fb8a6740f1bc3a95315a0b55a
+2026-12-23T15:40:38.215Z,4.215565,2758,6 [FLog::Output] Server Prefix: 0.751.0.7511598_20261223T153821Z_RCC_547b1
+hello i am this one thread: 0xb23508e6dc461b05
+Warning: what did you give me bro? 0
+ok
+Error: ReplicatedStorage.DontOpen:199982: :P
+Stack Begin
+Script 'ReplicatedStorage.DontOpen', Line 199982
+Stack End
+Warning: 		lovre — Today at 8:11 PM
+one sec
+no
+dont worry
+trust me
+its not crash
+thread: 0xeae8c1ad4776de89
+2026-12-23T15:40:38.298Z,4.298360,0748,6 [FLog::Graphics] Future is bright shadows
+2026-12-23T15:40:38.306Z,4.306356,0748,6 [FLog::Graphics] Terrain TextureArray (2022) 512x512, arraySize: 36, mip: 10
+2026-12-23T15:40:38.370Z,4.370671,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=7799887925&xcachesplit=9605218461 failed!! adIndividualItemFailureReason: Unknown adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Asset is not approved for the requester adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:38.371Z,4.371673,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=10939882209&xcachesplit=9605218461 failed!! adIndividualItemFailureReason: AssetDelivery403InvalidPermission adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Requester does not have permission for Asset. adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:38.371Z,4.371673,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=126805952177351&xcachesplit=9605218461 failed!! adIndividualItemFailureReason: Unknown adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Asset is not approved for the requester adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+Error: Failed to load sound rbxassetid://7799887925: Asset is not approved for the requester
+Error: Failed to load sound rbxassetid://10939882209: Requester does not have permission for Asset.
+Error: Failed to load sound rbxassetid://10939882209: Requester does not have permission for Asset.
+Error: Failed to load sound rbxassetid://10939882209: Requester does not have permission for Asset.
+Error: Failed to load sound rbxassetid://10939882209: Requester does not have permission for Asset.
+Error: Failed to load sound rbxassetid://126805952177351: Asset is not approved for the requester
+okggggggggggggggggg
+function: 0x24e3f0442489523a
+enabled
+Warning: nonoormal
+Storne4671
+pro
+function: 0xb50ef7a7612606e4
+2026-12-23T15:40:38.553Z,4.553710,2368,6,Info [DFLog::TrackerAnimationStreamSourceTrace] open
+2026-12-23T15:40:38.582Z,4.582018,2844,12 [DFLog::HttpTraceError] HttpResponse(#161 0x1b84d683ff8) time:123.9ms (net:121.3ms timeInRetryQueue:0.0ms)status:404  bodySize:37 url:{ "https://friends.roblox.com/v1/users/friends?userSort=StatusFrequents" } ip:128.116.13.3 external:0 numberOfTimesRetried:0
+2026-12-23T15:40:38.829Z,4.829005,2844,12 [DFLog::HttpTraceError] HttpResponse(#169 0x1b84d6800f8) time:133.9ms (net:133.8ms timeInRetryQueue:0.0ms)status:400 Bad Request bodySize:55 url:{ "https://contacts.roblox.com/v1/user/get-tags" } ip:128.116.13.3 external:0 numberOfTimesRetried:0
+2026-12-23T15:40:38.870Z,4.870834,0430,6 [FLog::Error] Asset (Animation) "rbxassetid://103311600428806" load failed in Animation.AnimationId: Animation failed to load
+2026-12-23T15:40:38.870Z,4.870834,0920,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=5325243484" load failed in Workspace.Small Cafe.Coffee.Handle.Decal.Texture: Requested asset is archived
+Error: Failed to load animation with sanitized ID rbxassetid://103311600428806: Animation failed to load, assetId: https://assetdelivery.roblox.com/v1/asset?id=103311600428806&serverplaceid=90441122676618
+2026-12-23T15:40:38.870Z,4.870834,0920,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=201086438" load failed in Workspace.Texture Kit.Part.Texture.Texture: Requested asset is archived
+2026-12-23T15:40:38.870Z,4.870834,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=103311600428806&serverplaceid=90441122676618 failed!! adIndividualItemFailureReason: AssetDelivery403InvalidPermission adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Requester does not have permission for Asset. adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:38.871Z,4.871832,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=5325243484&contentRepresentationPriorityList=W3siZm9ybWF0Ijoia3R4MiIsIm1ham9yVmVyc2lvbiI6IjgiLCJmaWRlbGl0eSI6Ii8vLy8vQUU9In1d failed!! adIndividualItemFailureReason: Unknown adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Requested asset is archived adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:38.871Z,4.871832,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=201086438&contentRepresentationPriorityList=W3siZm9ybWF0Ijoia3R4MiIsIm1ham9yVmVyc2lvbiI6IjgiLCJmaWRlbGl0eSI6Ii8vLy8vQUU9In1d failed!! adIndividualItemFailureReason: Unknown adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Requested asset is archived adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:38.886Z,4.886814,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=202282177&contentRepresentationPriorityList=W3siZm9ybWF0Ijoia3R4MiIsIm1ham9yVmVyc2lvbiI6IjgiLCJmaWRlbGl0eSI6Ii8vLy8vQUU9In1d failed!! adIndividualItemFailureReason: Unknown adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Requested asset is archived adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:38.886Z,4.886814,0920,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=202282177" load failed in Workspace.Texture Kit.Part.Texture.Texture: Requested asset is archived
+Info: Aurion V1 Ready
+2026-12-23T15:40:40.301Z,6.301439,0748,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=5325243484" load failed in Workspace.Small Cafe.Coffee.Handle.Decal.Texture: Invalid image or texture.
+2026-12-23T15:40:40.301Z,6.301439,0748,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=201086438" load failed in Workspace.Texture Kit.Part.Texture.Texture: Invalid image or texture.
+2026-12-23T15:40:40.301Z,6.301439,0748,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=202282177" load failed in Workspace.Texture Kit.Part.Texture.Texture: Invalid image or texture.
+2026-12-23T15:40:40.324Z,6.324644,220c,12 [DFLog::HttpTraceError] CURLOPT_ERRORBUFFER: Connection timed out after 5000 milliseconds
+2026-12-23T15:40:40.324Z,6.324644,2844,12 [DFLog::HttpTraceError] HttpResponse(#47 0x1b819b95bf8) time:5000.4ms (net:4999.9ms timeInRetryQueue:0.0ms) error:5 message:HttpError: Timedout url:{ "https://pulsar.roblox.com/_/_/1px.gif" } ip: external:0 numberOfTimesRetried:0
+2026-12-23T15:40:40.526Z,6.526871,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=115337883 failed!! adIndividualItemFailureReason: Unknown adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Asset is not approved for the requester adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:40.526Z,6.526871,0430,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=115337883" load failed in Workspace.Moldova.ColdBloodedKiller.Clothes: Asset is not approved for the requester
+2026-12-23T15:40:40.527Z,6.527871,0748,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=115337883" load failed in Workspace.Moldova.ColdBloodedKiller.Clothes: Invalid image or texture.
+2026-12-23T15:40:40.564Z,6.564080,1f08,6,Error [DFLog::AssetProvider] AssetResolutionWorkflow to get assetid: https://assetdelivery.roblox.com/v1/asset?id=91140893157741 failed!! adIndividualItemFailureReason: Unknown adBatchHttpStatusCode: 0 adBatchHttpErrorCode: OK adIndividualItemCode: 200 contentRepresentationSpecifier:  wasModerated: true adResolutionErrorMessage: Asset is not approved for the requester adBatchJsonParsingError:  cdnHttpStatusCode: 0 cdnHttpErrorCode: OK cdnErrorMessage:
+2026-12-23T15:40:40.564Z,6.564080,0430,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=91140893157741" load failed in Workspace.Small Cafe.Lovre.Humanoid.Clothes: Asset is not approved for the requester
+2026-12-23T15:40:40.567Z,6.567084,0748,6 [FLog::Error] Asset (Image) "https://assetdelivery.roblox.com/v1/asset?id=91140893157741" load failed in Workspace.Small Cafe.Lovre.Humanoid.Clothes: Invalid image or texture.
+Error: Unable to cast value to Object
+Stack Begin
+Script 'CoreGui.RobloxGui.Modules.sUNC', Line 193
+Stack End
+2026-12-23T15:40:50.103Z,16.103655,220c,12 [DFLog::HttpTraceError] CURLOPT_ERRORBUFFER: Connection timed out after 4999 milliseconds
+2026-12-23T15:40:50.103Z,16.103655,2844,12 [DFLog::HttpTraceError] HttpResponse(#209 0x1b819b985f8) time:4999.4ms (net:4999.4ms timeInRetryQueue:0.0ms) error:5 message:HttpError: Timedout url:{ "https://silver.roblox.com/_/_/1px.gif" } ip: external:0 numberOfTimesRetried:0
+2026-12-23T15:40:50.561Z,16.561419,1218,100 [FLog::DataModelPatchConfigurer] [_UniversalAppPatch] Update OTA config
+2026-12-23T15:40:50.562Z,16.562416,1218,100 [FLog::DataModelPatchConfigurer] [_InExperiencePatch] Update OTA config
+[P2] start
+[P2] high+bit25 id=6 mask=0x700000000200000B cg=yes player=NO:The current thread cannot create 'Player' (lacking capability WritePlayer)
+[P2] high+bit25-again id=6 mask=0x700000000200000B cg=yes player=NO:The current thread cannot create 'Player' (lacking capability WritePlayer)
+[P2] low+bit25 id=6 mask=0x0200000B cg=yes player=NO:The current thread cannot create 'Player' (lacking capability WritePlayer)
+[P2] default6 id=6 mask=default cg=no player=NO:The current thread cannot create 'Player' (lacking capability WritePlayer)
+[P2] default2 id=2 mask=default cg=no player=NO:The current thread cannot create 'Player' (lacking capability WritePlayer)
+[P2] default8 id=8 mask=default cg=yes player=YES
+[P2] done
+SUNCIO-DONE
+2026-12-23T15:40:53.254Z,19.254124,22f8,100 [FLog::DataModelPatchConfigurer] [_UniversalAppPatch] Update OTA config
+2026-12-23T15:40:53.254Z,19.254124,22f8,100 [FLog::DataModelPatchConfigurer] [_InExperiencePatch] Update OTA config
+2026-12-23T15:41:34.978Z,60.978909,220c,12 [DFLog::HttpTraceError] CURLOPT_ERRORBUFFER: Connection timed out after 60000 milliseconds
+2026-12-23T15:41:34.978Z,60.978909,2844,12 [DFLog::HttpTraceError] HttpResponse(#27 0x1b843989af8) time:59999.5ms (net:59999.5ms timeInRetryQueue:0.0ms) error:5 message:HttpError: Timedout url:{ "http://10.110.101.222:5052" } ip: external:0 numberOfTimesRetried:0
+2026-12-23T15:41:34.978Z,60.978909,2844,6 [DFLog::WebSocketTraceError] ws: 0 url: http://10.110.101.222:5052 error: HttpError: Timedout
+CP1
+CP2
+CP3
+CP4
+CP5
+CP6
+CP7
+CP9 function: 0xd8f371991b21e40b
+CP10
+-.
+false Script:1: attempt to index nil with number
+Warning: Aurion V1 0 0
+STARTING sUNC test. Join our Discord server if you want :) [discord.gg/yGNzDrvbF5]
+function: 0x56ccab33e0eb0888
+Warning: The 'crypt' library is no longer tested. Please consult https://docs.sunc.su/Encoding/
+CP1
+CP2
+CP3
+CP4
+CP5
+Error: Script:1: cannot get stack of a C function
+Stack Begin
+Script 'Script', Line 1
+Script 'hookfunction', Line 1 - function boyyywhattheflop
+Script 'ANG3LJ0RDAN', Line 58
+Stack End

@@ -1,0 +1,33 @@
+{
+  "status": "completed",
+  "run_id": "auto-sunc-20261223T132249Z-r1",
+  "place_id": 90441122676618,
+  "checks_received": 88,
+  "failed_checks": [
+    "clonefunction",
+    "debug.getstack",
+    "debug.setstack",
+    "decompile",
+    "fireproximityprompt",
+    "getrenv",
+    "getscriptbytecode",
+    "hookfunction",
+    "loadstring",
+    "newcclosure",
+    "replicatesignal",
+    "restorefunction",
+    "Total"
+  ],
+  "has_done_marker": true,
+  "has_finished_marker": true,
+  "finished_in": 117.91,
+  "result_link": null,
+  "freeze_events": 0,
+  "max_not_responding_sec": 0.0,
+  "player_log": "C:\\Users\\Admin\\AppData\\Local\\Roblox\\logs\\0.751.0.7511602_20261223T122258Z_Player_2BEF2_last.log",
+  "console_log": "C:\\Users\\Admin\\AppData\\Local\\Temp\\opencode\\agentE\\logs\\auto-sunc-20261223T132249Z-r1.log",
+  "percent": 86,
+  "passed": 75,
+  "total": 87,
+  "completed_utc": "2026-12-23T12:25:00.357721+00:00"
+}

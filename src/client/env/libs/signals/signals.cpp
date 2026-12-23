@@ -3985,7 +3985,6 @@ int replicatesignal(lua_State* luaState)
 
         if (!IsReplicableClass(probeClass))
         {
-            LOGF("Signals", "replicatesignal rejected class='%s'", probeClass);
             luaL_error(luaState, ("signal cannot be replicated"));
         }
     }
@@ -4038,7 +4037,7 @@ int replicatesignal(lua_State* luaState)
 
     int currentArg = 2;
 
-    for (const auto* engineType : parameterTypes)
+    for (size_t i = 0; i < parameterTypes.size(); ++i)
     {
         Roadblocks::Variant value{};
         // CastArgs converts a Lua value into the engine's own Variant, which
@@ -4049,13 +4048,6 @@ int replicatesignal(lua_State* luaState)
         // hand-writing the storage produced "boolean expected" for numeric
         // signal arguments. Trust whatever CastArgs produced.
         Roblox::CastArgs(luaState, currentArg, &value, true, 0);
-        {
-            uint64_t head = 0;
-            std::memcpy(&head, value.value.data, sizeof(head));
-            LOGF("Signals", "replicatesignal arg=%d luaType=%d slotTypeWord=%d castTypeId=%d head=%llX", currentArg,
-                 lua_type(luaState, currentArg), engineType ? engineType->typeIdentifier : -1,
-                 value.type ? value.type->typeIdentifier : -1, static_cast<unsigned long long>(head));
-        }
 
         if (!value.type)
         {
