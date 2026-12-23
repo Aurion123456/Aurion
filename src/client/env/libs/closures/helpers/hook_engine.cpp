@@ -46,6 +46,11 @@ static void SyncHookedCClosureCountLocked()
     HookedCClosureCount.store(count, std::memory_order_release);
 }
 std::unordered_map<Proto*, int> HookProtoRecords;
+// Fresh dispatcher protos created by hookfunction's make_hook_dispatcher_proto.
+// Kept apart from HookProtoRecords, which hookproto shares for user-protos
+// patched in place: only these throwaway trampoline protos must vanish from
+// debug level numbering.
+static std::unordered_set<Proto*> HookDispatcherProtos;
 std::unordered_map<Proto*, ProtoHookBackup> HookedProtos;
 std::unordered_map<Proto*, Proto*> ClonedProtoOrigins;
 std::unordered_map<Closure*, NewCClosureRecord> NewCClosureRefs;
@@ -70,12 +75,35 @@ std::unordered_set<Closure*> ProtectedClosures;
 // the flags out first, then queries the hook maps).
 static std::shared_mutex g_HiddenMutex;
 
+// Closures hidden for identity/anti-detection only (hook bodies, newcclosure
+// inner functions). They stay in HiddenClosures for IsClosureHidden, debug.info(fn)
+// and traceback filtering, but their frame is the caller-visible function frame
+// in level numbering, so frame_is_hidden_ci must count it.
+static std::unordered_set<Closure*> IdentityOnlyHiddenClosures;
+
 bool IsClosureHidden(Closure* cl)
 {
     if (!cl)
         return false;
     std::shared_lock<std::shared_mutex> lk(g_HiddenMutex);
     return HiddenClosures.contains(cl);
+}
+
+static bool IsClosureHiddenFromStack(Closure* cl)
+{
+    if (!cl)
+        return false;
+    std::shared_lock<std::shared_mutex> lk(g_HiddenMutex);
+    return HiddenClosures.contains(cl) && !IdentityOnlyHiddenClosures.contains(cl);
+}
+
+void HideClosureForIdentity(lua_State* L, Closure* cl)
+{
+    if (!cl)
+        return;
+    HideClosure(L, cl);
+    std::unique_lock<std::shared_mutex> lk(g_HiddenMutex);
+    IdentityOnlyHiddenClosures.insert(cl);
 }
 
 std::string MakeHookGuid()
@@ -232,6 +260,7 @@ void ResetLibraryState(lua_State* L)
     {
         std::unique_lock<std::shared_mutex> lk(HookRecordsMutex);
         HookProtoRecords.clear();
+        HookDispatcherProtos.clear();
         LuaHookDispatcherRefs.clear();
         HookedProtos.clear();
         ClonedProtoOrigins.clear();
@@ -261,6 +290,7 @@ void ResetLibraryState(lua_State* L)
         HiddenClosures.clear();
         HiddenClosureRefs.clear();
         HiddenClosureOrigEnvs.clear();
+        IdentityOnlyHiddenClosures.clear();
     }
     HiddenLevels.clear();
     HardenedErrorFrames.clear();
@@ -336,6 +366,7 @@ void UnhideClosure(lua_State* L, Closure* cl)
         std::unique_lock<std::shared_mutex> lk(g_HiddenMutex);
         if (HiddenClosures.erase(cl) == 0)
             return;
+        IdentityOnlyHiddenClosures.erase(cl);
         auto refIt = HiddenClosureRefs.find(cl);
         if (refIt != HiddenClosureRefs.end())
         {
@@ -1439,7 +1470,10 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
                 std::unique_lock<std::shared_mutex> lk(HookRecordsMutex);
                 HookRecords.erase(target);
                 if (dispatcherProto)
+                {
                     HookProtoRecords.erase(dispatcherProto);
+                    HookDispatcherProtos.erase(dispatcherProto);
+                }
                 SyncHookedCClosureCountLocked();
             }
             {
@@ -1475,6 +1509,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
         {
             std::unique_lock<std::shared_mutex> lk(HookRecordsMutex);
             HookProtoRecords.erase(target->l.p);
+            HookDispatcherProtos.erase(target->l.p);
         }
         // The old hook stays anchored in its layer until that layer is removed.
     }
@@ -1584,6 +1619,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
         {
             std::unique_lock<std::shared_mutex> lk(HookRecordsMutex);
             HookProtoRecords[dispatcher] = record.HookRef;
+            HookDispatcherProtos.insert(dispatcher);
         }
 
         target->stacksize = dispatcher->maxstacksize;
@@ -1602,7 +1638,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
         Shared::ExecutorClosures.insert(target);
         Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
     }
-    HideClosure(L, hook);
+    HideClosureForIdentity(L, hook);
     int wrappedHookHideRef = LUA_NOREF;
     {
         std::shared_lock<std::shared_mutex> lk(NewCClosureMutex);
@@ -1617,7 +1653,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
     if (wrappedHookHideRef != LUA_NOREF)
     {
         if (lua_isfunction(L, -1))
-            HideClosure(L, clvalue(index2addr(L, -1)));
+            HideClosureForIdentity(L, clvalue(index2addr(L, -1)));
         lua_pop(L, 1);
     }
     lua_getref(L, previousRef != LUA_NOREF ? previousRef : record.OriginalRef);
@@ -1809,7 +1845,10 @@ int restorefunction(lua_State* L)
     lua_pop(L, 1);
 
     if (!target->isC && target->l.p)
+    {
         HookProtoRecords.erase(target->l.p);
+        HookDispatcherProtos.erase(target->l.p);
+    }
 
     lua_getref(L, record->OriginalRef);
     Closure* original = to_closure(L, -1);
@@ -1926,7 +1965,7 @@ int newcclosure(lua_State* L)
     ensure_debug_info_hook(L);
     ensure_debug_traceback_hook(L);
     ensure_fenv_globals(L);
-    HideClosure(L, closure);
+    HideClosureForIdentity(L, closure);
 
     const char* debugname = lua_isstring(L, 2) ? lua_tostring(L, 2) : ("newcclosure");
 
@@ -2190,7 +2229,24 @@ static inline int frame_is_hidden_ci(lua_State* L1, CallInfo* ci)
     if (!ci || !ci->func || !ttisfunction(ci->func))
         return 0;
     Closure* cl = clvalue(ci->func);
-    if (IsClosureHidden(cl))
+    if (cl && cl->isC)
+    {
+        // hookfunction's Lua target dispatcher is a C frame sitting between
+        // the hooked target activation and the hook call. Scripts must see
+        // the hook itself as the target frame, not this trampoline.
+        if (cl->c.f == HookLuaDispatcher)
+            return 1;
+    }
+    else if (cl && cl->l.p)
+    {
+        // Fresh per-target dispatcher proto: internal trampoline frame that
+        // stands in for the hooked target. hookproto patches the user proto
+        // in place and is not in this set, so its frames stay visible.
+        std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
+        if (HookDispatcherProtos.contains(cl->l.p))
+            return 1;
+    }
+    if (IsClosureHiddenFromStack(cl))
         return 1;
     // If this frame is a hooked target trampoline AND its saved original body
     // is active higher on the same stack, hide the trampoline so callers see

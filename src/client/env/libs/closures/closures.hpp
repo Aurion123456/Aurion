@@ -142,6 +142,9 @@ bool LayerHasHandle(lua_State* L, const HookLayer& layer, int handleIndex);
 void ResetLibraryState(lua_State* L = nullptr);
 void HideClosure(lua_State* L, Closure* cl);
 void HideClosure(lua_State* L, Closure* hidden, Closure*);
+// Hides cl from identity probes (IsClosureHidden, debug.info(fn), traceback
+// filtering) while keeping its frame counted in stack level numbering.
+void HideClosureForIdentity(lua_State* L, Closure* cl);
 void UnhideClosure(lua_State* L, Closure* cl);
 bool IsClosureHidden(Closure* cl);
 int FrameHiddenFilter(lua_State* L, int level);

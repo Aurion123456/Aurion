@@ -20,8 +20,12 @@
 #include <cmath>
 #include <cstdio>
 #include <cstdlib>
+#include <emmintrin.h>
 #include <iterator>
+#include <limits>
+#include <memory>
 #include <mutex>
+#include <new>
 #include <unordered_set>
 
 namespace
@@ -3887,42 +3891,152 @@ struct RobloxType
     uintptr_t paddingOne[2];
 };
 
+// Engine RBX::Variant: type descriptor at +0x00, copy/move/destroy function
+// table at +0x08, 64-byte inline storage at +0x10. The event publish path
+// copies and destroys every argument through the table and serializes the
+// storage according to the parameter's typeIdentifier.
 struct Variant
 {
     struct Storage
     {
         const TypeHolder* holder;
-        const char data[64];
+        char data[64];
     };
 
     const RobloxType* type;
     Storage value;
 };
 
-enum class EventTargetInclusion : int32_t
+static_assert(sizeof(Variant) == 80, "RBX::Variant layout changed");
+static_assert(offsetof(Variant, value) == 8, "RBX::Variant operations offset changed");
+static_assert(offsetof(Variant, value) + offsetof(Variant::Storage, data) == 16,
+              "RBX::Variant storage offset changed");
+
+struct Arguments
 {
-    OnlyTarget = 0,
-    ExcludeTarget = 1
+    const Variant* begin;
+    const Variant* end;
+    const Variant* capacity;
 };
-
-inline constexpr auto only_target = EventTargetInclusion::OnlyTarget;
-
-struct SystemAddress
-{
-    struct PeerIdentifier
-    {
-        unsigned int peerIdentifier;
-    };
-
-    PeerIdentifier remoteIdentifier;
-};
-
-struct RemoteEventInvocationTargetOptions
-{
-    const SystemAddress* target;
-    EventTargetInclusion isExcludeTarget;
-};
+static_assert(sizeof(Arguments) == 24, "RBX::Arguments layout changed");
 } // namespace Roadblocks
+
+template <typename T>
+const Roadblocks::TypeHolder* VariantOperations()
+{
+    static_assert(sizeof(T) <= sizeof(Roadblocks::Variant::Storage::data),
+                  "signal argument does not fit the Variant storage");
+    static_assert(alignof(T) <= 8, "signal argument is over-aligned for the Variant storage");
+    static const Roadblocks::TypeHolder operations{
+        [](const char* source, char* target) { new (target) T(*reinterpret_cast<const T*>(source)); },
+        [](char* source, char* target) { new (target) T(std::move(*reinterpret_cast<T*>(source))); },
+        [](char* value) { reinterpret_cast<T*>(value)->~T(); },
+    };
+    return &operations;
+}
+
+template <typename T>
+void SetVariantValue(Roadblocks::Variant& value, const Roadblocks::RobloxType* type, T data)
+{
+    value.type = type;
+    value.value.holder = VariantOperations<T>();
+    new (value.value.data) T(std::move(data));
+}
+
+static void DestroyVariant(Roadblocks::Variant& value)
+{
+    if (value.value.holder && value.value.holder->destruct)
+        value.value.holder->destruct(value.value.data);
+    value.value.holder = nullptr;
+    value.type = nullptr;
+}
+
+// Mirrors the engine argument conversion against the signal signature:
+// numeric kinds are cast to the exact parameter type (the engine rounds int
+// half away from zero and lets cvttsd2si saturate, so 2147483648 arrives as
+// INT_MIN exactly like the reference executor), Instance parameters store the
+// engine shared_ptr handle, and every other kind goes through the engine's
+// own Lua -> Variant converter with a descriptor/type match.
+static void ReadSignalArgument(lua_State* L, int index, const Roadblocks::RobloxType* engineType,
+                               Roadblocks::Variant& value)
+{
+    const uint32_t kind = static_cast<uint32_t>(engineType->typeIdentifier);
+
+    if (kind >= 2 && kind <= 5)
+    {
+        luaL_checktype(L, index, LUA_TNUMBER);
+        const double number = lua_tonumber(L, index);
+        if (kind != 2 && !std::isfinite(number))
+            luaL_argerror(L, index, "expected a finite signal argument");
+
+        if (kind == 2)
+        {
+            const double rounded = number < 0 ? number - 0.5 : number + 0.5;
+            SetVariantValue<int32_t>(value, engineType, _mm_cvttsd_si32(_mm_set_sd(rounded)));
+        }
+        else if (kind == 3)
+        {
+            if (number < -9223372036854775808.0 || number >= 9223372036854775808.0 ||
+                std::trunc(number) != number)
+                luaL_argerror(L, index, "expected a signed 64-bit signal argument");
+            SetVariantValue<int64_t>(value, engineType, static_cast<int64_t>(number));
+        }
+        else if (kind == 4)
+        {
+            if (std::abs(number) > static_cast<double>(FLT_MAX))
+                luaL_argerror(L, index, "signal argument exceeds float range");
+            SetVariantValue<float>(value, engineType, static_cast<float>(number));
+        }
+        else
+        {
+            SetVariantValue<double>(value, engineType, number);
+        }
+        return;
+    }
+
+    if (kind == 8)
+    {
+        if (!lua_isnil(L, index) &&
+            (!lua_isuserdata(L, index) || lua_objlen(L, index) != sizeof(std::shared_ptr<void>) ||
+             strcmp(luaL_typename(L, index), "Instance") != 0))
+            luaL_typeerror(L, index, "Instance");
+
+        // The engine converter builds the Variant with the engine's own
+        // Instance operations table; the publish path serializes the storage
+        // through it, so keep that Variant instead of wrapping the handle in
+        // a local holder.
+        Roadblocks::Variant probe{};
+        Roblox::CastArgs(L, index, &probe, true, 0);
+        if (probe.type && probe.type == engineType && probe.value.holder)
+        {
+            value = probe;
+            return;
+        }
+        DestroyVariant(probe);
+        if (lua_isnil(L, index))
+        {
+            SetVariantValue<std::shared_ptr<void>>(value, engineType, std::shared_ptr<void>{});
+            return;
+        }
+        const auto* instance = static_cast<const std::shared_ptr<void>*>(lua_touserdata(L, index));
+        if (!instance || !*instance)
+            luaL_argerror(L, index, "invalid Instance");
+        SetVariantValue<std::shared_ptr<void>>(value, engineType, *instance);
+        return;
+    }
+
+    Roadblocks::Variant natural{};
+    Roblox::CastArgs(L, index, &natural, true, 0);
+    const bool sameDescriptor = natural.type && natural.type == engineType;
+    const bool sameKind =
+        natural.type && kind != 0x21 && natural.type->typeIdentifier == engineType->typeIdentifier;
+    if (!natural.type || !natural.value.holder || (!sameDescriptor && !sameKind))
+    {
+        DestroyVariant(natural);
+        luaL_argerror(L, index, "argument does not match the signal signature");
+    }
+    value = natural;
+}
 
 inline bool IsPointerValid(const void* ptr, size_t size = 1)
 {
@@ -3959,152 +4073,97 @@ static bool ReadSignalDescriptor(lua_State* L, int index, uintptr_t& outEventIns
 
 int replicatesignal(lua_State* luaState)
 {
-
     luaL_checktype(luaState, 1, LUA_TUSERDATA);
 
     if (strcmp(luaL_typename(luaState, 1), ("RBXScriptSignal")) != 0)
         luaL_typeerror(luaState, 1, ("RBXScriptSignal"));
 
-    {
-        // Only the whitelisted classes can be raised from the client; anything
-        // else (workspace.ChildAdded, a part's Touched) must raise instead.
-        if (lua_objlen(luaState, 1) < sizeof(uintptr_t))
-            luaL_error(luaState, ("signal cannot be replicated"));
-        uintptr_t probeEvent = 0;
-        memcpy(&probeEvent, lua_touserdata(luaState, 1), sizeof(probeEvent));
-        uintptr_t probeOwner = 0;
-        char probeClass[128] = {};
-        if (!probeEvent || !IsPointerValid(probeEvent) ||
-            !signal_safe_read(reinterpret_cast<void*>(probeEvent + ClientOffsets::RemoteEvent::OwningInstance),
-                              &probeOwner, sizeof(probeOwner)) ||
-            !probeOwner || !IsPointerValid(probeOwner) ||
-            !read_instance_class_name(probeOwner, probeClass, sizeof(probeClass)))
-        {
-            luaL_error(luaState, ("signal cannot be replicated"));
-        }
-
-        if (!IsReplicableClass(probeClass))
-        {
-            luaL_error(luaState, ("signal cannot be replicated"));
-        }
-    }
-
     // Validate every hop through the shared descriptor reader instead of
     // walking raw pointers with no pointer/range checks.
     uintptr_t eventInstance = 0, descriptor = 0, signature = 0, signatureEnd = 0;
-    if (!ReadSignalDescriptor(luaState, 1, eventInstance, descriptor, signature, signatureEnd))
+    if (!ReadSignalDescriptor(luaState, 1, eventInstance, descriptor, signature, signatureEnd) ||
+        !IsPointerValid(eventInstance))
         luaL_error(luaState, ("signal cannot be replicated"));
 
-    std::vector<Roadblocks::RobloxType*> parameterTypes;
+    // Only the whitelisted classes can be raised from the client; anything
+    // else (workspace.ChildAdded, a part's Touched) must raise instead. The
+    // +0x18 pointer on the signal binding is the owning instance; its vtable
+    // slot +0x18 is the event replication entry point.
+    uintptr_t owningInstance = 0;
+    char owningClass[128] = {};
+    if (!signal_safe_read(reinterpret_cast<void*>(eventInstance + ClientOffsets::RemoteEvent::OwningInstance),
+                          &owningInstance, sizeof(owningInstance)) ||
+        !owningInstance || !IsPointerValid(owningInstance) ||
+        !read_instance_class_name(owningInstance, owningClass, sizeof(owningClass)) ||
+        !IsReplicableClass(owningClass))
+        luaL_error(luaState, ("signal cannot be replicated"));
 
+    // Signature: vector of 0x70-byte parameter records; record.Type sits at
+    // +0x08 and points at the reflection type node whose +0x30 word is the
+    // ReflectionType kind.
+    std::vector<const Roadblocks::RobloxType*> parameterTypes;
+    if (signature)
     {
-        const uintptr_t typesStartOffset = ClientOffsets::RemoteEvent::SignatureTypesStart;
         const uintptr_t typeStride = ClientOffsets::RemoteEvent::SignatureTypeStride;
-        constexpr uintptr_t kMaxAddress = static_cast<uintptr_t>(-1);
-        if (signature && signatureEnd > signature && typeStride != 0 &&
-            signature <= kMaxAddress - typesStartOffset)
+        const uintptr_t typesStart = ClientOffsets::RemoteEvent::SignatureTypesStart;
+        if (!IsPointerValid(signature, sizeof(uintptr_t)) || signatureEnd < signature || typeStride == 0 ||
+            (signatureEnd - signature) % typeStride != 0)
+            luaL_error(luaState, ("signal cannot be replicated"));
+
+        const uintptr_t count = (signatureEnd - signature) / typeStride;
+        if (count > 64)
+            luaL_error(luaState, ("signal cannot be replicated"));
+
+        parameterTypes.reserve(static_cast<size_t>(count));
+        for (uintptr_t i = 0; i < count; ++i)
         {
-            const uintptr_t typesStart = signature + typesStartOffset;
-            for (uintptr_t current = typesStart; current < signatureEnd && parameterTypes.size() < 64;)
-            {
-                if (!IsPointerValid(current, sizeof(uintptr_t)))
-                    break;
-
-                uintptr_t typePtr = 0;
-                if (!signal_safe_read(reinterpret_cast<void*>(current), &typePtr, sizeof(typePtr)))
-                    break;
-
-                if (!typePtr || !IsPointerValid(typePtr, 0x34))
-                    break;
-
-                parameterTypes.push_back(reinterpret_cast<Roadblocks::RobloxType*>(typePtr));
-                if (current > kMaxAddress - typeStride)
-                    break;
-                current += typeStride;
-            }
+            const uintptr_t slot = signature + i * typeStride + typesStart;
+            uintptr_t typePtr = 0;
+            if (!IsPointerValid(slot, sizeof(uintptr_t)) ||
+                !signal_safe_read(reinterpret_cast<void*>(slot), &typePtr, sizeof(typePtr)) || !typePtr ||
+                !IsPointerValid(typePtr, 0x34))
+                luaL_error(luaState, ("signal cannot be replicated"));
+            parameterTypes.push_back(reinterpret_cast<const Roadblocks::RobloxType*>(typePtr));
         }
     }
 
+    const int expectedArgs = static_cast<int>(parameterTypes.size());
     const int providedArgs = lua_gettop(luaState) - 1;
-    if (providedArgs < static_cast<int>(parameterTypes.size()))
-        luaL_error(luaState, ("missing argument #%d to 'replicatesignal'"), providedArgs + 1);
+    if (providedArgs != expectedArgs)
+        luaL_error(luaState, ("signal expects %d arguments, got %d"), expectedArgs, providedArgs);
 
-    if (lua_gettop(luaState) > static_cast<int>(parameterTypes.size() + 1))
-        lua_settop(luaState, static_cast<int>(parameterTypes.size() + 1));
+    uintptr_t owningVTable = 0;
+    uintptr_t raiseSlot = 0;
+    if (!signal_safe_read(reinterpret_cast<void*>(owningInstance), &owningVTable, sizeof(owningVTable)) ||
+        !owningVTable || !IsPointerValid(owningVTable) ||
+        !signal_safe_read(reinterpret_cast<void*>(owningVTable + ClientOffsets::RemoteEvent::RaiseEventVftSlot),
+                          &raiseSlot, sizeof(raiseSlot)) ||
+        !raiseSlot || !IsPointerValid(reinterpret_cast<const void*>(raiseSlot)))
+        luaL_error(luaState, ("signal cannot be replicated"));
 
     std::vector<Roadblocks::Variant> argumentValues;
     argumentValues.reserve(parameterTypes.size());
 
     int currentArg = 2;
-
-    for (size_t i = 0; i < parameterTypes.size(); ++i)
+    for (size_t paramIdx = 0; paramIdx < parameterTypes.size(); ++paramIdx)
     {
+        const auto* engineType = parameterTypes[paramIdx];
         Roadblocks::Variant value{};
-        // CastArgs converts a Lua value into the engine's own Variant, which
-        // is the only place that knows how to store each type (integer vs
-        // double, GC-traced Instance/EnumItem handles, ...). The slot record
-        // at signature+0x08 is NOT a RobloxType: its +0x30 word is a class
-        // object pointer, not a type id, so comparing against it and
-        // hand-writing the storage produced "boolean expected" for numeric
-        // signal arguments. Trust whatever CastArgs produced.
-        Roblox::CastArgs(luaState, currentArg, &value, true, 0);
-
-        if (!value.type)
-        {
-            // CastArgs declined the value. Convert only plain primitives,
-            // where the storage layout is unambiguous; everything else
-            // needs the engine's conversion and must report instead of
-            // fabricating a Variant the receiver would misread.
-            memset(&value.value, 0, sizeof(value.value));
-            if (lua_isboolean(luaState, currentArg))
-            {
-                *reinterpret_cast<uint8_t*>(const_cast<char*>(value.value.data)) =
-                    lua_toboolean(luaState, currentArg) ? 1 : 0;
-            }
-            else if (lua_isnumber(luaState, currentArg))
-            {
-                const double raw = lua_tonumber(luaState, currentArg);
-                if (!std::isfinite(raw))
-                    luaL_argerror(luaState, currentArg, ("number out of range"));
-                if (raw >= static_cast<double>(INT_MIN) && raw <= static_cast<double>(INT_MAX))
-                    *reinterpret_cast<int32_t*>(const_cast<char*>(value.value.data)) = static_cast<int32_t>(raw);
-                else if (raw >= -static_cast<double>(FLT_MAX) && raw <= static_cast<double>(FLT_MAX))
-                    *reinterpret_cast<float*>(const_cast<char*>(value.value.data)) = static_cast<float>(raw);
-                else
-                    luaL_argerror(luaState, currentArg, ("number out of range"));
-            }
-            else
-            {
-                luaL_argerror(luaState, currentArg, ("invalid argument type"));
-            }
-        }
-
+        ReadSignalArgument(luaState, currentArg, engineType, value);
         argumentValues.push_back(value);
         ++currentArg;
     }
 
-    Roadblocks::RemoteEventInvocationTargetOptions options{};
-    options.target = nullptr;
-    options.isExcludeTarget = Roadblocks::EventTargetInclusion::OnlyTarget;
+    Roadblocks::Arguments arguments{argumentValues.data(), argumentValues.data() + argumentValues.size(),
+                                    argumentValues.data() + argumentValues.size()};
+    uintptr_t target[3]{};
 
-    uintptr_t owningInstance = 0;
-    uintptr_t owningVTable = 0;
-    uintptr_t raiseSlot = 0;
-    if (!signal_safe_read(reinterpret_cast<void*>(eventInstance + 0x18), &owningInstance, sizeof(owningInstance)) ||
-        !owningInstance || !IsPointerValid(owningInstance) ||
-        !signal_safe_read(reinterpret_cast<void*>(owningInstance), &owningVTable, sizeof(owningVTable)) ||
-        !owningVTable || !IsPointerValid(owningVTable) ||
-        !signal_safe_read(reinterpret_cast<void*>(owningVTable + 0x18), &raiseSlot, sizeof(raiseSlot)) || !raiseSlot)
-    {
-        luaL_error(luaState, ("signal cannot be replicated"));
-    }
+    using RaiseEventInvocation = void (*)(uintptr_t, uintptr_t, const Roadblocks::Arguments*, const uintptr_t*);
+    const auto raiseEventInvocation = reinterpret_cast<RaiseEventInvocation>(raiseSlot);
+    raiseEventInvocation(owningInstance, descriptor, &arguments, target);
 
-    const auto raiseEventInvocation =
-        reinterpret_cast<void (*)(uintptr_t*, uintptr_t*, std::vector<Roadblocks::Variant>*,
-                                  Roadblocks::RemoteEventInvocationTargetOptions*)>(raiseSlot);
-
-    raiseEventInvocation(reinterpret_cast<uintptr_t*>(owningInstance), reinterpret_cast<uintptr_t*>(descriptor),
-                         &argumentValues, &options);
+    for (auto& value : argumentValues)
+        DestroyVariant(value);
 
     return 0;
 }

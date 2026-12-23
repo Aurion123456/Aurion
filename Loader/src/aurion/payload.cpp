@@ -28,8 +28,8 @@ namespace
 // defaults; every candidate still has to match the size + SHA-256 pin.
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.0/Module.dll";
-constexpr uint64_t kModuleSize = 8067584;
-constexpr char kModuleSha256[] = "7eb0e3b852182ce87a14f99166cb70505fb7f715b106eb5894ef08321925e6c1";
+constexpr uint64_t kModuleSize = 8074752;
+constexpr char kModuleSha256[] = "7e052a70d962e549054f4b9788505983279b03e6c37ed1ba0803e123abc9b1fa";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.0/decompiler.exe";
