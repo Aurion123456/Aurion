@@ -22,6 +22,7 @@ All notable changes to Aurion are documented here. Release binaries are publishe
 
 ### UI / editor
 
+- Disabled the internal overlay by default: `InternalUI()` is now opt-in via `%APPDATA%\Aurion\internal-ui.on`, so Insert/End/F2 no longer open the panel unless that marker exists.
 - Removed the 11 pre-seeded built-in scripts (Infinite Yield, UNC Check, Vuln Test, Unnamed ESP, Myriad, sUNC, Cobalt, Dex, Executor Tester, debUNC, Thoroughtest) that were auto-created in the `Scripts` folder and listed in the Editor's Scripts panel; the panel now lists only scripts saved by the user.
 
 ### Loader / release

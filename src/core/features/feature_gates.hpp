@@ -15,8 +15,8 @@ bool NetEnabled();
 // Runtime gates polled from a cached marker check (at most twice a second):
 // Logs() follows %APPDATA%\Aurion\logs.on, AutoUpdateEnabled() follows
 // auto-update.on, AutoExecEnabled() is on by default unless autoexec.off is
-// present, while InternalUI() is on by default unless
-// %APPDATA%\Aurion\internal-ui.off is present.
+// present, while InternalUI() is off by default and enabled only when
+// %APPDATA%\Aurion\internal-ui.on is present (Insert/End/F2 stay inert).
 bool Logs();
 bool InternalUI();
 bool AutoUpdateEnabled();

@@ -162,7 +162,7 @@ bool Logs()
 
 bool InternalUI()
 {
-    return !PollMarker(InternalUIMarker(), L"internal-ui.off");
+    return PollMarker(InternalUIMarker(), L"internal-ui.on");
 }
 
 bool AutoUpdateEnabled()
@@ -198,8 +198,8 @@ void SetLogsEnabled(bool enabled)
 
 void SetInternalUIEnabled(bool enabled)
 {
-    if (SetMarkerPresent(L"internal-ui.off", !enabled))
-        UpdatePolledMarker(InternalUIMarker(), !enabled);
+    if (SetMarkerPresent(L"internal-ui.on", enabled))
+        UpdatePolledMarker(InternalUIMarker(), enabled);
 }
 
 void SetAutoUpdateEnabled(bool enabled)
