@@ -1070,6 +1070,11 @@ void App::LoaderInit(HWND h) {
         }
         NewScript(initialTitle, initialContent, initialPath);
     }
+    // Restored tabs stay open in the tab strip, but startup always lands on
+    // Home so the editor does not jump straight into a script.
+    page = Page::Editor;
+    showHome = true;
+    focus = Focus::None;
 
     RefreshProcesses();
     RefreshInstances();
