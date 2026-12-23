@@ -1,6 +1,7 @@
 ﻿#include "client/env/libs/lua_state_proxy/lua_state_proxy.hpp"
 
 #include "client/env/env.hpp"
+#include "client/env/libs/actor/actor.hpp"
 #include "core/globals.hpp"
 #include "core/roblox/offsets/update.hpp"
 #include "core/scheduler/scheduler.hpp"
@@ -9,6 +10,11 @@
 #include <lmem.h>
 
 #include <cstring>
+#include <memory>
+#include <mutex>
+#include <unordered_map>
+#include <unordered_set>
+#include <vector>
 
 namespace LuaStateProxy
 {
@@ -118,6 +124,28 @@ static int ProxyGc(lua_State* L)
     return 0;
 }
 
+static lua_State* CanonicalState(lua_State* state)
+{
+    if (state && state->global && state->global->mainthread)
+        return state->global->mainthread;
+    return state;
+}
+
+static std::mutex g_ProxyIdMutex;
+static std::unordered_map<lua_State*, int> g_ProxyIdByState;
+
+static int ProxyIdForState(lua_State* state)
+{
+    lua_State* key = CanonicalState(state);
+    std::lock_guard<std::mutex> lock(g_ProxyIdMutex);
+    auto it = g_ProxyIdByState.find(key);
+    if (it != g_ProxyIdByState.end())
+        return it->second;
+    const int id = g_NextId.fetch_add(1, std::memory_order_relaxed);
+    g_ProxyIdByState.emplace(key, id);
+    return id;
+}
+
 static void PushProxy(lua_State* L, lua_State* target, bool isActor)
 {
     if (!target)
@@ -130,7 +158,7 @@ static void PushProxy(lua_State* L, lua_State* target, bool isActor)
 
     ProxyData* pd = static_cast<ProxyData*>(lua_newuserdata(L, sizeof(ProxyData)));
     pd->state = target;
-    pd->id = g_NextId.fetch_add(1, std::memory_order_relaxed);
+    pd->id = ProxyIdForState(target);
     pd->isActorState = isActor;
     pd->magic = kProxyMagic;
 
@@ -144,74 +172,372 @@ void PushProxyForState(lua_State* L, lua_State* target, bool isActor)
     PushProxy(L, target, isActor);
 }
 
-// Get or create a Signal Event for a proxy. Pushes Event on stack.
+// Portable deep copy used to hand Lua values between independent VMs.
+struct PortableValue
+{
+    enum class Kind
+    {
+        Nil,
+        Bool,
+        Number,
+        String,
+        Vector,
+        Buffer,
+        LightUserdata,
+        Table,
+    };
+
+    Kind kind = Kind::Nil;
+    bool boolValue = false;
+    double numberValue = 0.0;
+    float vectorValue[3] = {0, 0, 0};
+    std::string stringValue;
+    std::vector<unsigned char> bufferValue;
+    void* lightValue = nullptr;
+    std::vector<std::pair<PortableValue, PortableValue>> tableValue;
+};
+
+static PortableValue CapturePortableValue(lua_State* L, int idx, int depth, std::unordered_set<const void*>& seen)
+{
+    PortableValue out;
+    idx = lua_absindex(L, idx);
+    switch (lua_type(L, idx))
+    {
+    case LUA_TNIL:
+        out.kind = PortableValue::Kind::Nil;
+        break;
+    case LUA_TBOOLEAN:
+        out.kind = PortableValue::Kind::Bool;
+        out.boolValue = lua_toboolean(L, idx) != 0;
+        break;
+    case LUA_TNUMBER:
+        out.kind = PortableValue::Kind::Number;
+        out.numberValue = lua_tonumber(L, idx);
+        break;
+    case LUA_TSTRING:
+    {
+        out.kind = PortableValue::Kind::String;
+        size_t len = 0;
+        const char* str = lua_tolstring(L, idx, &len);
+        out.stringValue.assign(str ? str : "", len);
+        break;
+    }
+    case LUA_TVECTOR:
+    {
+        out.kind = PortableValue::Kind::Vector;
+        const float* v = lua_tovector(L, idx);
+        if (v)
+        {
+            out.vectorValue[0] = v[0];
+            out.vectorValue[1] = v[1];
+            out.vectorValue[2] = v[2];
+        }
+        break;
+    }
+    case LUA_TBUFFER:
+    {
+        out.kind = PortableValue::Kind::Buffer;
+        size_t len = 0;
+        const void* data = lua_tobuffer(L, idx, &len);
+        if (data && len > 0 && len <= (16u << 20))
+        {
+            out.bufferValue.resize(len);
+            std::memcpy(out.bufferValue.data(), data, len);
+        }
+        break;
+    }
+    case LUA_TLIGHTUSERDATA:
+        out.kind = PortableValue::Kind::LightUserdata;
+        out.lightValue = lua_touserdata(L, idx);
+        break;
+    case LUA_TTABLE:
+    {
+        if (depth >= 16)
+            break;
+        const void* ptr = lua_topointer(L, idx);
+        if (!ptr || !seen.insert(ptr).second)
+            break;
+        out.kind = PortableValue::Kind::Table;
+        lua_pushnil(L);
+        int entries = 0;
+        while (lua_next(L, idx) != 0 && entries < 4096)
+        {
+            PortableValue key = CapturePortableValue(L, -2, depth + 1, seen);
+            PortableValue value = CapturePortableValue(L, -1, depth + 1, seen);
+            out.tableValue.emplace_back(std::move(key), std::move(value));
+            lua_pop(L, 1);
+            ++entries;
+        }
+        // A bounded walk can leave the key on the stack when the entry cap trips.
+        lua_settop(L, lua_gettop(L) - 1);
+        seen.erase(ptr);
+        break;
+    }
+    default:
+        break;
+    }
+    return out;
+}
+
+static void PushPortableValue(lua_State* L, const PortableValue& value)
+{
+    switch (value.kind)
+    {
+    case PortableValue::Kind::Nil:
+        lua_pushnil(L);
+        break;
+    case PortableValue::Kind::Bool:
+        lua_pushboolean(L, value.boolValue ? 1 : 0);
+        break;
+    case PortableValue::Kind::Number:
+        lua_pushnumber(L, value.numberValue);
+        break;
+    case PortableValue::Kind::String:
+        lua_pushlstring(L, value.stringValue.data(), value.stringValue.size());
+        break;
+    case PortableValue::Kind::Vector:
+        lua_pushvector(L, value.vectorValue[0], value.vectorValue[1], value.vectorValue[2]);
+        break;
+    case PortableValue::Kind::Buffer:
+    {
+        void* dst = lua_newbuffer(L, value.bufferValue.size());
+        if (dst && !value.bufferValue.empty())
+            std::memcpy(dst, value.bufferValue.data(), value.bufferValue.size());
+        break;
+    }
+    case PortableValue::Kind::LightUserdata:
+        lua_pushlightuserdata(L, value.lightValue);
+        break;
+    case PortableValue::Kind::Table:
+        lua_createtable(L, 0, static_cast<int>(value.tableValue.size()));
+        for (const auto& pair : value.tableValue)
+        {
+            PushPortableValue(L, pair.first);
+            PushPortableValue(L, pair.second);
+            lua_settable(L, -3);
+        }
+        break;
+    }
+}
+
+static std::mutex g_EventMutex;
+static std::atomic<uint64_t> g_NextEventConnection{1};
+struct EventSubscriber
+{
+    uint64_t id = 0;
+    lua_State* owner = nullptr;
+    int callbackRef = LUA_NOREF;
+    int connectionRef = LUA_NOREF;
+    bool connected = true;
+    bool once = false;
+};
+static std::vector<EventSubscriber> g_EventSubscribers;
+
+static const char* kProxyEventKey = "LuaStateProxy_EventBus";
+
+static void InvokeEventCallback(lua_State* target, int callbackRef, const std::vector<PortableValue>& args)
+{
+    if (!target || callbackRef == LUA_NOREF)
+        return;
+    const int top = lua_gettop(target);
+    if (!lua_checkstack(target, static_cast<int>(args.size()) + 4))
+        return;
+    lua_getref(target, callbackRef);
+    if (!lua_isfunction(target, -1))
+    {
+        lua_settop(target, top);
+        return;
+    }
+    for (const auto& arg : args)
+        PushPortableValue(target, arg);
+    if (lua_pcall(target, static_cast<int>(args.size()), 0, 0) != LUA_OK)
+        lua_pop(target, 1);
+    lua_settop(target, top);
+}
+
+static int EventDisconnect(lua_State* L)
+{
+    const uint64_t id = static_cast<uint64_t>(lua_tointeger(L, lua_upvalueindex(1)));
+    {
+        std::lock_guard<std::mutex> lock(g_EventMutex);
+        for (auto& sub : g_EventSubscribers)
+        {
+            if (sub.id == id)
+            {
+                sub.connected = false;
+                break;
+            }
+        }
+    }
+    lua_pushvalue(L, lua_upvalueindex(2));
+    lua_pushboolean(L, 0);
+    lua_setfield(L, -2, ("Connected"));
+    lua_pop(L, 1);
+    return 0;
+}
+
+static int EventConnectCommon(lua_State* L, bool once)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    if (!lua_isfunction(L, 2))
+    {
+        luaL_argerror(L, 2, ("function expected"));
+        return 0;
+    }
+
+    const uint64_t id = g_NextEventConnection.fetch_add(1, std::memory_order_relaxed);
+    const int callbackRef = lua_ref(L, 2);
+
+    lua_newtable(L);
+    const int connIdx = lua_gettop(L);
+    lua_pushboolean(L, 1);
+    lua_setfield(L, connIdx, ("Connected"));
+    lua_pushinteger(L, static_cast<lua_Integer>(id));
+    lua_pushvalue(L, connIdx);
+    lua_pushcclosure(L, EventDisconnect, "Disconnect", 2);
+    lua_setfield(L, connIdx, ("Disconnect"));
+    const int connectionRef = lua_ref(L, connIdx);
+
+    {
+        std::lock_guard<std::mutex> lock(g_EventMutex);
+        g_EventSubscribers.push_back(
+            EventSubscriber{id, CanonicalState(L), callbackRef, connectionRef, true, once});
+    }
+
+    lua_pushvalue(L, connIdx);
+    return 1;
+}
+
+static int EventConnect(lua_State* L)
+{
+    return EventConnectCommon(L, false);
+}
+
+static int EventOnce(lua_State* L)
+{
+    return EventConnectCommon(L, true);
+}
+
+static int EventDisconnectAll(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    std::lock_guard<std::mutex> lock(g_EventMutex);
+    for (auto& sub : g_EventSubscribers)
+        sub.connected = false;
+    return 0;
+}
+
+static int EventFire(lua_State* L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    const int top = lua_gettop(L);
+    std::vector<PortableValue> args;
+    args.reserve(static_cast<size_t>(top > 1 ? top - 1 : 0));
+    std::unordered_set<const void*> seen;
+    for (int i = 2; i <= top; ++i)
+        args.push_back(CapturePortableValue(L, i, 0, seen));
+
+    std::vector<EventSubscriber> snapshot;
+    {
+        std::lock_guard<std::mutex> lock(g_EventMutex);
+        snapshot = g_EventSubscribers;
+        for (auto& live : g_EventSubscribers)
+        {
+            if (live.connected && live.once)
+                live.connected = false;
+        }
+    }
+
+    for (const auto& sub : snapshot)
+    {
+        if (!sub.connected)
+            continue;
+        if (!sub.owner)
+            continue;
+        // The callback belongs to the subscriber's state; same-VM calls run
+        // inline, other VMs are resumed on the scheduler thread.
+        if (sub.owner->global && L->global && sub.owner->global == L->global)
+        {
+            // Skip subscribers that were disconnected by an earlier callback.
+            bool stillConnected = true;
+            if (sub.once)
+                stillConnected = true;
+            else
+            {
+                std::lock_guard<std::mutex> lock(g_EventMutex);
+                for (const auto& live : g_EventSubscribers)
+                {
+                    if (live.id == sub.id)
+                    {
+                        stillConnected = live.connected;
+                        break;
+                    }
+                }
+            }
+            if (!stillConnected)
+                continue;
+            InvokeEventCallback(L, sub.callbackRef, args);
+        }
+        else
+        {
+            std::shared_ptr<std::vector<PortableValue>> sharedArgs =
+                std::make_shared<std::vector<PortableValue>>(args);
+            lua_State* owner = sub.owner;
+            const int callbackRef = sub.callbackRef;
+            const uint64_t subId = sub.id;
+            std::lock_guard<std::mutex> qlock(Shared::YieldQueueMutex);
+            Shared::YieldQueue.emplace(
+                [owner, callbackRef, sharedArgs, subId]()
+                {
+                    {
+                        std::lock_guard<std::mutex> lock(g_EventMutex);
+                        bool connected = false;
+                        for (const auto& live : g_EventSubscribers)
+                        {
+                            if (live.id == subId)
+                            {
+                                connected = live.connected;
+                                break;
+                            }
+                        }
+                        if (!connected)
+                            return;
+                    }
+                    InvokeEventCallback(owner, callbackRef, *sharedArgs);
+                });
+        }
+    }
+    return 0;
+}
+
+// LuaStateProxy.Event is a per-VM table backed by one cross-VM subscriber
+// bus so a Fire from any proxy reaches listeners in every VM.
 static void GetProxyEvent(lua_State* L, int proxyIdx)
 {
+    (void)proxyIdx;
     if (!lua_checkstack(L, 8))
     {
         lua_pushnil(L);
         return;
     }
 
-    void* ud = lua_touserdata(L, proxyIdx);
-    if (!ud)
-    {
-        lua_pushnil(L);
-        return;
-    }
-
-    // Look up in registry without invoking any registry metamethod.
-    lua_pushstring(L, kProxyEventsKey);
+    lua_pushstring(L, kProxyEventKey);
     lua_rawget(L, LUA_REGISTRYINDEX);
-    if (!lua_istable(L, -1))
-    {
-        lua_pop(L, 1);
-        lua_newtable(L);
-        lua_pushstring(L, kProxyEventsKey);
-        lua_pushvalue(L, -2);
-        lua_rawset(L, LUA_REGISTRYINDEX);
-    }
-
-    lua_pushlightuserdata(L, ud);
-    lua_rawget(L, -2);
-
-    if (!lua_isnil(L, -1))
-    {
-        lua_remove(L, -2);
+    if (lua_istable(L, -1))
         return;
-    }
-    lua_pop(L, 1); // pop nil
+    lua_pop(L, 1);
 
-    // Create new Signal
-    lua_getglobal(L, ("Signal"));
-    if (!lua_istable(L, -1))
-    {
-        lua_pop(L, 1);
-        lua_pop(L, 1);
-        lua_pushnil(L);
-        return;
-    }
-    lua_rawgetfield(L, -1, ("new"));
-    lua_remove(L, -2); // remove Signal table
-    if (lua_isfunction(L, -1))
-    {
-        if (lua_pcall(L, 0, 1, 0) == LUA_OK)
-        {
-            // Store in events table (stack: eventsTable, newSignal)
-            lua_pushlightuserdata(L, ud);
-            lua_pushvalue(L, -2);
-            lua_rawset(L, -4);
-            lua_remove(L, -2); // remove events table
-            return;
-        }
-        lua_pop(L, 1); // pop error object
-    }
-    else
-    {
-        lua_pop(L, 1); // pop non-function
-    }
-    lua_pop(L, 1); // pop events table
-    lua_pushnil(L);
+    lua_newtable(L);
+    lua_pushcfunction(L, EventConnect, ("Connect"));
+    lua_setfield(L, -2, ("Connect"));
+    lua_pushcfunction(L, EventOnce, ("Once"));
+    lua_setfield(L, -2, ("Once"));
+    lua_pushcfunction(L, EventFire, ("Fire"));
+    lua_setfield(L, -2, ("Fire"));
+    lua_pushcfunction(L, EventDisconnectAll, ("DisconnectAll"));
+    lua_setfield(L, -2, ("DisconnectAll"));
+    lua_pushvalue(L, -1);
+    lua_setfield(L, LUA_REGISTRYINDEX, kProxyEventKey);
 }
 } // namespace LuaStateProxy
 
@@ -363,8 +689,12 @@ int L_Proxy_Execute(lua_State* L)
     }
     else
     {
+        std::unordered_set<const void*> seen;
         for (int i = 2; i <= callerTop; i++)
-            PushPortableValue(L, i, thread);
+        {
+            PortableValue value = CapturePortableValue(L, i, 0, seen);
+            PushPortableValue(thread, value);
+        }
     }
 
     int result = lua_pcall(thread, nargs, 0, 0);
@@ -394,43 +724,10 @@ int L_Proxy_GetActors(lua_State* L)
     if (!pd || !IsUsableLuaState(pd->state))
         return 1;
 
-    lua_State* target = pd->state;
-    if (!target->global->allgcopages)
-        return 1;
-
-    std::vector<lua_State*> actorThreads;
-    for (lua_Page* page = target->global->allgcopages; page; page = luaM_getnextpage(page))
-    {
-        char* start;
-        char* end;
-        int busy;
-        int block;
-        luaM_getpagewalkinfo(page, &start, &end, &busy, &block);
-
-        for (char* pos = start; pos != end; pos += block)
-        {
-            GCObject* gco = reinterpret_cast<GCObject*>(pos);
-            if (isdead(target->global, gco))
-                continue;
-            if (gco->gch.tt != LUA_TTHREAD)
-                continue;
-
-            lua_State* thread = reinterpret_cast<lua_State*>(pos);
-            if (!thread->userdata || thread->global != target->global)
-                continue;
-            if (thread == target->global->mainthread)
-                continue;
-            if (thread == Shared::ExploitThread)
-                continue;
-
-            actorThreads.push_back(thread);
-        }
-    }
-
     int count = 0;
-    for (lua_State* thread : actorThreads)
+    for (lua_State* thread : Actor::GetActiveActorStates())
     {
-        if (!IsUsableLuaState(thread))
+        if (!IsUsableLuaState(thread) || thread == Shared::ExploitThread)
             continue;
         PushProxy(L, thread, true);
         lua_rawseti(L, -2, ++count);
@@ -519,42 +816,10 @@ int L_GetActorStates(lua_State* L)
 {
     lua_newtable(L);
 
-    if (!L->global->allgcopages)
-        return 1;
-
-    std::vector<lua_State*> actorThreads;
-    for (lua_Page* page = L->global->allgcopages; page; page = luaM_getnextpage(page))
-    {
-        char* start;
-        char* end;
-        int busy;
-        int block;
-        luaM_getpagewalkinfo(page, &start, &end, &busy, &block);
-
-        for (char* pos = start; pos != end; pos += block)
-        {
-            GCObject* gco = reinterpret_cast<GCObject*>(pos);
-            if (isdead(L->global, gco))
-                continue;
-            if (gco->gch.tt != LUA_TTHREAD)
-                continue;
-
-            lua_State* thread = reinterpret_cast<lua_State*>(pos);
-            if (!thread->userdata || thread->global != L->global)
-                continue;
-            if (thread == L->global->mainthread)
-                continue;
-            if (thread == Shared::ExploitThread)
-                continue;
-
-            actorThreads.push_back(thread);
-        }
-    }
-
     int count = 0;
-    for (lua_State* thread : actorThreads)
+    for (lua_State* thread : Actor::GetActiveActorStates())
     {
-        if (!IsUsableLuaState(thread))
+        if (!IsUsableLuaState(thread) || thread == Shared::ExploitThread)
             continue;
         PushProxy(L, thread, true);
         lua_rawseti(L, -2, ++count);

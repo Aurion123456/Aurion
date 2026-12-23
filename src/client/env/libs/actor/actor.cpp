@@ -336,6 +336,45 @@ bool CheckMemory(uintptr_t address)
     return true;
 }
 
+std::vector<lua_State*> GetActiveActorStates()
+{
+    std::vector<lua_State*> states;
+    std::unordered_set<lua_State*> seen;
+    std::lock_guard<std::mutex> lock(g_actorMapMutex);
+    for (const auto& kv : g_actorStateByPtr)
+    {
+        lua_State* state = kv.second;
+        if (!state || !CheckMemory(reinterpret_cast<uintptr_t>(state)) || state->tt != LUA_TTHREAD)
+            continue;
+        lua_State* canonical = (state->global && state->global->mainthread) ? state->global->mainthread : state;
+        if (!seen.insert(canonical).second)
+            continue;
+        // Drop entries whose VM has gone away instead of handing out dangling states.
+        if (!state->global || !state->global->mainthread)
+            continue;
+        states.push_back(canonical);
+    }
+    return states;
+}
+
+bool IsKnownActorState(lua_State* state)
+{
+    if (!state)
+        return false;
+    lua_State* canonical = (state->global && state->global->mainthread) ? state->global->mainthread : state;
+    std::lock_guard<std::mutex> lock(g_actorMapMutex);
+    for (const auto& kv : g_actorStateByPtr)
+    {
+        lua_State* known = kv.second;
+        if (!known)
+            continue;
+        lua_State* knownCanonical = (known->global && known->global->mainthread) ? known->global->mainthread : known;
+        if (knownCanonical == canonical)
+            return true;
+    }
+    return false;
+}
+
 // __try cannot share a function frame with C++ objects that require
 // unwinding (C2712), so the guarded read lives in its own function.
 bool ReadParallelFlag(uintptr_t actorPtr)
@@ -931,6 +970,28 @@ static int comm_fire(lua_State* L)
     return 0;
 }
 
+static int comm_connect(lua_State* L)
+{
+    int selfIdx = 1;
+    int cbIdx = 2;
+    if (!lua_istable(L, 1))
+    {
+        selfIdx = 0;
+        cbIdx = 1;
+    }
+    if (!lua_isfunction(L, cbIdx))
+        luaL_argerror(L, cbIdx, "function expected");
+    lua_pushvalue(L, selfIdx);
+    lua_getfield(L, -1, "Event");
+    lua_getfield(L, -1, "Connect");
+    if (!lua_isfunction(L, -1))
+        luaL_error(L, "channel Event does not support Connect");
+    lua_pushvalue(L, -3); // Event
+    lua_pushvalue(L, cbIdx);
+    lua_call(L, 2, 1);
+    return 1;
+}
+
 int create_comm_channel(lua_State* L)
 {
     int commId;
@@ -999,6 +1060,19 @@ int create_comm_channel(lua_State* L)
     lua_pushcclosure(L, comm_fire, "CommFire", 1);
     lua_setfield(L, objIdx, "Fire");
 
+    // connect(callback): forwards to the channel's Event:Connect.
+    lua_pushcfunction(L, comm_connect, "CommConnect");
+    lua_setfield(L, objIdx, "connect");
+
+    // Internal BindableEvent view backed by the same signal/fire path.
+    lua_newtable(L);
+    lua_getfield(L, objIdx, "Event");
+    lua_setfield(L, -2, "Event");
+    lua_pushinteger(L, commId);
+    lua_pushcclosure(L, comm_fire, "CommFire", 1);
+    lua_setfield(L, -2, "Fire");
+    lua_setfield(L, objIdx, "Internal");
+
     lua_pushinteger(L, commId);
     lua_pushvalue(L, objIdx);
     return 2;
@@ -1017,30 +1091,36 @@ int get_comm_channel(lua_State* L)
     int mainChannelRef = LUA_NOREF;
     int existingProxyRef = LUA_NOREF;
     bool isSameVm = false;
+    bool found = false;
     {
         std::lock_guard<std::mutex> lock(commMutex);
         auto it = commIdToData.find(commId);
-        if (it == commIdToData.end())
+        if (it != commIdToData.end())
         {
-            lua_pushnil(L);
-            return 1;
-        }
-        if (L->global == it->second.mainL->global)
-        {
-            isSameVm = true;
-            mainChannelRef = it->second.channelRef;
-        }
-        else
-        {
-            for (const auto& sub : it->second.subscribers)
+            found = true;
+            if (L->global == it->second.mainL->global)
             {
-                if (sub.L && sub.L->global == L->global && sub.proxyRef != LUA_NOREF)
+                isSameVm = true;
+                mainChannelRef = it->second.channelRef;
+            }
+            else
+            {
+                for (const auto& sub : it->second.subscribers)
                 {
-                    existingProxyRef = sub.proxyRef;
-                    break;
+                    if (sub.L && sub.L->global == L->global && sub.proxyRef != LUA_NOREF)
+                    {
+                        existingProxyRef = sub.proxyRef;
+                        break;
+                    }
                 }
             }
         }
+    }
+
+    if (!found)
+    {
+        luaL_error(L, "invalid comm channel id");
+        return 0;
     }
 
     if (isSameVm)
@@ -1090,6 +1170,15 @@ int get_comm_channel(lua_State* L)
     lua_pushinteger(L, commId);
     lua_pushcclosure(L, comm_fire, "CommFire", 1);
     lua_setfield(L, proxyIdx, "Fire");
+    lua_pushcfunction(L, comm_connect, "CommConnect");
+    lua_setfield(L, proxyIdx, "connect");
+    lua_newtable(L);
+    lua_getfield(L, proxyIdx, "Event");
+    lua_setfield(L, -2, "Event");
+    lua_pushinteger(L, commId);
+    lua_pushcclosure(L, comm_fire, "CommFire", 1);
+    lua_setfield(L, -2, "Fire");
+    lua_setfield(L, proxyIdx, "Internal");
 
     lua_pushvalue(L, proxyIdx);
     const int proxyRef = lua_ref(L, -1);

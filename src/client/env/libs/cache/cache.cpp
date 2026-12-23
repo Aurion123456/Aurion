@@ -146,6 +146,7 @@ void register_lib(lua_State* L)
     lua_setglobal(L, ("cache"));
 
     Environment->make_global(L, ("getreg"), getreg, funcnameinc++);
+    Environment->make_global(L, ("getregistry"), getreg, funcnameinc++);
     Environment->make_global(L, ("compareinstances"), compareinstances, funcnameinc++);
 }
 } // namespace Cache

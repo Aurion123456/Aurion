@@ -24,6 +24,8 @@ enum class Kind : int
     Triangle,
     Quad,
     Image,
+    Font,
+    Shader,
     Invalid
 };
 
@@ -71,6 +73,16 @@ struct Object
     std::string imageUri;
     float rounding = 0.0f;
     float rotation = 0.0f;
+
+    // Shader source and compiled pipeline objects (owned by the renderer).
+    std::string shaderVertex;
+    std::string shaderPixel;
+    std::vector<uint8_t> vsBytecode;
+    std::vector<uint8_t> psBytecode;
+    bool shaderCompiled = false;
+    void* shaderVS = nullptr;
+    void* shaderPS = nullptr;
+    void* shaderCB = nullptr;
 
     void* texSrv = nullptr;
     int texW = 0;
@@ -127,11 +139,14 @@ static int funcnameinc = 0;
 
 // Public interface
 bool ImGuiReady();
+ImFont* PickFont(int idx);
 void PushVector2(lua_State* L, float x, float y);
 void ClearAll();
 void DrainPendingImages();
 void PushPendingImage(std::uint64_t id, std::string bytes);
 void RenderAll(ImDrawList* dl);
+void RenderShaders();
+int L_ShaderCreate(lua_State* L);
 
 // Lua-facing functions
 int L_New(lua_State* L);

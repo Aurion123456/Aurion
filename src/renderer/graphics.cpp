@@ -742,6 +742,7 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
 
     graphics->d3d11_devicecontext->OMSetRenderTargets(1, &rtv, nullptr);
     ImGui_ImplDX11_RenderDrawData(ImGui::GetDrawData());
+    Drawing::RenderShaders();
     rtv->Release();
 
     fontLock.unlock();

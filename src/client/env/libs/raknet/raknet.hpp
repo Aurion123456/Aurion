@@ -234,4 +234,6 @@ void RegisterPacketContextMeta(lua_State* L);
 
 void ResetHook(bool restoreEngineVtables = true);
 void register_lib(lua_State* L);
+// Registers the opt-in `net` packet API and its `__net_internal` bridge.
+void register_net_lib(lua_State* L);
 } // namespace Raknet

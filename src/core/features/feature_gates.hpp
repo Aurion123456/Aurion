@@ -8,6 +8,9 @@ namespace FeatureGates
 // teleport, not by unloading an already-running script's library.
 bool OthEnabled();
 bool RaknetEnabled();
+// Opt-in packet API: enabled only when %APPDATA%\Aurion\net.on exists.
+// Checked when the environment is created; toggling requires a rejoin.
+bool NetEnabled();
 
 // Runtime gates polled from a cached marker check (at most twice a second):
 // Logs() follows %APPDATA%\Aurion\logs.on, AutoUpdateEnabled() follows

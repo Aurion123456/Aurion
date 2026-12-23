@@ -621,8 +621,30 @@ int disassemble(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TFUNCTION);
 
-    const char* mode = luaL_optstring(L, 2, "");
-    const bool raw = mode && std::strcmp(mode, "raw") == 0;
+    const bool optionsTable = lua_istable(L, 2);
+    const char* mode = lua_isstring(L, 2) ? lua_tostring(L, 2) : "";
+    const bool raw = !optionsTable && mode && std::strcmp(mode, "raw") == 0;
+    bool optRecursive = false;
+    bool optShowLines = false;
+    bool optShowConstants = false;
+    int optPreviewMax = 40;
+    if (optionsTable)
+    {
+        lua_getfield(L, 2, "Recursive");
+        optRecursive = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "ShowLines");
+        optShowLines = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "ShowConstants");
+        optShowConstants = lua_toboolean(L, -1) != 0;
+        lua_pop(L, 1);
+        lua_getfield(L, 2, "StringPreviewMax");
+        if (lua_isnumber(L, -1))
+            optPreviewMax = static_cast<int>(lua_tointeger(L, -1));
+        lua_pop(L, 1);
+    }
+    const bool wantString = !raw;
 
     Closure* cl = clvalue(luaA_toobject(L, 1));
     if (!cl)
@@ -646,7 +668,17 @@ int disassemble(lua_State* L)
     for (int pc = 0; pc < sizecode; pc += Decode(p->code, sizecode, pc).length)
         ++count;
 
-    lua_createtable(L, count, 0);
+    if (raw)
+        lua_createtable(L, count, 0);
+    std::string output;
+    auto emitLine = [&](const std::string& line)
+    {
+        if (wantString)
+        {
+            output += line;
+            output += '\n';
+        }
+    };
     int index = 0;
     for (int pc = 0; pc < sizecode;)
     {
@@ -673,15 +705,73 @@ int disassemble(lua_State* L)
         else
         {
             std::string line = std::to_string(pc + 1);
+            if (optShowLines)
+            {
+                line += " [pc ";
+                line += std::to_string(pc);
+                line += "]";
+            }
             line += '\t';
             line += name ? name : "UNKNOWN";
             line += '\t';
             line += DescribeOp(k, sizek, pc, decoded.insn, decoded.aux, decoded.hasAux);
-            lua_pushlstring(L, line.data(), line.size());
+            emitLine(line);
         }
 
-        lua_rawseti(L, -2, ++index);
+        if (raw)
+            lua_rawseti(L, -2, ++index);
+        else
+            ++index;
         pc += decoded.length;
+    }
+    if (wantString)
+    {
+        if (optShowConstants && haveConstants)
+        {
+            output += "-- constants\n";
+            for (int ci = 0; ci < sizek; ++ci)
+            {
+                const TValue* c = &k[ci];
+                output += "K" + std::to_string(ci) + "\t";
+                if (ttype(c) == LUA_TSTRING)
+                {
+                    const TString* ts = tsvalue(c);
+                    size_t len = ts ? ts->len : 0;
+                    const char* s = ts ? getstr(ts) : "";
+                    size_t cap = static_cast<size_t>(optPreviewMax < 0 ? 0 : optPreviewMax);
+                    if (len > cap)
+                        len = cap;
+                    output.append(s, len);
+                    if (ts && ts->len > len)
+                        output += "...";
+                }
+                else if (ttype(c) == LUA_TNUMBER)
+                    output += std::to_string(nvalue(c));
+                else if (ttype(c) == LUA_TBOOLEAN)
+                    output += bvalue(c) ? "true" : "false";
+                else
+                    output += "?";
+                output += '\n';
+            }
+        }
+        if (optRecursive)
+        {
+            for (int pi = 0; pi < p->sizep; ++pi)
+            {
+                Proto* child = p->p[pi];
+                if (!child || !child->code || child->sizecode <= 0 || child->sizecode > MaxCodeWords)
+                    continue;
+                output += "-- proto " + std::to_string(pi) + "\n";
+                for (int cpc = 0; cpc < child->sizecode;)
+                {
+                    const DecodedInsn cd = Decode(child->code, child->sizecode, cpc);
+                    output += std::to_string(cpc + 1) + "\t" + (OpcodeName(LUAU_INSN_OP(cd.insn)) ? OpcodeName(LUAU_INSN_OP(cd.insn)) : "UNKNOWN") + "\n";
+                    cpc += cd.length;
+                }
+            }
+        }
+        lua_pushlstring(L, output.data(), output.size());
+        return 1;
     }
     return 1;
 }

@@ -21,6 +21,10 @@ void RegisterDrawFontGlobal(lua_State* L);
 // Pushes a fresh DrawFont handle for an already registered font.
 void PushDrawFont(lua_State* L, ImFont* font, float pixelSize);
 
+// Validates TTF/OTF bytes and adds the font to the live atlas. Returns nullptr
+// for non-font data, atlas budget failures, or when no ImGui context exists.
+ImFont* RegisterFontBytes(const void* data, std::size_t dataLen, float pixelSize);
+
 bool IsDrawFont(lua_State* L, int idx);
 DrawFontUdata* ToDrawFont(lua_State* L, int idx);
 } // namespace Drawing

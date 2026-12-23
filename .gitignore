@@ -52,3 +52,5 @@ prompt.txt
 PLAN.md
 /scripts/
 /.opencode/
+src/core/build_watermark.generated.hpp
+src/core/embed/lua_blobs.generated.hpp

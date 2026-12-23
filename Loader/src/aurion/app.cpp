@@ -1,4 +1,4 @@
-#include "app.h"
+﻿#include "app.h"
 #include "install_layout.hpp"
 #include "localization.hpp"
 #include "music.hpp"
@@ -334,7 +334,7 @@ void App::Init(HWND h) {
         Tog(L"rememberAccount", L"Remember account", L"Keep the Roblox session between launches.", false),
         Tog(L"syncLicense", L"Sync license automatically", L"Refresh the Aurion V1 license in the background.", true),
         Tog(L"showAccountChip", L"Show account chip on Home", L"Display the ACCOUNT TIME card.", true),
-        ActR(L"licenseManage", L"Loader build", L"Aurion V1 Loader v1.0.8 \u2014 Module.dll injection and PDX script execution.", L"Active"),
+        ActR(L"licenseManage", L"Loader build", L"Aurion V1 Loader v1.0.9 \u2014 Module.dll injection and PDX script execution.", L"Active"),
     });
 
     for (auto& c : categories) StoreDefaults(*this, c.rows);
@@ -953,7 +953,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Join the Discord", L"", ActDiscord),
             Item(L"Open Logs Folder", L"", ActOpenLogs),
             Sep(),
-            Item(L"Aurion V1 Loader v1.0.8", L"", 0, 0, false),
+            Item(L"Aurion V1 Loader v1.0.9", L"", 0, 0, false),
         };
         break;
     case 8: // Layout customize
@@ -1222,7 +1222,7 @@ void App::Do(int action, int arg) {
         case 2: StartInject(selectedPid); return;
         case 3: Do(ActQuickAppearance, 0); return;
         case 4:
-            SetClipboardText(hwnd, L"https://discord.gg/aurionv1");
+            SetClipboardText(hwnd, L"https://discord.gg/xZpganKWrg");
             Toast(L"Discord invite copied to clipboard.");
             break;
         default: break;
@@ -1245,15 +1245,15 @@ void App::Do(int action, int arg) {
         }
         return;
     case ActHomeDiscord:
-        SetClipboardText(hwnd, L"https://discord.gg/aurionv1");
+        SetClipboardText(hwnd, L"https://discord.gg/xZpganKWrg");
         Toast(L"Discord invite copied to clipboard.");
         break;
     case ActDiscord:
-        SetClipboardText(hwnd, L"https://discord.gg/aurionv1");
+        SetClipboardText(hwnd, L"https://discord.gg/xZpganKWrg");
         Toast(L"Discord invite copied to clipboard.");
         break;
     case ActAbout:
-        Toast(L"Aurion V1 Loader v1.0.8 \u2014 native Aurion V1 interface");
+        Toast(L"Aurion V1 Loader v1.0.9 \u2014 native Aurion V1 interface");
         break;
     case ActOpenLogs: {
         const std::wstring dir = AurionInstall::LogsDirectory();
@@ -1393,7 +1393,7 @@ void App::Do(int action, int arg) {
                     Toast(L"Stylesheet: " + AurionInstall::CustomCssPath());
                 } else if (row.id == L"excludeAv") {
                     StartExcludeFromAntivirus();
-                } else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.0.8");
+                } else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.0.9");
             }
         } else if (action == ActSetKeybind) {
             Toast(L"Shortcut: " + row.key);
@@ -1746,11 +1746,11 @@ void App::Do(int action, int arg) {
         startupPopup = false;
         break;
     case ActStartupJoin:
-        ShellExecuteW(nullptr, L"open", L"https://discord.gg/zuTG58vUP6", nullptr, nullptr, SW_SHOWNORMAL);
+        ShellExecuteW(nullptr, L"open", L"https://discord.gg/xZpganKWrg", nullptr, nullptr, SW_SHOWNORMAL);
         startupPopup = false;
         break;
     case ActStartupCopy:
-        if (SetClipboardText(hwnd, L"https://discord.gg/zuTG58vUP6"))
+        if (SetClipboardText(hwnd, L"https://discord.gg/xZpganKWrg"))
             startupCopiedUntil = GetTickCount64() + 1600;
         break;
     case ActExcludeAv:

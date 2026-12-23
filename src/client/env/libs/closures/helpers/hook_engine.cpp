@@ -3222,6 +3222,7 @@ inline int SignalDispatcher(lua_State* L)
     // callback and table alive for the whole dispatch even then.
     uint64_t dispatchToken = 0;
     int callbackIdx = 0;
+    int funcsIdx = 0;
     {
         std::unique_lock<std::shared_mutex> lk(SignalRecordsMutex);
         auto it = key ? SignalRecords.find(key) : SignalRecords.end();
@@ -3235,6 +3236,7 @@ inline int SignalDispatcher(lua_State* L)
             lua_getref(L, it->second.CallbackRef);
             callbackIdx = lua_gettop(L);
             lua_getref(L, it->second.FunctionsRef);
+            funcsIdx = lua_gettop(L);
         }
     }
     if (dispatchToken == 0)
@@ -3253,7 +3255,6 @@ inline int SignalDispatcher(lua_State* L)
         lua_rawseti(L, argsIdx, i);
     }
 
-    const int funcsIdx = lua_gettop(L);
     const int count = (int)lua_objlen(L, funcsIdx);
 
     for (int i = 1; i <= count; ++i)
@@ -3279,7 +3280,6 @@ inline int SignalDispatcher(lua_State* L)
         if (!lua_isfunction(L, -1))
         {
             lua_pop(L, 1);
-            lua_settop(L, funcsIdx);
             continue;
         }
         lua_pushvalue(L, infoIdx);
@@ -3308,7 +3308,7 @@ inline int SignalDispatcher(lua_State* L)
                 lua_pop(L, 1);
         }
 
-        lua_settop(L, funcsIdx);
+        lua_settop(L, argsIdx);
     }
 
     lua_settop(L, 0);

@@ -462,6 +462,21 @@ static void DrainRetiredCallbackRefs(lua_State* L)
     }
 }
 
+// Drain queued real-hook events into the Lua `__net_dispatch` function.
+// Defined in the net section below; forward-declared so ProcessCallbacks can
+// call it.
+static void DispatchNetEvents(lua_State* L);
+static bool PushNetEvent(bool isSend, const uint8_t* data, uint32_t size, int channel);
+struct NetEvent
+{
+    bool isSend;
+    std::vector<uint8_t> data;
+    int channel;
+};
+static std::mutex g_netEventMutex;
+static std::vector<NetEvent> g_netEvents;
+static size_t g_netEventBytes = 0;
+
 // Called during scheduler tick on Shared::ExploitThread (has capabilities).
 void ProcessCallbacks(lua_State* L)
 {
@@ -510,12 +525,15 @@ void ProcessCallbacks(lua_State* L)
         }
         lua_settop(L, origTop);
     }
+    DispatchNetEvents(L);
     DrainRetiredCallbackRefs(L);
 }
 
 // Track whether any send hook is registered
 static std::atomic<bool> hasSendHooks{false};
 static std::atomic<bool> hasReceiveHooks{false};
+// Set when the opt-in net API is enabled for this environment.
+static std::atomic<bool> g_netHooksEnabled{false};
 static bool CheckMemory(uintptr_t address)
 {
     if (address < 0x10000 || address > 0x7FFFFFFFFFFF)
@@ -657,6 +675,8 @@ int64_t __fastcall rakpeerSendSharedHook(int64_t* _this, int64_t* bitStream, Pac
             }
         }
     }
+    if (g_netHooksEnabled.load(std::memory_order_relaxed))
+        PushNetEvent(true, packetBytes, packetSize, (int)(unsigned char)orderingChannel);
     return origSend(_this, bitStream, priority, reliability, orderingChannel, systemIdentifier, Broadcast,
                                 ForceReceiptNumber, unk);
 }
@@ -703,6 +723,8 @@ void* __fastcall rakpeerReceiveHook(int64_t* _this)
             }
         }
     }
+    if (g_netHooksEnabled.load(std::memory_order_relaxed))
+        PushNetEvent(false, packetBytes, packetSize, 0);
     return packet;
 }
 void InitializeHook(uintptr_t Peer)
@@ -867,6 +889,8 @@ static bool HandleRbxOutgoingPacket(const char* tag, uint64_t a2, uint64_t a3, u
             }
         }
     }
+    if (g_netHooksEnabled.load(std::memory_order_relaxed))
+        PushNetEvent(true, localBuf, copyLen, 0);
     return false;
 }
 uint64_t __fastcall rbxConnSendRawHook(void* _this, uint64_t a2, uint64_t a3, uint64_t a4, uint64_t a5, uint64_t a6)
@@ -916,6 +940,8 @@ static void HandleRbxIncomingPacket(const uint8_t* data, uint32_t size)
             }
         }
     }
+    if (g_netHooksEnabled.load(std::memory_order_relaxed))
+        PushNetEvent(false, data, size, 0);
 }
 static uintptr_t __fastcall rbxConnRecvHook(uintptr_t _this, uintptr_t outVec)
 {
@@ -2129,11 +2155,411 @@ void ResetHook(bool restoreEngineVtables)
         OnSharedSendCallbacks.clear();
         OnSharedReceiveCallbacks.clear();
     }
+    g_netHooksEnabled.store(false, std::memory_order_relaxed);
+    {
+        std::lock_guard<std::mutex> lk(g_netEventMutex);
+        g_netEvents.clear();
+        g_netEventBytes = 0;
+    }
 }
+constexpr int kNetChannelCount = 14;
+const char* const kNetChannelNames[kNetChannelCount] = {
+    "Chat", "Data", "DataImmediate", "DataUnreliable", "DataWithReceipt", "Isr", "Physics",
+    "PhysicsTouches", "Security", "LowPrioritySecurity", "HighPrioritySecurity", "Input",
+    "LargeReplicator", "Terrain"};
+
+const char* kNetChannelItemMeta = "__aurion_net_channel_item";
+const char* kNetPacketMeta = "__aurion_net_packet";
+const char* kNetItemsRegistryKey = "__aurion_net_channel_items";
+
+struct NetChannelItemUD
+{
+    int value;
+};
+
+struct NetPacketUD
+{
+    std::vector<uint8_t> data;
+    int channel;
+    bool blocked;
+};
+
+constexpr size_t kMaxNetEvents = 256;
+constexpr size_t kMaxNetEventBytes = 4 * 1024 * 1024;
+
+static bool PushChannelItem(lua_State* L, int value)
+{
+    if (value < 0 || value >= kNetChannelCount)
+    {
+        lua_pushnil(L);
+        return false;
+    }
+    lua_getfield(L, LUA_REGISTRYINDEX, kNetItemsRegistryKey);
+    if (!lua_istable(L, -1))
+    {
+        lua_pop(L, 1);
+        lua_pushnil(L);
+        return false;
+    }
+    lua_rawgeti(L, -1, value + 1);
+    lua_remove(L, -2);
+    return true;
+}
+
+static bool ReadChannelValue(lua_State* L, int idx, int& outValue)
+{
+    if (lua_isnumber(L, idx))
+    {
+        const lua_Integer v = lua_tointeger(L, idx);
+        if (v < 0 || v >= kNetChannelCount)
+            return false;
+        outValue = (int)v;
+        return true;
+    }
+    if (lua_isuserdata(L, idx) && lua_getmetatable(L, idx))
+    {
+        luaL_getmetatable(L, kNetChannelItemMeta);
+        const bool match = lua_rawequal(L, -1, -2) != 0;
+        lua_pop(L, 2);
+        if (match)
+        {
+            const auto* item = static_cast<const NetChannelItemUD*>(lua_touserdata(L, idx));
+            if (item && item->value >= 0 && item->value < kNetChannelCount)
+            {
+                outValue = item->value;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+static bool ReadBufferBytes(lua_State* L, int idx, std::vector<uint8_t>& outBytes)
+{
+    if (lua_type(L, idx) != LUA_TBUFFER)
+        return false;
+    size_t len = 0;
+    const void* ptr = lua_tobuffer(L, idx, &len);
+    if (!ptr && len > 0)
+        return false;
+    if (len > MaxPacketBytes)
+        return false;
+    outBytes.assign(static_cast<const uint8_t*>(ptr), static_cast<const uint8_t*>(ptr) + len);
+    return true;
+}
+
+static NetPacketUD* CheckNetPacket(lua_State* L, int idx)
+{
+    return static_cast<NetPacketUD*>(luaL_checkudata(L, idx, kNetPacketMeta));
+}
+
+static int net_channel_index(lua_State* L)
+{
+    NetChannelItemUD* item = static_cast<NetChannelItemUD*>(luaL_checkudata(L, 1, kNetChannelItemMeta));
+    const char* key = luaL_checkstring(L, 2);
+    if (strcmp(key, "Name") == 0 || strcmp(key, "__net_hidden_Name") == 0)
+    {
+        if (item->value >= 0 && item->value < kNetChannelCount)
+            lua_pushstring(L, kNetChannelNames[item->value]);
+        else
+            lua_pushnil(L);
+        return 1;
+    }
+    if (strcmp(key, "Value") == 0)
+    {
+        lua_pushinteger(L, item->value);
+        return 1;
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static int net_channel_tostring(lua_State* L)
+{
+    NetChannelItemUD* item = static_cast<NetChannelItemUD*>(luaL_checkudata(L, 1, kNetChannelItemMeta));
+    if (item->value >= 0 && item->value < kNetChannelCount)
+        lua_pushfstring(L, "ChannelId.%s", kNetChannelNames[item->value]);
+    else
+        lua_pushliteral(L, "ChannelId");
+    return 1;
+}
+
+static int net_channel_eq(lua_State* L)
+{
+    int a = -1, b = -1;
+    const bool aOk = ReadChannelValue(L, 1, a);
+    const bool bOk = ReadChannelValue(L, 2, b);
+    lua_pushboolean(L, aOk && bOk && a == b);
+    return 1;
+}
+
+static int net_packet_getdata(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    void* buf = lua_newbuffer(L, (int)p->data.size());
+    if (!p->data.empty() && buf)
+        memcpy(buf, p->data.data(), p->data.size());
+    return 1;
+}
+
+static int net_packet_setdata(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    std::vector<uint8_t> bytes;
+    if (ReadBufferBytes(L, 2, bytes))
+    {
+        p->data = std::move(bytes);
+        return 0;
+    }
+    if (lua_isstring(L, 2))
+    {
+        size_t len = 0;
+        const char* s = lua_tolstring(L, 2, &len);
+        if (len > MaxPacketBytes)
+            luaL_argerror(L, 2, "packet data too large");
+        p->data.assign(reinterpret_cast<const uint8_t*>(s), reinterpret_cast<const uint8_t*>(s) + len);
+        return 0;
+    }
+    luaL_argerror(L, 2, "buffer expected");
+    return 0;
+}
+
+static int net_packet_getchannel(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    PushChannelItem(L, p->channel);
+    return 1;
+}
+
+static int net_packet_setchannel(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    int value = -1;
+    if (!ReadChannelValue(L, 2, value))
+        luaL_argerror(L, 2, "ChannelId expected");
+    p->channel = value;
+    return 0;
+}
+
+static int net_packet_block(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    p->blocked = true;
+    return 0;
+}
+
+static int net_packet_isblocked(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    lua_pushboolean(L, p->blocked ? 1 : 0);
+    return 1;
+}
+
+static int net_packet_index(lua_State* L)
+{
+    luaL_checkudata(L, 1, kNetPacketMeta);
+    const char* key = luaL_checkstring(L, 2);
+    const struct
+    {
+        const char* name;
+        lua_CFunction fn;
+    } methods[] = {
+        {"GetData", net_packet_getdata},       {"SetData", net_packet_setdata},
+        {"GetChannel", net_packet_getchannel}, {"SetChannel", net_packet_setchannel},
+        {"Block", net_packet_block},           {"Ignore", net_packet_block},
+        {"IsBlocked", net_packet_isblocked},
+    };
+    for (const auto& m : methods)
+    {
+        if (strcmp(key, m.name) == 0)
+        {
+            lua_pushcfunction(L, m.fn, "NetPacket.method");
+            return 1;
+        }
+    }
+    lua_pushnil(L);
+    return 1;
+}
+
+static int net_is_available(lua_State* L)
+{
+    lua_pushboolean(L, FeatureGates::NetEnabled() ? 1 : 0);
+    return 1;
+}
+
+static int net_channel_items(lua_State* L)
+{
+    lua_newtable(L);
+    for (int i = 0; i < kNetChannelCount; ++i)
+    {
+        PushChannelItem(L, i);
+        lua_rawseti(L, -2, i + 1);
+    }
+    return 1;
+}
+
+static int net_make_packet(lua_State* L)
+{
+    std::vector<uint8_t> bytes;
+    if (lua_type(L, 1) != LUA_TBUFFER)
+        luaL_argerror(L, 1, "buffer expected");
+    if (!ReadBufferBytes(L, 1, bytes))
+        luaL_argerror(L, 1, "packet data too large");
+    int channel = -1;
+    if (!ReadChannelValue(L, 2, channel))
+        luaL_argerror(L, 2, "ChannelId expected");
+    NetPacketUD* p = static_cast<NetPacketUD*>(lua_newuserdata(L, sizeof(NetPacketUD)));
+    new (p) NetPacketUD();
+    p->data = std::move(bytes);
+    p->channel = channel;
+    p->blocked = false;
+    luaL_getmetatable(L, kNetPacketMeta);
+    lua_setmetatable(L, -2);
+    return 1;
+}
+
+static int net_send_packet(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    if (p->blocked || p->data.empty())
+    {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    const int ordering = p->channel % 32;
+    const bool ok = SendRawPacket(p->data.data(), (uint32_t)p->data.size(), MEDIUM_PRIORITY, RELIABLE_ORDERED,
+                                  (char)ordering);
+    lua_pushboolean(L, ok ? 1 : 0);
+    return 1;
+}
+
+static int net_receive_packet(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    if (p->data.empty())
+        return 0;
+    if (!capturePaused)
+        RecordPacket(p->data[0], p->data.size() > 1 ? p->data[1] : 0, (uint32_t)(p->data.size() * 8), MEDIUM_PRIORITY,
+                     RELIABLE_ORDERED, (char)(p->channel % 32), (uint32_t)p->data.size(), p->data.data(), false, 0);
+    return 0;
+}
+
+static int net_packet_gc(lua_State* L)
+{
+    NetPacketUD* p = CheckNetPacket(L, 1);
+    p->~NetPacketUD();
+    return 0;
+}
+
+static bool PushNetEvent(bool isSend, const uint8_t* data, uint32_t size, int channel)
+{
+    if (!data || size == 0 || size > MaxPacketBytes)
+        return false;
+    // Snapshot only the first 64 KiB for hook observation; larger packets are
+    // skipped so a game streaming giant payloads cannot balloon the queue.
+    const uint32_t keep = size > 65536 ? 65536 : size;
+    std::lock_guard<std::mutex> lk(g_netEventMutex);
+    while (!g_netEvents.empty() &&
+           (g_netEvents.size() >= kMaxNetEvents || g_netEventBytes + keep > kMaxNetEventBytes))
+    {
+        g_netEventBytes -= g_netEvents.front().data.size();
+        g_netEvents.erase(g_netEvents.begin());
+    }
+    NetEvent ev;
+    ev.isSend = isSend;
+    ev.data.assign(data, data + keep);
+    ev.channel = channel;
+    g_netEventBytes += keep;
+    g_netEvents.push_back(std::move(ev));
+    return true;
+}
+
+static void DispatchNetEvents(lua_State* L)
+{
+    std::vector<NetEvent> batch;
+    {
+        std::lock_guard<std::mutex> lk(g_netEventMutex);
+        if (g_netEvents.empty())
+            return;
+        batch.swap(g_netEvents);
+        g_netEventBytes = 0;
+    }
+    lua_getglobal(L, "__net_dispatch");
+    if (!lua_isfunction(L, -1))
+    {
+        lua_pop(L, 1);
+        return;
+    }
+    const int fnIdx = lua_gettop(L);
+    for (const auto& ev : batch)
+    {
+        lua_pushvalue(L, fnIdx);
+        lua_pushboolean(L, ev.isSend ? 1 : 0);
+        lua_pushlstring(L, reinterpret_cast<const char*>(ev.data.data()), ev.data.size());
+        lua_pushinteger(L, ev.channel);
+        if (lua_pcall(L, 3, 0, 0) != 0)
+            lua_pop(L, 1);
+    }
+    lua_pop(L, 1);
+}
+
 int raknet_is_enabled(lua_State* L)
 {
     lua_pushboolean(L, FeatureGates::RaknetEnabled() ? 1 : 0);
     return 1;
+}
+
+void register_net_lib(lua_State* L)
+{
+    // Registry items and metatables are per-state; rebuild them on each init.
+    {
+        std::lock_guard<std::mutex> lk(g_netEventMutex);
+        g_netEvents.clear();
+        g_netEventBytes = 0;
+    }
+    const bool available = FeatureGates::NetEnabled();
+    g_netHooksEnabled.store(available, std::memory_order_relaxed);
+
+    if (luaL_newmetatable(L, kNetChannelItemMeta))
+    {
+        lua_pushcfunction(L, net_channel_index, "NetChannelItem.__index");
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, net_channel_tostring, "NetChannelItem.__tostring");
+        lua_setfield(L, -2, "__tostring");
+        lua_pushcfunction(L, net_channel_eq, "NetChannelItem.__eq");
+        lua_setfield(L, -2, "__eq");
+    }
+    lua_pop(L, 1);
+
+    if (luaL_newmetatable(L, kNetPacketMeta))
+    {
+        lua_pushcfunction(L, net_packet_index, "NetPacket.__index");
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, net_packet_gc, "NetPacket.__gc");
+        lua_setfield(L, -2, "__gc");
+        lua_pushliteral(L, "NetPacket");
+        lua_setfield(L, -2, "__type");
+    }
+    lua_pop(L, 1);
+
+    lua_newtable(L);
+    for (int i = 0; i < kNetChannelCount; ++i)
+    {
+        NetChannelItemUD* item = static_cast<NetChannelItemUD*>(lua_newuserdata(L, sizeof(NetChannelItemUD)));
+        item->value = i;
+        luaL_getmetatable(L, kNetChannelItemMeta);
+        lua_setmetatable(L, -2);
+        lua_rawseti(L, -2, i + 1);
+    }
+    lua_setfield(L, LUA_REGISTRYINDEX, kNetItemsRegistryKey);
+
+    lua_newtable(L);
+    Environment->make_table_function(L, "is_available", net_is_available, funcnameinc++);
+    Environment->make_table_function(L, "channel_items", net_channel_items, funcnameinc++);
+    Environment->make_table_function(L, "make_packet", net_make_packet, funcnameinc++);
+    Environment->make_table_function(L, "send_packet", net_send_packet, funcnameinc++);
+    Environment->make_table_function(L, "receive_packet", net_receive_packet, funcnameinc++);
+    lua_setglobal(L, "__net_internal");
 }
 
 void register_lib(lua_State* L)

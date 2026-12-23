@@ -37,9 +37,15 @@ struct connection
     HINTERNET client = nullptr;
     HINTERNET socket = nullptr;
 
+    struct IncomingMessage
+    {
+        std::string data;
+        bool binary = false;
+    };
+
     std::thread reader;
     std::mutex lock;
-    std::deque<std::string> inbox;
+    std::deque<IncomingMessage> inbox;
     std::size_t inboxBytes = 0;
 
     std::atomic<bool> closed{false};
@@ -303,7 +309,7 @@ void pump(std::shared_ptr<connection> state)
         {
             std::lock_guard<std::mutex> guard(state->lock);
             state->inboxBytes += message.size();
-            state->inbox.push_back(message);
+            state->inbox.push_back({message, kind == WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE});
             overflow = state->inbox.size() > 1024 || state->inboxBytes > 64 * 1024 * 1024;
             if (overflow)
                 state->stopping = true;
@@ -502,20 +508,24 @@ int poll(lua_State* L)
         return 2;
     }
 
-    std::deque<std::string> taken;
+    std::deque<connection::IncomingMessage> taken;
     {
         std::lock_guard<std::mutex> guard(state->lock);
         taken.swap(state->inbox);
         state->inboxBytes = 0;
     }
 
-    lua_checkstack(L, 3);
+    lua_checkstack(L, 5);
     lua_createtable(L, static_cast<int>(taken.size()), 0);
 
     int written = 0;
-    for (const std::string& message : taken)
+    for (const auto& message : taken)
     {
-        lua_pushlstring(L, message.data(), message.size());
+        lua_createtable(L, 2, 0);
+        lua_pushlstring(L, message.data.data(), message.data.size());
+        lua_rawseti(L, -2, 1);
+        lua_pushboolean(L, message.binary ? 1 : 0);
+        lua_rawseti(L, -2, 2);
         lua_rawseti(L, -2, ++written);
     }
 
@@ -597,7 +607,7 @@ int send(lua_State* L)
 
     const auto state = find(id);
     if (!state || state->closed.load() || state->stopping.load())
-        luaL_error(L, "the socket is closed");
+        return 0; // Sending after Close is a documented no-op.
 
     // WinHttpWebSocketSend takes a DWORD byte count; reject what would truncate.
     if (length > static_cast<std::size_t>((std::numeric_limits<DWORD>::max)()))
@@ -636,7 +646,7 @@ int send(lua_State* L)
     LOGF("WebSocket", "send len=%zu status=%lu", length, status);
 
     if (closed)
-        luaL_error(L, "the socket is closed");
+        return 0; // Raced with Close/teardown; stay silent like the closed path above.
     if (status != NO_ERROR)
         luaL_error(L, "the message could not be sent");
 

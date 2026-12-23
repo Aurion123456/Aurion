@@ -3979,7 +3979,9 @@ int replicatesignal(lua_State* luaState)
                               &probeOwner, sizeof(probeOwner)) ||
             !probeOwner || !IsPointerValid(probeOwner) ||
             !read_instance_class_name(probeOwner, probeClass, sizeof(probeClass)))
+        {
             luaL_error(luaState, ("signal cannot be replicated"));
+        }
 
         if (!IsReplicableClass(probeClass))
         {
@@ -4097,7 +4099,9 @@ int replicatesignal(lua_State* luaState)
         !signal_safe_read(reinterpret_cast<void*>(owningInstance), &owningVTable, sizeof(owningVTable)) ||
         !owningVTable || !IsPointerValid(owningVTable) ||
         !signal_safe_read(reinterpret_cast<void*>(owningVTable + 0x18), &raiseSlot, sizeof(raiseSlot)) || !raiseSlot)
+    {
         luaL_error(luaState, ("signal cannot be replicated"));
+    }
 
     const auto raiseEventInvocation =
         reinterpret_cast<void (*)(uintptr_t*, uintptr_t*, std::vector<Roadblocks::Variant>*,
@@ -4608,8 +4612,12 @@ static bool ReadSignalDescriptor(lua_State* L, int index, uintptr_t& outEventIns
             reinterpret_cast<void*>(descriptor + ClientOffsets::RemoteEvent::SignatureFromDescriptor + 0x8),
             &signatureEnd, sizeof(signatureEnd)))
         return false;
-    if (!signature || !IsPointerValid(signature) || signatureEnd < signature)
+    // Signals with no arguments (Player.Kill, Humanoid.Died) have a null or
+    // empty signature range; only validate the range when one is present.
+    if (signature && (!IsPointerValid(signature) || signatureEnd < signature))
         return false;
+    if (!signature)
+        signatureEnd = 0;
 
     outEventInstance = eventInstance;
     outDescriptor = descriptor;

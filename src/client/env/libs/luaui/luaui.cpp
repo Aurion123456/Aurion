@@ -35,6 +35,8 @@ constexpr const char* kWindowMeta = "ImGuiWindow";
 // Callback refs owned by each window, so destroy can release them.
 std::mutex g_refMutex;
 std::unordered_map<std::string, std::vector<int>> g_windowRefs;
+std::mutex g_titleMutex;
+std::unordered_map<std::string, int> g_createdTitles;
 
 // Immediate-mode layer: Begin/End select a window, OnRender rebuilds it every
 // frame, and note_frame publishes per-frame read-only values.
@@ -255,6 +257,10 @@ int window_destroy(lua_State* L)
         }
         release_refs_deferred(std::move(refs));
     }
+    {
+        std::lock_guard<std::mutex> lock(g_titleMutex);
+        g_createdTitles.erase(w->name);
+    }
     w->alive = false;
     return 0;
 }
@@ -290,7 +296,8 @@ int window_method(lua_State* L)
     {
         ui_instruction_t inst = base(w, ui_instruction_t::CHECKBOX);
         inst.checkbox_title = opt_str(L, 2);
-        const int ref = callback_ref(L, 3);
+        inst.checkbox_state = lua_toboolean(L, 3) != 0;
+        const int ref = callback_ref(L, 4);
         inst.checkbox_callback = ref;
         enqueue(w, inst);
         keep_ref(w, ref);
@@ -309,9 +316,10 @@ int window_method(lua_State* L)
     {
         ui_instruction_t inst = base(w, ui_instruction_t::SLIDER);
         inst.slider_title = opt_str(L, 2);
-        inst.slider_min = (float)luaL_optnumber(L, 3, 0.0);
-        inst.slider_max = (float)luaL_optnumber(L, 4, 1.0);
-        const int ref = callback_ref(L, 5);
+        inst.slider_value = (float)luaL_optnumber(L, 3, 0.0);
+        inst.slider_min = (float)luaL_optnumber(L, 4, 0.0);
+        inst.slider_max = (float)luaL_optnumber(L, 5, 1.0);
+        const int ref = callback_ref(L, 6);
         inst.slider_callback = ref;
         enqueue(w, inst);
         keep_ref(w, ref);
@@ -347,7 +355,8 @@ int window_method(lua_State* L)
             inst.color[2] = (float)luaL_optnumber(L, 5, 1.0);
             inst.color[3] = (float)luaL_optnumber(L, 6, 1.0);
         }
-        const int ref = callback_ref(L, lua_isnumber(L, 3) ? 7 : 3);
+        const int cbIdx = lua_isfunction(L, 7) ? 7 : (lua_isfunction(L, 3) ? 3 : 7);
+        const int ref = callback_ref(L, cbIdx);
         inst.color_callback = ref;
         enqueue(w, inst);
         keep_ref(w, ref);
@@ -367,12 +376,20 @@ int window_method(lua_State* L)
         enqueue(w, base(w, ui_instruction_t::SPACING));
     else if (strcmp(key, ("CollapsingHeader")) == 0)
     {
-        ui_instruction_t inst = base(w, ui_instruction_t::TREE_NODE);
-        inst.treename_title = opt_str(L, 2);
-        const int ref = callback_ref(L, 3);
-        inst.treenode_callback = ref;
-        enqueue(w, inst);
-        keep_ref(w, ref);
+        ui_instruction_t start = base(w, ui_instruction_t::COLLAPSING_HEADER_START);
+        start.treename_title = opt_str(L, 2);
+        enqueue(w, start);
+        if (lua_isfunction(L, 3))
+        {
+            const int top = lua_gettop(L);
+            lua_pushvalue(L, 1);
+            lua_pushvalue(L, 3);
+            if (lua_pcall(L, 1, 0, 0) != 0)
+                lua_pop(L, 1);
+            lua_settop(L, top);
+        }
+        ui_instruction_t finish = base(w, ui_instruction_t::COLLAPSING_HEADER_END);
+        enqueue(w, finish);
     }
     else if (strcmp(key, ("Tooltip")) == 0)
     {
@@ -466,7 +483,11 @@ int window_gc(lua_State* L)
 {
     WindowUD* w = get_window(L, 1);
     if (w)
+    {
+        std::lock_guard<std::mutex> lock(g_titleMutex);
+        g_createdTitles.erase(w->name);
         w->~WindowUD();
+    }
     return 0;
 }
 
@@ -495,7 +516,15 @@ void ensure_meta(lua_State* L)
 
 int imgui_create(lua_State* L)
 {
-    const char* name = luaL_checkstring(L, 1);
+    const char* name = luaL_optstring(L, 1, "REAL_IM_UI");
+    if (!name || !name[0])
+        name = "REAL_IM_UI";
+    {
+        std::lock_guard<std::mutex> lock(g_titleMutex);
+        if (g_createdTitles.find(name) != g_createdTitles.end())
+            luaL_error(L, "a window with the title '%s' already exists", name);
+        g_createdTitles[name] = 1;
+    }
     ensure_meta(L);
     WindowUD* w = new (lua_newuserdata(L, sizeof(WindowUD))) WindowUD{name, true};
     (void)w;

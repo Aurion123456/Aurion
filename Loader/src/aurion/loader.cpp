@@ -32,7 +32,7 @@
 
 namespace {
 
-constexpr const wchar_t* kLoaderVersion = L"1.0.8";
+constexpr const wchar_t* kLoaderVersion = L"1.0.9";
 constexpr DWORD kRefreshIntervalMs = 1500;
 constexpr size_t kMaxScriptBytes = 8u * 1024u * 1024u;
 constexpr DWORD kDecompilerLaunchWaitMs = 3000;

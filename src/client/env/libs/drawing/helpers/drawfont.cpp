@@ -398,6 +398,57 @@ void EnsureDrawFontMetatable(lua_State* L)
 }
 } // namespace
 
+ImFont* RegisterFontBytes(const void* data, std::size_t dataLen, float pixelSize)
+{
+    if (!data || dataLen < 12 || dataLen > kMaxFontBytes || !LooksLikeFont(data, dataLen))
+        return nullptr;
+    if (!std::isfinite(pixelSize) || pixelSize <= 0.0f)
+        pixelSize = 32.0f;
+    if (pixelSize > kMaxPixelSize)
+        pixelSize = kMaxPixelSize;
+
+    float probeSurface = 0.0f;
+    {
+        ImFontAtlas probe;
+        void* probeData = IM_ALLOC(dataLen);
+        if (!probeData)
+            return nullptr;
+        memcpy(probeData, data, dataLen);
+        const bool valid = TryBuildProbe(probe, probeData, dataLen, pixelSize, nullptr);
+        if (!valid)
+            return nullptr;
+        probeSurface = (float)probe.TexWidth * (float)probe.TexHeight;
+    }
+
+    std::unique_lock<std::shared_mutex> lock(g_fontMutex);
+    if (!ImGuiReady())
+        return nullptr;
+    ImGuiIO& io = ImGui::GetIO();
+    if (g_registeredFonts >= kMaxRegisteredFonts)
+        return nullptr;
+    const float atlasSurface = (float)io.Fonts->TexWidth * (float)io.Fonts->TexHeight;
+    if (atlasSurface + probeSurface > kMaxAtlasSide * kMaxAtlasSide)
+        return nullptr;
+
+    void* fontData = IM_ALLOC(dataLen);
+    if (!fontData)
+        return nullptr;
+    memcpy(fontData, data, dataLen);
+    ImFontConfig cfg;
+    ImFont* font = io.Fonts->AddFontFromMemoryTTF(fontData, (int)dataLen, pixelSize, &cfg, nullptr);
+    if (!font)
+    {
+        IM_FREE(fontData);
+        return nullptr;
+    }
+    ++g_registeredFonts;
+    if (!io.Fonts->Build())
+        return nullptr;
+    if (io.BackendRendererUserData)
+        ImGui_ImplDX11_InvalidateDeviceObjects();
+    return font;
+}
+
 bool IsDrawFont(lua_State* L, int idx)
 {
     if (!lua_isuserdata(L, idx))

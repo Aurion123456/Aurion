@@ -843,6 +843,7 @@ void EnvironmentAPI::initalizeEnvironment(lua_State* L)
         module::core::environment::Oth::register_lib(LuaState);
     if (FeatureGates::RaknetEnabled())
         module::core::environment::Raknet::register_lib(LuaState);
+    module::core::environment::Raknet::register_net_lib(LuaState);
     module::core::environment::DrawingImmediate::register_lib(LuaState);
     module::core::environment::LuaStateProxy::register_lib(LuaState);
     module::core::environment::Actor::register_lib(LuaState);
@@ -968,7 +969,8 @@ Signal.Destroy = Signal.DisconnectAll
 
 getgenv().Signal = Signal
 getgenv().VoltSignal = Signal
-getgenv().RealSignal = Signal)LUA";
+getgenv().RealSignal = Signal
+getgenv().PsmSignal = Signal)LUA";
     std::string websocketScript = R"LUA(
 do
     local WebSocket = {}
@@ -1013,6 +1015,7 @@ do
                 binary = message
                 message = self
             end
+            if socket.IsClosed then return end
             local payload
             if type(message) == "string" then
                 payload = message
@@ -1040,13 +1043,20 @@ do
 
                 if inbox then
                     for index = 1, #inbox do
-                        messages:Fire(inbox[index])
+                        local item = inbox[index]
+                        if type(item) == "table" then
+                            messages:Fire(item[1], item[2] == true)
+                        else
+                            messages:Fire(item, false)
+                        end
                     end
                 end
 
                 if done then
-                    socket.IsClosed = true
-                    closed:Fire()
+                    if not socket.IsClosed then
+                        socket.IsClosed = true
+                        closed:Fire()
+                    end
                     break
                 end
 
@@ -1114,7 +1124,8 @@ do
     local NULLVAL = setmetatable({}, { __tostring = function() return "null" end })
     local ArrayMT = { __jsonKind = "array" }
     local ObjectMT = { __jsonKind = "object" }
-    local json = { null = NULLVAL }
+    local keyOrder = setmetatable({}, { __mode = "k" })
+    local json = { null = NULLVAL, Null = NULLVAL }
 
     local function clampDepth(v)
         if type(v) ~= "number" then return 512 end
@@ -1244,6 +1255,8 @@ do
             elseif c == "{" then
                 pos = pos + 1
                 local t = setmetatable({}, ObjectMT)
+                local order = {}
+                keyOrder[t] = order
                 skipWs()
                 if peek() == 125 then pos = pos + 1 return t end
                 while true do
@@ -1253,6 +1266,7 @@ do
                     skipWs()
                     if peek() ~= 58 then err("expected ':'") end
                     pos = pos + 1
+                    if rawget(t, k) == nil then order[#order + 1] = k end
                     t[k] = parseValue(depth + 1)
                     skipWs()
                     local nb = peek()
@@ -1436,7 +1450,22 @@ do
                 end
             else
                 local keys = {}
-                for k in pairs(v) do keys[#keys + 1] = k end
+                local seenKeys = {}
+                local order = keyOrder[v]
+                if order then
+                    for _, k in ipairs(order) do
+                        if rawget(v, k) ~= nil and not seenKeys[k] then
+                            keys[#keys + 1] = k
+                            seenKeys[k] = true
+                        end
+                    end
+                end
+                for k in pairs(v) do
+                    if not seenKeys[k] then
+                        keys[#keys + 1] = k
+                        seenKeys[k] = true
+                    end
+                end
                 if opts.sortKeys then table.sort(keys, function(a, b) return tostring(a) < tostring(b) end) end
                 local parts = {}
                 for _, k in ipairs(keys) do
@@ -1585,6 +1614,20 @@ do
         return cur
     end
     json.getpath = json.getPath
+    json.encode_pretty = json.encodePretty
+    json.try_decode = json.tryDecode
+    json.decode_safe = json.decodeSafe
+    json.is_array = json.isArray
+    json.is_object = json.isObject
+    json.is_null = json.isNull
+    json.get_path = json.getPath
+    json.string = json.encode
+    json.parseSafe = json.tryDecode
+    json.isArray = json.isArray
+    json.decode = json.decode
+    json.null = NULLVAL
+    json.NULL = NULLVAL
+    json.Are = { Array = json.array, Object = json.object, Null = NULLVAL }
 
     genv.json = json
 end
@@ -1596,7 +1639,21 @@ do
     local added = Instance.new("BindableEvent")
     added.Name = "on_actor_added"
     genv.on_actor_added = added
-    local created = Signal.new()
+    local createdDriver = Signal.new()
+    local created = {}
+    function created:Connect(callback)
+        return createdDriver:Connect(callback)
+    end
+    function created:Once(callback)
+        return createdDriver:Once(callback)
+    end
+    function created:Wait()
+        return createdDriver:Wait()
+    end
+    function created:DisconnectAll()
+        return createdDriver:DisconnectAll()
+    end
+    if table.freeze then pcall(table.freeze, created) end
     genv.on_actor_state_created = created
     local seen = {}
     local function markAdded(actor)
@@ -1619,7 +1676,7 @@ do
             local actor = args[1]
             if typeof(actor) == "Instance" and actor:IsA("Actor") then
                 if markAdded(actor) then added:Fire(actor) end
-                created:Fire(actor)
+                createdDriver:Fire(actor)
             end
             return table.unpack(results, 1, results.n)
         end
@@ -2051,11 +2108,11 @@ pcall(task.defer, function()
     -- player is actually moving the mouse nothing is touched, so a real
     -- first-person camera keeps working.
     local function move(x, y)
-        if __client_focused and __client_focused() and orig.mousemoveabs then
-            return orig.mousemoveabs(x, y)
-        end
         local v = getVim()
-        if not v then return orig.mousemoveabs(x, y) end
+        if not v then
+            if orig.mousemoveabs then return orig.mousemoveabs(x, y) end
+            return
+        end
         if not pcall(v.SendMouseMoveEvent, v, x, y, game) then
             pcall(v.SendMouseMove, v, x, y)
         end
@@ -2063,8 +2120,10 @@ pcall(task.defer, function()
     end
 
     local function button(index, down)
+        local v = getVim()
+        if not v then return end
         local x, y = cursor()
-        pcall(vim.SendMouseButtonEvent, vim, x, y, index, down, game, 1)
+        pcall(v.SendMouseButtonEvent, v, x, y, index, down, game, 1)
         unlock()
     end
 
@@ -2129,12 +2188,12 @@ pcall(task.defer, function()
     end
 
     local function keyEvent(code, down)
-        if __client_focused and __client_focused() then
+        local v = getVim()
+        if not v then
             local fn = down and orig.keypress or orig.keyrelease
             if fn then return fn(code) end
+            return false
         end
-        local v = getVim()
-        if not v then return false end
         local enum = keyEnum(code)
         if not enum then
             return false
@@ -2163,17 +2222,15 @@ pcall(task.defer, function()
     -- a MouseButton2 event, which every detection harness flags as foreign input
     -- and then skips the test with "the mouse was being used".
     local function pressButton(index, down)
-        if __client_focused and __client_focused() then
+        local v = getVim()
+        if not v then
             local map = {
                 [1] = down and orig.mouse1press or orig.mouse1release,
                 [2] = down and orig.mouse2press or orig.mouse2release,
             }
-            if map[index] then
-                return map[index]()
-            end
+            if map[index] then return map[index]() end
+            return false
         end
-        local v = getVim()
-        if not v then return false end
         local x, y = cursor()
         local ok = pcall(v.SendMouseButtonEvent, v, x, y, index - 1, down, game, 0)
         if not ok then
@@ -2281,6 +2338,82 @@ end)
     // Add the engine-loaded PlayerModule at call time. Do NOT keep a table of
     // every ModuleScript in _G: that roots thousands of instances from the old
     // DataModel across a teleport and turns the next teardown into a UAF crash.
+    std::string netScript = R"LUA(do
+    local internal = __net_internal
+    local genv = getgenv()
+    local net = {}
+    local items = internal.channel_items()
+    local ChannelId = {}
+    local itemList = {}
+    for i = 1, #items do
+        local item = items[i]
+        ChannelId[item.Name] = item
+        itemList[i] = item
+    end
+    function ChannelId:GetEnumItems()
+        local out = {}
+        for i = 1, #itemList do out[i] = itemList[i] end
+        return out
+    end
+    genv.ChannelId = ChannelId
+    _G.ChannelId = ChannelId
+    shared.ChannelId = ChannelId
+
+    net.is_available = function()
+        return internal.is_available()
+    end
+
+    local sendSignal = Signal.new()
+    local receiveSignal = Signal.new()
+    net.on_send = sendSignal
+    net.on_receive = receiveSignal
+
+    local function fire(signal, packet)
+        local snapshot = table.clone(signal._connections)
+        for i = 1, #snapshot do
+            local conn = snapshot[i]
+            if conn.Connected then
+                local ok, err = pcall(conn._callback, packet)
+                if not ok then
+                    warn("[net] callback error: " .. tostring(err))
+                end
+            end
+        end
+    end
+
+    local function ensureEnabled(level)
+        if not internal.is_available() then
+            error("net is not available", level or 2)
+        end
+    end
+
+    net.send = function(data, channel)
+        ensureEnabled(3)
+        local packet = internal.make_packet(data, channel)
+        fire(sendSignal, packet)
+        if not packet:IsBlocked() then
+            internal.send_packet(packet)
+        end
+    end
+
+    net.receive = function(data, channel)
+        ensureEnabled(3)
+        local packet = internal.make_packet(data, channel)
+        fire(receiveSignal, packet)
+        internal.receive_packet(packet)
+    end
+
+    genv.__net_dispatch = function(isSend, data, channel)
+        local packet = internal.make_packet(buffer.fromstring(data), channel)
+        fire(isSend and sendSignal or receiveSignal, packet)
+        return packet:IsBlocked()
+    end
+
+    genv.net = net
+    _G.net = net
+    shared.net = net
+end)LUA";
+
     std::string loadedModulesScript = R"LUA(pcall(task.defer, function()
     local original = _G.getloadedmodules
     _G.getloadedmodules = function(...)
@@ -2308,6 +2441,7 @@ end))LUA";
     task_scheduler::RequestExecutionSync(inputScript);
     task_scheduler::RequestExecutionSync(loadedModulesScript);
     task_scheduler::RequestExecutionSync(signal);
+    task_scheduler::RequestExecutionSync(netScript);
     task_scheduler::RequestExecutionSync(websocketScript);
     task_scheduler::RequestExecutionSync(timeFilterScript);
     task_scheduler::RequestExecutionSync(jsonScript);

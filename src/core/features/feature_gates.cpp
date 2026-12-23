@@ -150,6 +150,11 @@ bool RaknetEnabled()
     return !MarkerPresent(L"raknet.off");
 }
 
+bool NetEnabled()
+{
+    return MarkerPresent(L"net.on");
+}
+
 bool Logs()
 {
     return PollMarker(LogsMarker(), L"logs.on");

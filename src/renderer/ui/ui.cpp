@@ -1231,7 +1231,9 @@ static void render_instruction(module::core::graphics::ui::ui_instruction_t* ins
     case module::core::graphics::ui::ui_instruction_t::CHECKBOX:
     {
         std::string id = window_name + ("/") + inst->checkbox_title;
-        bool& s = bounded_state(checkbox_states, id);
+        if (!checkbox_states.count(id))
+            checkbox_states[id] = inst->checkbox_state;
+        bool& s = checkbox_states[id];
         if (Checkbox(inst->checkbox_title.c_str(), &s))
             module::core::graphics::ui::c_ui::fire_callback_bool(inst->checkbox_callback, s);
         break;
@@ -1279,7 +1281,9 @@ static void render_instruction(module::core::graphics::ui::ui_instruction_t* ins
     case module::core::graphics::ui::ui_instruction_t::SLIDER:
     {
         std::string id = window_name + ("/") + inst->slider_title;
-        float& v = bounded_state(slider_states, id);
+        if (!slider_states.count(id))
+            slider_states[id] = inst->slider_value;
+        float& v = slider_states[id];
         if (SliderFloat(inst->slider_title.c_str(), &v, inst->slider_min, inst->slider_max))
             module::core::graphics::ui::c_ui::fire_callback_float(inst->slider_callback, v);
         break;
@@ -2539,11 +2543,43 @@ void module::core::graphics::ui::c_ui::draw_lua_ui()
         // their matching EndPopup.
         using Type = module::core::graphics::ui::ui_instruction_t::Type;
         int popupSkip = 0;
+        int treeSkip = 0;
+        std::vector<bool> treeOpenStack;
         bool tabBarOpen = false;
         bool tabOpen = false;
         bool tabSelected = false;
         for (auto* inst : instructions)
         {
+            if (inst->type == Type::COLLAPSING_HEADER_START)
+            {
+                if (treeSkip > 0)
+                {
+                    ++treeSkip;
+                    continue;
+                }
+                const bool open = TreeNode(inst->treename_title.c_str());
+                treeOpenStack.push_back(open);
+                if (!open)
+                    treeSkip = 1;
+                continue;
+            }
+            if (inst->type == Type::COLLAPSING_HEADER_END)
+            {
+                if (treeSkip > 0)
+                {
+                    --treeSkip;
+                    continue;
+                }
+                if (!treeOpenStack.empty())
+                {
+                    if (treeOpenStack.back())
+                        TreePop();
+                    treeOpenStack.pop_back();
+                }
+                continue;
+            }
+            if (treeSkip > 0)
+                continue;
             if (inst->type == Type::TABBAR)
             {
                 if (tabOpen)
@@ -2594,6 +2630,12 @@ void module::core::graphics::ui::c_ui::draw_lua_ui()
                 popupSkip = 1;
             else if (inst->type == Type::BEGIN_COMBO && !g_comboOpenStack.empty() && !g_comboOpenStack.back())
                 popupSkip = 1;
+        }
+        while (!treeOpenStack.empty())
+        {
+            if (treeOpenStack.back())
+                TreePop();
+            treeOpenStack.pop_back();
         }
         if (tabOpen)
             EndTabItem();

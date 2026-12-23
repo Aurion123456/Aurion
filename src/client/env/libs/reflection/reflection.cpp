@@ -1180,8 +1180,8 @@ int isscriptable(lua_State* L)
     uintptr_t inst = 0, prop = 0;
     if (!resolve_property(L, inst, prop) || !prop)
     {
-        lua_pushboolean(L, false);
-        return 1;
+        luaL_argerror(L, 2, "property does not exist");
+        return 0;
     }
 
     lua_pushboolean(L, read_scriptable_flag(prop) ? 1 : 0);

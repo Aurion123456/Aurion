@@ -166,7 +166,9 @@ struct ui_instruction_t
         SET_NEXT_WINDOW_SCROLL,
         BEGIN_TOOLTIP_EX,
         BUTTON_EX,
-        ARROW_BUTTON_EX
+        ARROW_BUTTON_EX,
+        COLLAPSING_HEADER_START,
+        COLLAPSING_HEADER_END
     };
     Type type = NONE;
     std::string ui_title;
@@ -176,11 +178,13 @@ struct ui_instruction_t
     std::string button_title;
     int button_callback = -2;
     std::string checkbox_title;
+    bool checkbox_state = false;
     int checkbox_callback = -2;
     std::string input_title;
     std::string input_text;
     int input_callback = -2;
     std::string slider_title;
+    float slider_value = 0.f;
     float slider_min = 0.f;
     float slider_max = 1.f;
     int slider_callback = -2;

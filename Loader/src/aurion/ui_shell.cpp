@@ -1,4 +1,4 @@
-#include "app.h"
+﻿#include "app.h"
 #include "../install_layout.hpp"
 #include "payload.hpp"
 #include "text_util.hpp"
@@ -218,7 +218,7 @@ void App::RenderStartupAnimation(Gfx& g) {
     const float markSize = 58.0f;
     DrawLogo(g, R((winW - markSize) * 0.5f, (winH - markSize) * 0.5f - 10.0f, markSize, markSize),
              Alpha(Col::Text, (0.55f + 0.45f * ease) * fade));
-    g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.0.8", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
+    g.Text(R(winW - padX - 120, padY - 2, 120, 24), L"v1.0.9", 11.0f, Alpha(Col::Text3, ease * fade), 500, false,
            Align::Far, Align::Center);
 
     const wchar_t* status = progress < 0.30f ? L"Starting up"
@@ -284,6 +284,8 @@ void App::RenderActivityBar(Gfx& g) {
     g.FillRect(R(0, top, aw, bottom - top), Col::GlassRail);
     g.FillRect(R(aw - 1.0f, top, 1.0f, bottom - top), Col::GlassLine);
 
+    const float navTop = top + 10.0f;
+
     struct NavDef { Icon icon; int act; int arg; const wchar_t* tip; };
     const NavDef defs[5] = {
         { Icon::Home, ActGoHome, 0, L"Home" },
@@ -302,7 +304,7 @@ void App::RenderActivityBar(Gfx& g) {
         case 4: active = page == Page::Versions; break;
         default: break;
         }
-        RectF r = R(6, top + 10 + i * 40, aw - 13, 34);
+        RectF r = R(6, navTop + i * 40, aw - 13, 34);
         bool hot = Hover(r);
         if (active) {
             g.FillRound(r, 8.0f, Col::ChipActive);
@@ -322,6 +324,20 @@ void App::RenderActivityBar(Gfx& g) {
 
     // Bottom gear
     RectF gr = R(6, bottom - 44, aw - 13, 34);
+
+    // Small Discord shortcut sits just above the settings gear; clicking it
+    // copies the invite link through ActDiscord (same as Help > Join).
+    const float discordSize = 26.0f;
+    RectF dr = R((aw - discordSize) * 0.5f, gr.top - 8.0f - discordSize, discordSize, discordSize);
+    bool dHot = Hover(dr);
+    g.FillRound(dr, 7.0f, dHot ? Hex(0x6B76F5) : Hex(0x5865F2));
+    g.StrokeRound(dr, 7.0f, dHot ? Hex(0x7C86FF) : Hex(0x4752C4), 1.0f);
+    DrawIcon(g, Icon::Discord, R(Cx(dr) - 7.5f, Cy(dr) - 7.5f, 15, 15), Hex(0xFFFFFF));
+    if (dHot) {
+        navTipText = L"Copy Discord invite";
+        navTipY = Cy(dr);
+    }
+    AddHit(ActDiscord, 0, dr);
     bool gActive = page == Page::Settings;
     bool gHot = Hover(gr);
     if (gActive) {
@@ -409,7 +425,7 @@ void App::RenderStatusBar(Gfx& g) {
         g.Text(R(rx, y, tw + 6, Metrics::StatusH), text, 11.0f, c, 400, false, Align::Near, Align::Center);
         rightX = rx - 14.0f;
     };
-    rightItem(L"Aurion V1 Loader v1.0.8", Hex(0x5E5E5E));
+    rightItem(L"Aurion V1 Loader v1.0.9", Hex(0x5E5E5E));
     rightItem(IsProcessElevated() ? L"Elevated" : L"Standard user", IsProcessElevated() ? Hex(0xBDBDBD) : Hex(0x8A8A8A));
     rightItem(L"Auto-download", Hex(0x7C7C7C));
 }
@@ -1086,7 +1102,7 @@ void App::RenderPopups(Gfx& g) {
     if (openMenu == 10 && openMenu < static_cast<int>(menuButtonRects.size()) && !popup.empty()) {
         RenderInstanceMenu(g);
     } else if (openMenu >= 0 && openMenu < static_cast<int>(menuButtonRects.size()) && !popup.empty()) {
-        // Classic compact context menu: no headers, no icon spam — just labels,
+        // Classic compact context menu: no headers, no icon spam â€” just labels,
         // shortcuts, hairline separators and a slim check mark on active rows.
         const float rowH = 30.0f, sepH = 9.0f, pad = 6.0f;
         const float width = (openMenu == 8) ? 208.0f : ((openMenu == 10) ? 252.0f : 238.0f);
@@ -1608,7 +1624,7 @@ void App::RenderStartupPopup(Gfx& g) {
     g.FillRound(linkR, 9.0f, Color{ 0.0f, 0.0f, 0.0f, 0.040f });
     g.StrokeRound(linkR, 9.0f, Col::GlassLine, 1.0f);
     RectF copyR = R(linkR.right - 12 - 66, Cy(linkR) - 13, 66, 26);
-    g.Text(R(linkR.left + 14, linkR.top, W(linkR) - 100, H(linkR)), L"discord.gg/zuTG58vUP6", 13.5f, Col::Text, 500, false,
+    g.Text(R(linkR.left + 14, linkR.top, W(linkR) - 100, H(linkR)), L"discord.gg/xZpganKWrg", 13.5f, Col::Text, 500, false,
            Align::Near, Align::Center, true);
     const bool copied = GetTickCount64() < startupCopiedUntil;
     const bool copyHot = Hover(copyR);

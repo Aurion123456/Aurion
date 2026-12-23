@@ -83,6 +83,4 @@ Diagnostics & logs
 
 
 
-Discord:Aurion https://discord.gg/gqhpfQ75B
-
-Discord:Aurion https://discord.gg/VhEgTNwH4
+Discord: Aurion https://discord.gg/xZpganKWrg

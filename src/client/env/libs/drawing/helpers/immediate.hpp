@@ -6,15 +6,27 @@
 
 #include <atomic>
 #include <cstdint>
+#include <memory>
 #include <mutex>
 #include <vector>
 
 namespace DrawingImmediate
 {
+// Shared ownership between a PaintCallback and the PaintHandle connection
+// that created it, so a :Once callback firing and a later Disconnect/__gc
+// never unref the same Lua registry slot twice.
+struct PaintSlot
+{
+    int ref = LUA_NOREF;
+    bool active = true;
+};
+
 struct PaintCallback
 {
-    int ref = LUA_NOREF; // lua registry ref to callback function
+    int id = 0;
+    std::shared_ptr<PaintSlot> slot;
     int zIndex = 0;
+    bool once = false;
 };
 
 struct PaintPaintPaint
@@ -29,7 +41,7 @@ struct PaintHandle
     struct Conn
     {
         int id;
-        int ref;
+        std::shared_ptr<PaintSlot> slot;
     };
     std::vector<Conn> connections;
 };
@@ -49,6 +61,7 @@ void RenderOverlay();
 void ClearAll();
 
 int L_PH_Connect(lua_State* L);
+int L_PH_Once(lua_State* L);
 int L_PH_Disconnect(lua_State* L);
 int L_PH_Clear(lua_State* L);
 

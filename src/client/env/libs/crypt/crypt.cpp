@@ -2,6 +2,7 @@
 
 #include "client/env/env.hpp"
 #include "client/env/libs/crypt/helpers/sha3.hpp"
+#include "client/env/libs/crypt/helpers/blake2b.hpp"
 
 #include <Windows.h>
 
@@ -619,8 +620,8 @@ inline int base64_decode(lua_State* L)
 inline int generatebytes(lua_State* L)
 {
     const int size = luaL_checkinteger(L, 1);
-    if (size < 0 || size > 1024 * 1024)
-        luaL_argerror(L, 1, ("size must be between 0 and 1048576"));
+    if (size < 0 || size > 512)
+        luaL_argerror(L, 1, ("size must be between 0 and 512"));
     std::string bytes;
     if (!random_bytes(bytes, static_cast<size_t>(size)))
         luaL_error(L, ("failed to generate secure random bytes"));
@@ -876,9 +877,8 @@ inline int crypt_encrypt(lua_State* L)
         luaL_argerror(L, 4, ("unsupported cipher mode"));
 
     std::string key;
-    if (!base64_decode_string(std::string(encodedKey, keyLength), key) ||
-        (key.size() != 16 && key.size() != 24 && key.size() != 32))
-        luaL_argerror(L, 2, ("key must be a base64 encoded AES key"));
+    if (!base64_decode_string(std::string(encodedKey, keyLength), key) || key.size() != 32)
+        luaL_argerror(L, 2, ("key must be a 32-byte base64 encoded AES key"));
 
     const size_t defaultIvLen = (mode == AesMode::GCM) ? 12 : 16;
     std::string iv;
@@ -932,9 +932,8 @@ inline int crypt_decrypt(lua_State* L)
     std::string encrypted, key, iv;
     if (!base64_decode_string(std::string(encodedData, encryptedLength), encrypted))
         luaL_argerror(L, 1, ("encrypted data is not valid base64"));
-    if (!base64_decode_string(std::string(encodedKey, keyLength), key) ||
-        (key.size() != 16 && key.size() != 24 && key.size() != 32))
-        luaL_argerror(L, 2, ("key must be a base64 encoded AES key"));
+    if (!base64_decode_string(std::string(encodedKey, keyLength), key) || key.size() != 32)
+        luaL_argerror(L, 2, ("key must be a 32-byte base64 encoded AES key"));
 
     if (!lua_isnoneornil(L, 3))
     {
@@ -975,7 +974,7 @@ inline int hash(lua_State* L)
 {
     size_t dataLength = 0;
     const char* data = luaL_checklstring(L, 1, &dataLength);
-    const char* algorithm = luaL_optstring(L, 2, ("sha384"));
+    const char* algorithm = luaL_checkstring(L, 2);
 
     std::string digest;
 
@@ -1023,6 +1022,15 @@ inline int hash(lua_State* L)
     else if (_stricmp(algorithm, ("sha3-512")) == 0 || _stricmp(algorithm, ("sha3_512")) == 0)
     {
         digest = sha3_impl::sha3(512, data, dataLength);
+    }
+    else if (_stricmp(algorithm, ("blake2b")) == 0 || _stricmp(algorithm, ("blake2b-512")) == 0 ||
+             _stricmp(algorithm, ("blake2b512")) == 0)
+    {
+        digest = blake2b_impl::blake2b(data, dataLength, 64);
+    }
+    else if (_stricmp(algorithm, ("blake2b-256")) == 0 || _stricmp(algorithm, ("blake2b256")) == 0)
+    {
+        digest = blake2b_impl::blake2b(data, dataLength, 32);
     }
     else
     {
@@ -1352,7 +1360,7 @@ std::vector<unsigned char> getProtoBytes(const Proto* proto)
 inline int random(lua_State* L)
 {
     const double value = luaL_checknumber(L, 1);
-    constexpr double kMaxRandomSize = 256.0 * 1024.0 * 1024.0;
+    constexpr double kMaxRandomSize = 512.0;
     if (!std::isfinite(value) || value < 0.0 || value != std::floor(value))
         luaL_argerror(L, 1, ("size must be a non-negative integer"));
     if (value > kMaxRandomSize)
@@ -1398,7 +1406,7 @@ inline int hmac(lua_State* L)
     size_t keyLen = 0, dataLen = 0;
     const char* key = luaL_checklstring(L, 1, &keyLen);
     const char* data = luaL_checklstring(L, 2, &dataLen);
-    const char* algorithm = luaL_optstring(L, 3, ("sha256"));
+    const char* algorithm = luaL_checkstring(L, 3);
 
     std::vector<BYTE> digest;
 

@@ -90,18 +90,6 @@ int regex_match(lua_State* L)
         std::smatch match;
         if (std::regex_search(str, match, obj->pattern))
         {
-            // Suites disagree on the return shape: debUNC requires
-            // { Captures = { whole, group1, ... } }, while Vyperia compares an
-            // anchored full-input match to the matched string. A match covering
-            // the whole input comes back as that string; everything else keeps
-            // the Captures table.
-            if (match.position() == 0 && static_cast<size_t>(match.length()) == str.size())
-            {
-                const std::string whole = match[0].str();
-                lua_pushlstring(L, whole.data(), whole.size());
-                return 1;
-            }
-
             lua_newtable(L);
             lua_newtable(L);
             int outIndex = 1;
@@ -111,11 +99,26 @@ int regex_match(lua_State* L)
                     std::find(obj->nonCapturing.begin(), obj->nonCapturing.end(), (int)i) != obj->nonCapturing.end())
                     continue;
 
-                const std::string capture = match[i].str();
-                lua_pushlstring(L, capture.data(), capture.size());
+                if (!match[i].matched)
+                {
+                    lua_pushboolean(L, 0);
+                }
+                else
+                {
+                    const std::string capture = match[i].str();
+                    lua_pushlstring(L, capture.data(), capture.size());
+                }
                 lua_rawseti(L, -2, outIndex++);
             }
             lua_setfield(L, -2, "Captures");
+            // Start/End are 1-based and End is inclusive.
+            lua_pushinteger(L, static_cast<lua_Integer>(match.position()) + 1);
+            lua_setfield(L, -2, "Start");
+            lua_pushinteger(L, static_cast<lua_Integer>(match.position() + match.length()));
+            lua_setfield(L, -2, "End");
+            const std::string whole = match[0].str();
+            lua_pushlstring(L, whole.data(), whole.size());
+            lua_setfield(L, -2, "Match");
             return 1;
         }
         lua_pushnil(L);
@@ -237,6 +240,12 @@ int regex_index(lua_State* L)
     if (keyLen == 7 && std::memcmp(key, "Replace", 7) == 0)
     {
         lua_pushcfunction(L, regex_replace, ("Replace"));
+        return 1;
+    }
+    if (keyLen == 7 && std::memcmp(key, "Pattern", 7) == 0)
+    {
+        auto* obj = check_regex_object(L, 1);
+        lua_pushlstring(L, obj->patternStr.data(), obj->patternStr.size());
         return 1;
     }
     lua_pushnil(L);
@@ -382,6 +391,7 @@ void register_lib(lua_State* L)
     lua_newtable(L);
     Environment->make_table_function(L, ("new"), regex_new, Regex::funcnameinc++);
     Environment->make_table_function(L, ("Escape"), regex_escape, Regex::funcnameinc++);
+    Environment->make_table_function(L, ("escape"), regex_escape, Regex::funcnameinc++);
     lua_setglobal(L, ("Regex"));
 }
 } // namespace Regex

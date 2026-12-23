@@ -3,6 +3,7 @@
 #include <lstate.h>
 
 #include <cstdint>
+#include <vector>
 
 namespace Actor
 {
@@ -23,6 +24,9 @@ int getactorfromthread(lua_State* L);
 int runonthread(lua_State* L);
 int create_comm_channel(lua_State* L);
 int get_comm_channel(lua_State* L);
+
+std::vector<lua_State*> GetActiveActorStates();
+bool IsKnownActorState(lua_State* state);
 
 void register_lib(lua_State* L);
 void ResetLibraryState();

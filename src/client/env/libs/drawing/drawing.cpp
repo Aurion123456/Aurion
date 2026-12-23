@@ -4,11 +4,17 @@
 #include "client/env/libs/drawing/helpers/drawfont.hpp"
 #include "core/execution/execution.hpp"
 #include "core/globals.hpp"
+#include "renderer/graphics.hpp"
 #include "utils/utils.hpp"
 
+#include <d3d11.h>
+#include <d3dcompiler.h>
 #include <imgui.h>
 
+#pragma comment(lib, "d3dcompiler.lib")
+
 #include <algorithm>
+#include <chrono>
 #include <cmath>
 #include <cstring>
 
@@ -114,8 +120,12 @@ int ParseKind(const char* s)
         return (int)Kind::Text;
     if (!strcmp(s, ("Circle")))
         return (int)Kind::Circle;
-    if (!strcmp(s, ("Square")))
+    if (!strcmp(s, ("Square")) || !strcmp(s, ("Rectangle")))
         return (int)Kind::Square;
+    if (!strcmp(s, ("Font")))
+        return (int)Kind::Font;
+    if (!strcmp(s, ("Shader")))
+        return (int)Kind::Shader;
     if (!strcmp(s, ("Triangle")))
         return (int)Kind::Triangle;
     if (!strcmp(s, ("Quad")))
@@ -143,6 +153,10 @@ const char* KindName(Kind k)
         return ("Quad");
     case Kind::Image:
         return ("Image");
+    case Kind::Font:
+        return ("Font");
+    case Kind::Shader:
+        return ("Shader");
     default:
         return ("Invalid");
     }
@@ -278,6 +292,27 @@ void ReleaseTexture(Object* o)
     o->texH = 0;
 }
 
+void ReleaseShaderGraphics(Object* o)
+{
+    if (!o)
+        return;
+    if (o->shaderVS)
+    {
+        reinterpret_cast<IUnknown*>(o->shaderVS)->Release();
+        o->shaderVS = nullptr;
+    }
+    if (o->shaderPS)
+    {
+        reinterpret_cast<IUnknown*>(o->shaderPS)->Release();
+        o->shaderPS = nullptr;
+    }
+    if (o->shaderCB)
+    {
+        reinterpret_cast<IUnknown*>(o->shaderCB)->Release();
+        o->shaderCB = nullptr;
+    }
+}
+
 void DrainPendingReleases()
 {
     std::vector<void*> local;
@@ -308,6 +343,7 @@ void EraseObject(const ObjectRef& target)
     }
 
     ReleaseTexture(target.get());
+    ReleaseShaderGraphics(target.get());
     target->destroyed = true;
     target->visible = false;
     target->text.clear();
@@ -316,6 +352,13 @@ void EraseObject(const ObjectRef& target)
     target->imageData.shrink_to_fit();
     target->imageUri.clear();
     target->imageUri.shrink_to_fit();
+    target->shaderVertex.clear();
+    target->shaderVertex.shrink_to_fit();
+    target->shaderPixel.clear();
+    target->shaderPixel.shrink_to_fit();
+    target->vsBytecode.clear();
+    target->psBytecode.clear();
+    target->shaderCompiled = false;
 
     g_lookup.erase(target->id);
 }
@@ -600,6 +643,47 @@ int PushProperty(lua_State* L, const ObjectRef& ref, const char* key)
             return 1;
         }
         break;
+    case Kind::Font:
+        if (!strcmp(key, ("Data")))
+        {
+            lua_pushlstring(L, o->imageData.data(), o->imageData.size());
+            return 1;
+        }
+        if (!strcmp(key, ("Name")))
+        {
+            lua_pushliteral(L, "Font");
+            return 1;
+        }
+        break;
+    case Kind::Shader:
+        if (!strcmp(key, ("Create")))
+        {
+            lua_pushcfunction(L, Drawing::L_ShaderCreate, ("Shader.Create"));
+            return 1;
+        }
+        if (!strcmp(key, ("Vertex")))
+        {
+            lua_pushlstring(L, o->shaderVertex.data(), o->shaderVertex.size());
+            return 1;
+        }
+        if (!strcmp(key, ("Pixel")))
+        {
+            lua_pushlstring(L, o->shaderPixel.data(), o->shaderPixel.size());
+            return 1;
+        }
+        if (!strcmp(key, ("Position")))
+        {
+            const float x = o->posX, y = o->posY;
+            { lk.unlock(); PushVector2(L, x, y); lk.lock(); }
+            return 1;
+        }
+        if (!strcmp(key, ("Size")))
+        {
+            const float x = o->sizeX, y = o->sizeY;
+            { lk.unlock(); PushVector2(L, x, y); lk.lock(); }
+            return 1;
+        }
+        break;
     default:
         break;
     }
@@ -761,6 +845,25 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
                 o->customFont = df->font;
                 o->customFontSize = df->pixelSize;
                 return;
+            }
+            if (IsDrawingUdata(L, vidx))
+            {
+                ObjectRef fontRef = ResolveObject(L, vidx);
+                if (fontRef && fontRef->kind == Kind::Font)
+                {
+                    const std::string bytes = fontRef->imageData;
+                    if (bytes.empty())
+                    { lk.unlock(); luaL_argerror(L, vidx, ("Font has no Data")); }
+                    lk.unlock();
+                    ImFont* registered = RegisterFontBytes(bytes.data(), bytes.size(), 32.0f);
+                    lk.lock();
+                    if (!registered)
+                    { lk.unlock(); luaL_argerror(L, vidx, ("invalid font data")); }
+                    Object* live = ref.get();
+                    live->customFont = registered;
+                    live->customFontSize = 32.0f;
+                    return;
+                }
             }
             int tmpI9;
             { lk.unlock(); tmpI9 = (int)luaL_checkinteger(L, vidx); lk.lock(); }
@@ -926,6 +1029,59 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
             return;
         }
         break;
+    case Kind::Font:
+        if (!strcmp(key, ("Data")))
+        {
+            size_t n = 0;
+            const char* s = nullptr;
+            { lk.unlock(); s = luaL_checklstring(L, vidx, &n); lk.lock(); }
+            if (n > 64u * 1024u * 1024u)
+            { lk.unlock(); luaL_argerror(L, vidx, ("Data exceeds 64 MB")); }
+            o->imageData.assign(s ? s : "", n);
+            return;
+        }
+        break;
+    case Kind::Shader:
+        if (!strcmp(key, ("Vertex")) || !strcmp(key, ("Pixel")))
+        {
+            size_t n = 0;
+            const char* s = nullptr;
+            { lk.unlock(); s = luaL_checklstring(L, vidx, &n); lk.lock(); }
+            if (n > 1024u * 1024u)
+            { lk.unlock(); luaL_argerror(L, vidx, ("shader source exceeds 1 MB")); }
+            if (!strcmp(key, ("Vertex")))
+                o->shaderVertex.assign(s ? s : "", n);
+            else
+                o->shaderPixel.assign(s ? s : "", n);
+            ReleaseShaderGraphics(o);
+            o->shaderCompiled = false;
+            o->vsBytecode.clear();
+            o->psBytecode.clear();
+            return;
+        }
+        if (!strcmp(key, ("Position")))
+        {
+            float tmpX, tmpY;
+            bool ok;
+            { lk.unlock(); ok = ReadVector2(L, vidx, tmpX, tmpY); lk.lock(); }
+            if (!ok)
+            { lk.unlock(); luaL_argerror(L, vidx, ("Vector2 expected")); }
+            o->posX = tmpX;
+            o->posY = tmpY;
+            return;
+        }
+        if (!strcmp(key, ("Size")))
+        {
+            float tmpX, tmpY;
+            bool ok;
+            { lk.unlock(); ok = ReadVector2(L, vidx, tmpX, tmpY); lk.lock(); }
+            if (!ok)
+            { lk.unlock(); luaL_argerror(L, vidx, ("Vector2 expected")); }
+            o->sizeX = tmpX;
+            o->sizeY = tmpY;
+            return;
+        }
+        break;
     case Kind::Image:
         if (!strcmp(key, ("Position")))
         {
@@ -1047,11 +1203,17 @@ void ClearAll()
         if (!u)
             continue;
         ReleaseTexture(u.get());
+        ReleaseShaderGraphics(u.get());
         u->destroyed = true;
         u->visible = false;
         u->text.clear();
         u->imageData.clear();
         u->imageUri.clear();
+        u->shaderVertex.clear();
+        u->shaderPixel.clear();
+        u->vsBytecode.clear();
+        u->psBytecode.clear();
+        u->shaderCompiled = false;
     }
     g_objects.clear();
     g_lookup.clear();
@@ -1468,6 +1630,210 @@ void RenderAll(ImDrawList* dl)
         default:
             break;
         }
+    }
+}
+
+namespace
+{
+bool CompileShaderStage(const std::string& src, const char* target, const char* label, std::vector<uint8_t>& out,
+                        std::string& errorOut)
+{
+    ID3DBlob* blob = nullptr;
+    ID3DBlob* errors = nullptr;
+    const HRESULT hr =
+        D3DCompile(src.data(), src.size(), label, nullptr, nullptr, "main", target, 0, 0, &blob, &errors);
+    if (FAILED(hr) || !blob)
+    {
+        if (errors && errors->GetBufferPointer() && errors->GetBufferSize() > 0)
+        {
+            errorOut.assign(static_cast<const char*>(errors->GetBufferPointer()), errors->GetBufferSize());
+            while (!errorOut.empty() && (errorOut.back() == '\0' || errorOut.back() == '\n' || errorOut.back() == '\r'))
+                errorOut.pop_back();
+        }
+        else
+        {
+            errorOut = "D3DCompile failed";
+        }
+        if (errors)
+            errors->Release();
+        if (blob)
+            blob->Release();
+        return false;
+    }
+    if (errors)
+        errors->Release();
+    const uint8_t* bytes = static_cast<const uint8_t*>(blob->GetBufferPointer());
+    out.assign(bytes, bytes + blob->GetBufferSize());
+    blob->Release();
+    return true;
+}
+} // namespace
+
+int L_ShaderCreate(lua_State* L)
+{
+    ObjectRef ref = ResolveObject(L, 1);
+    if (!ref || ref->kind != Kind::Shader)
+    {
+        luaL_error(L, ("Create: invalid shader"));
+        return 0;
+    }
+    std::string vsSource, psSource;
+    std::uint64_t id = ref->id;
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_mutex);
+        vsSource = ref->shaderVertex;
+        psSource = ref->shaderPixel;
+    }
+    if (vsSource.empty() || psSource.empty())
+    {
+        luaL_error(L, ("Shader:Create: Vertex and Pixel must be set"));
+        return 0;
+    }
+
+    std::vector<uint8_t> vsBytes, psBytes;
+    std::string err;
+    if (!CompileShaderStage(vsSource, "vs_5_0", "Vertex", vsBytes, err))
+    {
+        luaL_error(L, ("Shader:Create failed (Vertex): %s"), err.c_str());
+        return 0;
+    }
+    if (!CompileShaderStage(psSource, "ps_5_0", "Pixel", psBytes, err))
+    {
+        luaL_error(L, ("Shader:Create failed (Pixel): %s"), err.c_str());
+        return 0;
+    }
+
+    bool missing = false;
+    {
+        std::lock_guard<std::recursive_mutex> lk(g_mutex);
+        auto it = g_lookup.find(id);
+        if (it == g_lookup.end() || !it->second || it->second->destroyed)
+        {
+            missing = true;
+        }
+        else
+        {
+            Object* o = it->second.get();
+            ReleaseShaderGraphics(o);
+            o->vsBytecode = std::move(vsBytes);
+            o->psBytecode = std::move(psBytes);
+            o->shaderCompiled = true;
+        }
+    }
+    if (missing)
+        luaL_error(L, ("Shader:Create: shader no longer exists"));
+    return 0;
+}
+
+void RenderShaders()
+{
+    auto* g = module::core::graphics::graphics.get();
+    if (!g || !g->d3d11_device || !g->d3d11_devicecontext)
+        return;
+    if (!ImGui::GetCurrentContext())
+        return;
+    ImGuiIO& io = ImGui::GetIO();
+    const ImVec2 display = io.DisplaySize;
+    if (display.x <= 0.0f || display.y <= 0.0f)
+        return;
+
+    ID3D11Device* device = g->d3d11_device;
+    ID3D11DeviceContext* ctx = g->d3d11_devicecontext;
+    const ImVec2 mouse = io.MousePos;
+    static const auto startTime = std::chrono::steady_clock::now();
+    const float time = std::chrono::duration<float>(std::chrono::steady_clock::now() - startTime).count();
+
+    struct ShaderParams
+    {
+        float time;
+        float pad0;
+        float resolution[2];
+        float mouse[2];
+        float pad1[2];
+    };
+    static_assert(sizeof(ShaderParams) == 32, "cbuffer Params layout");
+
+    std::lock_guard<std::recursive_mutex> lk(g_mutex);
+    for (auto& u : g_objects)
+    {
+        if (!u || u->kind != Kind::Shader || !u->visible || u->destroyed || !u->shaderCompiled)
+            continue;
+        Object* o = u.get();
+        if (o->vsBytecode.empty() || o->psBytecode.empty())
+            continue;
+        if (!std::isfinite(o->posX) || !std::isfinite(o->posY) || !std::isfinite(o->sizeX) ||
+            !std::isfinite(o->sizeY))
+            continue;
+
+        if (!o->shaderVS)
+        {
+            ID3D11VertexShader* vs = nullptr;
+            if (SUCCEEDED(device->CreateVertexShader(o->vsBytecode.data(), o->vsBytecode.size(), nullptr, &vs)))
+                o->shaderVS = vs;
+        }
+        if (!o->shaderPS)
+        {
+            ID3D11PixelShader* ps = nullptr;
+            if (SUCCEEDED(device->CreatePixelShader(o->psBytecode.data(), o->psBytecode.size(), nullptr, &ps)))
+                o->shaderPS = ps;
+        }
+        if (!o->shaderCB)
+        {
+            D3D11_BUFFER_DESC bd{};
+            bd.ByteWidth = sizeof(ShaderParams);
+            bd.Usage = D3D11_USAGE_DYNAMIC;
+            bd.BindFlags = D3D11_BIND_CONSTANT_BUFFER;
+            bd.CPUAccessFlags = D3D11_CPU_ACCESS_WRITE;
+            ID3D11Buffer* cb = nullptr;
+            if (SUCCEEDED(device->CreateBuffer(&bd, nullptr, &cb)))
+                o->shaderCB = cb;
+        }
+        if (!o->shaderVS || !o->shaderPS || !o->shaderCB)
+            continue;
+
+        D3D11_MAPPED_SUBRESOURCE mapped{};
+        if (SUCCEEDED(ctx->Map(static_cast<ID3D11Buffer*>(o->shaderCB), 0, D3D11_MAP_WRITE_DISCARD, 0, &mapped)))
+        {
+            ShaderParams params{};
+            params.time = time;
+            params.resolution[0] = display.x;
+            params.resolution[1] = display.y;
+            params.mouse[0] = mouse.x;
+            params.mouse[1] = mouse.y;
+            memcpy(mapped.pData, &params, sizeof(params));
+            ctx->Unmap(static_cast<ID3D11Buffer*>(o->shaderCB), 0);
+        }
+
+        float w = o->sizeX > 0.0f ? o->sizeX : display.x;
+        float h = o->sizeY > 0.0f ? o->sizeY : display.y;
+        if (w <= 0.0f || h <= 0.0f)
+            continue;
+        if (w > 16384.0f)
+            w = 16384.0f;
+        if (h > 16384.0f)
+            h = 16384.0f;
+
+        D3D11_VIEWPORT vp{};
+        vp.TopLeftX = o->posX;
+        vp.TopLeftY = o->posY;
+        vp.Width = w;
+        vp.Height = h;
+        vp.MinDepth = 0.0f;
+        vp.MaxDepth = 1.0f;
+
+        ID3D11Buffer* cb = static_cast<ID3D11Buffer*>(o->shaderCB);
+        ctx->IASetInputLayout(nullptr);
+        ctx->IASetPrimitiveTopology(D3D11_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        ctx->VSSetShader(static_cast<ID3D11VertexShader*>(o->shaderVS), nullptr, 0);
+        ctx->PSSetShader(static_cast<ID3D11PixelShader*>(o->shaderPS), nullptr, 0);
+        ctx->PSSetConstantBuffers(0, 1, &cb);
+        ctx->RSSetViewports(1, &vp);
+        ctx->RSSetState(nullptr);
+        D3D11_RECT scissor{0, 0, (LONG)display.x, (LONG)display.y};
+        ctx->RSSetScissorRects(1, &scissor);
+        ctx->OMSetBlendState(nullptr, nullptr, 0xFFFFFFFF);
+        ctx->OMSetDepthStencilState(nullptr, 0);
+        ctx->Draw(3, 0);
     }
 }
 

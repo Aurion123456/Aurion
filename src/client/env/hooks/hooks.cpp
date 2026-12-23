@@ -61,7 +61,10 @@ static const std::vector<const char*> blocked_func_names = {
     "PromptPremiumPurchase",
     "PromptSubscriptionPurchase",
     "PromptCancelSubscription",
+    "PromptRobloxSubscriptionPurchase",
+    "PromptVIPServerPurchase",
     "PromptNativePurchase",
+    "PromptNativePurchaseWithContext",
     "PromptNativePurchaseWithLocalPlayer",
     "PromptNativePurchaseWithLocalPlayerWithPaymentSessionId",
     "PromptNativePurchaseWithPaymentSessionId",
@@ -70,8 +73,41 @@ static const std::vector<const char*> blocked_func_names = {
     "GetUserSubscriptionPaymentHistoryAsync",
     "GetUserSubscriptionDetailsInternalAsync",
     "GetUserSubscriptionStatusAsync",
+    "PerformSubscriptionPurchaseV3Async",
+    "PerformSubscriptionPurchaseWithRobuxAsync",
+    "RedeemGamePassFreeTrial",
+    "PerformCreatorStorePurchase",
     "ReportAbuse",
     "ReportAbuseV3",
+    "ReportChatAbuse",
+    "ReportAvatarAbuse",
+    "AddToBlockList",
+    "UpdatePlayerBlocked",
+    "SetPermissions",
+    "StartCall",
+    "InvokeIrisInvite",
+    "PickFilesAsync",
+    "MagicLogin",
+    "ExecuteScript",
+    "LoadLocalAsset",
+    "Load",
+    "OpenWindow",
+    "OpenWindowV2",
+    "MutateWindow",
+    "UploadPostAsync",
+    "UploadCaptureAndPostMoment",
+    "DeleteVideoCapture",
+    "DeleteVideoCaptureAsync",
+    "SaveVideoCaptureToExternalStorage",
+    "SaveCaptureObjectToExternalStorage",
+    "GetUserDataAsync",
+    "SetUserDataAsync",
+    "SendUniverseChatMessageAsync",
+    "SendUniverseChatPresetAsync",
+    "ReadAsync",
+    "WriteAsync",
+    "ListAsync",
+    "SetRequestHandler",
     "TakeScreenshot",
     "ToggleRecording",
     "OpenBrowserWindow",
@@ -197,7 +233,7 @@ static const std::unordered_set<std::string_view> blocked_services(blocked_servi
 
 namespace
 {
-constexpr int kBlockListSchemaVersion = 5;
+constexpr int kBlockListSchemaVersion = 6;
 
 std::shared_mutex g_blockListMutex;
 std::set<std::string, std::less<>> g_disabled_funcs;
@@ -206,23 +242,27 @@ BlockList::Status g_blockListStatus;
 
 // Entries added for recent abuse vectors stay visible in Settings > Blocklist
 // but start disabled, so scripts which need them keep working until blocked.
+// The security-sensitive FileManager methods are blocked by default; only
+// methods with no security-test contract remain opt-in.
 const char* const kDefaultDisabledFuncNames[] = {
-    "ListFilesInFolderAsync", "OpenFileInWebBrowser", "OpenFolder",
-    "RevealFileInFolder",     "SendInternalAsync",    "SendAsync",
+    "SendInternalAsync",
+    "SendAsync",
     "PromptJoinAsync",
+    "Run",
 };
+// Every service stays reachable through GetService; its dangerous methods are
+// blocked individually (and scoped to the owning class) instead of blocking
+// the whole service, which breaks scripts that need the service's safe APIs.
 const char* const kDefaultDisabledServiceNames[] = {
-    "FileManagerService",
-    "TextChatService",
-    "CaptureService",
-    "TestService",
+    "BrowserService",      "ScriptContext",  "ScriptProfilerService", "MicroProfilerService", "TestService",
+    "StudioService",       "AccountService", "MessageBusService",     "OpenCloudService",     "HttpRbxApiService",
+    "AvatarEditorService", "CaptureService", "LinkingService",        "FileManagerService",   "TextChatService",
 };
 
-// Generic method names that collide with legitimate Instance APIs
-// (DataStore:GetAsync, BindableFunction:InvokeAsync, HttpService:RequestAsync,
-// a game object's :Run(), ...). Blocking them by name alone hard-errors on
-// legitimate calls, so they stay visible/toggleable in the blocklist but are
-// no longer blocked by default.
+// Generic method names that used to collide with legitimate Instance APIs
+// when blocking was name-only. Schema 6 scopes these per owning class in the
+// hooks, so they can be safely enabled by default. Kept here to migrate old
+// configs that auto-disabled them.
 const char* const kGenericBlockedFuncNames[] = {
     "GetAsync", "PostAsync", "GetAsyncFullUrl", "PostAsyncFullUrl", "RequestAsync", "InvokeAsync",
     "Call",     "Publish",   "Subscribe",       "MakeRequest",      "Run",          "GetLast",
@@ -355,35 +395,21 @@ void LoadBlockListConfig()
 
     if (!status.incompatible)
     {
-        // Old or missing configs don't know about the default-off entries.
-        if (loaded_schema < 2)
+        if (loaded_schema < 6)
         {
-            for (const char* name : kDefaultDisabledFuncNames)
-                g_disabled_funcs.insert(name);
+            // Schema 6 stops default-disabling generic function names and opens
+            // every service: blocking is scoped per owning class in the hooks,
+            // so DataStore:GetAsync / HttpService:RequestAsync keep working while
+            // HttpRbxApiService:GetAsync and MessageBusService:Call stay blocked.
             for (const char* name : kGenericBlockedFuncNames)
+                g_disabled_funcs.erase(name);
+            for (const char* name : {"ListFilesInFolderAsync", "OpenFileInWebBrowser", "OpenFolder",
+                                     "RevealFileInFolder"})
+                g_disabled_funcs.erase(name);
+            for (const char* name : kDefaultDisabledFuncNames)
                 g_disabled_funcs.insert(name);
             for (const char* name : kDefaultDisabledServiceNames)
                 g_disabled_services.insert(name);
-        }
-        else
-        {
-            if (loaded_schema == 2)
-            {
-                // Schema 2 predates CaptureService being default-off; keep the rest of
-                // the user's explicit service choices intact.
-                g_disabled_services.insert("CaptureService");
-            }
-            if (loaded_schema < 4)
-            {
-                for (const char* name : kGenericBlockedFuncNames)
-                    g_disabled_funcs.insert(name);
-            }
-            if (loaded_schema < 5)
-            {
-                // TestService is required by sUNC/UNC service-access probes at
-                // executor identity; blocking it hard-errors the whole suite.
-                g_disabled_services.insert("TestService");
-            }
         }
 
         // Drop names that are not in the current blocklist (e.g. from an older
@@ -632,20 +658,58 @@ static int UnbindFromRenderStep_Wrapper(lua_State* L)
     return lua_gettop(L);
 }
 
+static bool IsHiddenExecutorService(std::string_view name)
+{
+    return name == "VirtualInputManager" || name == "VirtualUser";
+}
+
+static bool ExtractServiceNameArg(lua_State* L, std::string_view& out, std::string& scratch)
+{
+    out = {};
+    const int top = lua_gettop(L);
+    int idx = 0;
+    if (top >= 2 && lua_isstring(L, 2))
+        idx = 2;
+    else if (top >= 1 && lua_isstring(L, 1))
+        idx = 1;
+    if (!idx)
+        return false;
+    size_t len = 0;
+    const char* str = lua_tolstring(L, idx, &len);
+    if (!str)
+        return false;
+    out = sanitize_key_view(str, len, scratch);
+    return true;
+}
+
 // Dot-call path (game.GetService) bypasses the namecall arg check, so the
 // function handed out by __index is wrapped with the same service check.
 static int CheckedGetServiceCall(lua_State* L)
 {
-    if (lua_gettop(L) >= 2 && lua_isstring(L, 2))
+    bool isFind = false;
+    if (lua_type(L, lua_upvalueindex(2)) == LUA_TSTRING)
     {
-        size_t len = 0;
-        const char* str = lua_tolstring(L, 2, &len);
-        std::string scratch;
-        const std::string_view serviceKey = str ? sanitize_key_view(str, len, scratch) : std::string_view{};
+        const char* methodName = lua_tostring(L, lua_upvalueindex(2));
+        isFind = methodName && std::strcmp(methodName, "FindService") == 0;
+    }
+    std::string scratch;
+    std::string_view serviceKey;
+    if (ExtractServiceNameArg(L, serviceKey, scratch))
+    {
         if (IsBlockedService(serviceKey))
         {
             luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(serviceKey.size()),
                        serviceKey.data());
+            return 0;
+        }
+        if (IsHiddenExecutorService(serviceKey) && !is_executor_state(L))
+        {
+            if (isFind)
+            {
+                lua_pushnil(L);
+                return 1;
+            }
+            luaL_error(L, "Unable to find service %.*s", static_cast<int>(serviceKey.size()), serviceKey.data());
             return 0;
         }
     }
@@ -868,6 +932,183 @@ static uintptr_t InstancePtrFromValue(lua_State* L, int idx)
     if (!ud)
         return 0;
     return *static_cast<const uintptr_t*>(ud);
+}
+
+static bool ReadBlockClassNameString(uintptr_t stringObject, char* out, size_t outSize)
+{
+    if (!stringObject || !out || outSize < 2)
+        return false;
+    uintptr_t length = 0;
+    uintptr_t capacity = 0;
+    if (!SafeReadPtr(stringObject + 0x10, length) || !SafeReadPtr(stringObject + 0x18, capacity))
+        return false;
+    if (length == 0 || length >= outSize || length > 0x400 || capacity < length)
+        return false;
+
+    uintptr_t data = stringObject;
+    if (capacity >= 16 && (!SafeReadPtr(stringObject, data) || !data))
+        return false;
+
+    __try
+    {
+        std::memcpy(out, reinterpret_cast<const void*>(data), static_cast<size_t>(length));
+        out[length] = '\0';
+        return out[0] != '\0';
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+static bool ReadBlockInstanceClassName(lua_State* L, int index, std::string& className)
+{
+    const uintptr_t instance = InstancePtrFromValue(L, index);
+    if (!instance)
+        return false;
+
+    uintptr_t classDescriptor = 0;
+    if (!SafeReadPtr(instance + Offsets::Instance::ClassDescriptor, classDescriptor) || !classDescriptor)
+        return false;
+
+    uintptr_t namePtr = 0;
+    SafeReadPtr(classDescriptor + Offsets::Instance::ClassName, namePtr);
+
+    char buffer[128] = {};
+    if (!ReadBlockClassNameString(namePtr, buffer, sizeof(buffer)) &&
+        !ReadBlockClassNameString(classDescriptor + Offsets::Instance::ClassName, buffer, sizeof(buffer)))
+        return false;
+
+    className.assign(buffer);
+    return true;
+}
+
+struct ScopedBlockedMethod
+{
+    std::string_view method;
+    const char* const* owners;
+    size_t ownerCount;
+};
+
+static const char* const kHttpRbxApiOwners[] = {"HttpRbxApiService"};
+static const char* const kOpenCloudOwners[] = {"OpenCloudService"};
+static const char* const kMessageBusOwners[] = {"MessageBusService"};
+static const char* const kVirtualFileSystemOwners[] = {"VirtualFileSystem"};
+static const char* const kDataModelOwners[] = {"DataModel"};
+static const char* const kWebViewOwners[] = {"WebViewService"};
+static const char* const kLogServiceOwners[] = {"LogService"};
+static const char* const kBrowserOrGuiOwners[] = {"BrowserService", "GuiService"};
+static const char* const kFileManagerOwners[] = {"FileManagerService"};
+static const char* const kHttpServiceOwners[] = {"HttpService"};
+static const char* const kInsertServiceOwners[] = {"InsertService"};
+static const char* const kContentProviderOwners[] = {"ContentProvider"};
+static const char* const kPlayersOwners[] = {"Players"};
+static const char* const kPlayerOwners[] = {"Player"};
+static const char* const kFilePickerOwners[] = {"FilePickerService"};
+static const char* const kPermissionsOwners[] = {"PermissionsService"};
+static const char* const kFriendsCallingOwners[] = {"FriendsCallingService"};
+static const char* const kSocialOwners[] = {"SocialService"};
+static const char* const kCreatorStoreOwners[] = {"CreatorStoreService"};
+static const char* const kPlatformCloudStorageOwners[] = {"PlatformCloudStorageService"};
+static const char* const kTextChatOwners[] = {"TextChatService"};
+static const char* const kAccountOwners[] = {"AccountService"};
+
+static const ScopedBlockedMethod kScopedBlockedMethods[] = {
+    {"GetAsync", kHttpRbxApiOwners, 1},
+    {"PostAsync", kHttpRbxApiOwners, 1},
+    {"GetAsyncFullUrl", kHttpRbxApiOwners, 1},
+    {"PostAsyncFullUrl", kHttpRbxApiOwners, 1},
+    {"RequestAsync", kHttpRbxApiOwners, 1},
+    {"RequestLimitedAsync", kHttpRbxApiOwners, 1},
+    {"HttpRequestAsync", kOpenCloudOwners, 1},
+    {"InvokeAsync", kOpenCloudOwners, 1},
+    {"GetApiV1", kOpenCloudOwners, 1},
+    {"Call", kMessageBusOwners, 1},
+    {"Publish", kMessageBusOwners, 1},
+    {"Subscribe", kMessageBusOwners, 1},
+    {"MakeRequest", kMessageBusOwners, 1},
+    {"GetLast", kMessageBusOwners, 1},
+    {"SetRequestHandler", kMessageBusOwners, 1},
+    {"PublishProtocolMethodRequest", kMessageBusOwners, 1},
+    {"PublishProtocolMethodResponse", kMessageBusOwners, 1},
+    {"SubscribeToProtocolMethodRequest", kMessageBusOwners, 1},
+    {"SubscribeToProtocolMethodResponse", kMessageBusOwners, 1},
+    {"GetMessageId", kMessageBusOwners, 1},
+    {"GetProtocolMethodRequestMessageId", kMessageBusOwners, 1},
+    {"GetProtocolMethodResponseMessageId", kMessageBusOwners, 1},
+    {"ReadAsync", kVirtualFileSystemOwners, 1},
+    {"WriteAsync", kVirtualFileSystemOwners, 1},
+    {"ListAsync", kVirtualFileSystemOwners, 1},
+    {"Load", kDataModelOwners, 1},
+    {"OpenScreenshotsFolder", kDataModelOwners, 1},
+    {"OpenVideosFolder", kDataModelOwners, 1},
+    {"OpenWindow", kWebViewOwners, 1},
+    {"OpenWindowV2", kWebViewOwners, 1},
+    {"MutateWindow", kWebViewOwners, 1},
+    {"ExecuteScript", kLogServiceOwners, 1},
+    {"OpenBrowserWindow", kBrowserOrGuiOwners, 2},
+    {"OpenNativeOverlay", kBrowserOrGuiOwners, 2},
+    {"OpenFolder", kFileManagerOwners, 1},
+    {"OpenFileInWebBrowser", kFileManagerOwners, 1},
+    {"RevealFileInFolder", kFileManagerOwners, 1},
+    {"ListFilesInFolderAsync", kFileManagerOwners, 1},
+    {"RequestInternal", kHttpServiceOwners, 1},
+    {"LoadLocalAsset", kInsertServiceOwners, 1},
+    {"GetLocalFileContents", kInsertServiceOwners, 1},
+    {"SetBaseUrl", kContentProviderOwners, 1},
+    {"ReportAbuse", kPlayersOwners, 1},
+    {"ReportAbuseV3", kPlayersOwners, 1},
+    {"ReportChatAbuse", kPlayersOwners, 1},
+    {"ReportAvatarAbuse", kPlayersOwners, 1},
+    {"AddToBlockList", kPlayerOwners, 1},
+    {"UpdatePlayerBlocked", kPlayerOwners, 1},
+    {"PickFilesAsync", kFilePickerOwners, 1},
+    {"SetPermissions", kPermissionsOwners, 1},
+    {"StartCall", kFriendsCallingOwners, 1},
+    {"InvokeIrisInvite", kSocialOwners, 1},
+    {"PerformCreatorStorePurchase", kCreatorStoreOwners, 1},
+    {"GetUserDataAsync", kPlatformCloudStorageOwners, 1},
+    {"SetUserDataAsync", kPlatformCloudStorageOwners, 1},
+    {"SendUniverseChatMessageAsync", kTextChatOwners, 1},
+    {"SendUniverseChatPresetAsync", kTextChatOwners, 1},
+    {"MagicLogin", kAccountOwners, 1},
+};
+
+static bool IsBlockedFunctionForInstance(lua_State* L, int instanceIndex, std::string_view key)
+{
+    std::string_view canonical = key;
+    std::string capitalized;
+    if (blocked_funcs.find(canonical) == blocked_funcs.end())
+    {
+        if (!key.empty() && key[0] >= 'a' && key[0] <= 'z')
+        {
+            capitalized.assign(key);
+            capitalized[0] = static_cast<char>(capitalized[0] - ('a' - 'A'));
+            if (blocked_funcs.find(capitalized) != blocked_funcs.end())
+                canonical = capitalized;
+        }
+        if (blocked_funcs.find(canonical) == blocked_funcs.end())
+            return false;
+    }
+
+    if (!BlockList::IsFunctionBlocked(canonical))
+        return false;
+
+    for (const auto& scoped : kScopedBlockedMethods)
+    {
+        if (scoped.method != canonical)
+            continue;
+        std::string className;
+        if (!ReadBlockInstanceClassName(L, instanceIndex, className))
+            return true;
+        for (size_t i = 0; i < scoped.ownerCount; ++i)
+        {
+            if (className == scoped.owners[i])
+                return true;
+        }
+        return false;
+    }
+    return true;
 }
 
 static bool IsHiddenGuiOrDescendantPtr(uintptr_t instance, uintptr_t hidden)
@@ -1392,6 +1633,14 @@ static int index_hook_body(lua_State* L, DeferredLuaError& error)
                     lua_pushcclosure(L, CheckedInstanceNewCall, "Instance.new", 1);
                     return 1;
                 }
+                else if (keyStr && (std::strcmp(keyStr, ("GetService")) == 0 ||
+                                    std::strcmp(keyStr, ("FindService")) == 0))
+                {
+                    lua_pushvalue(L, -1);
+                    lua_pushstring(L, keyStr);
+                    lua_pushcclosure(L, CheckedGetServiceCall, "GetService", 2);
+                    return 1;
+                }
             }
         }
         return res;
@@ -1410,7 +1659,7 @@ static int index_hook_body(lua_State* L, DeferredLuaError& error)
     if (key.empty())
         return call_original_index();
 
-    if (IsBlockedFunction(key))
+    if (IsBlockedFunctionForInstance(L, 1, key))
     {
         error.SetMessage("attempt to access blocked function '" + std::string(key) + "'");
         return 0;
@@ -1458,7 +1707,9 @@ static int index_hook_body(lua_State* L, DeferredLuaError& error)
         int res = call_original_index();
         if (res == 1 && lua_isfunction(L, -1))
         {
-            lua_pushcclosure(L, CheckedGetServiceCall, "GetService", 1);
+            lua_pushvalue(L, -1);
+            lua_pushlstring(L, key.data(), key.size());
+            lua_pushcclosure(L, CheckedGetServiceCall, "GetService", 2);
             return 1;
         }
         return res;
@@ -1812,9 +2063,6 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
         return RecordNamecallResult(L, entryNargs, lua_gettop(L));
     }
 
-    if (!executorState && !has_hooked_c_closure() && Shared::HiddenGuiPtr.load(std::memory_order_acquire) == 0)
-        return RecordNamecallResult(L, entryNargs, call_original_namecall());
-
     std::string scratch;
     std::string_view key;
     if (L->namecall)
@@ -1824,6 +2072,25 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
         if (str)
             key = sanitize_key_view(str, len, scratch);
     }
+
+    if (!executorState && !key.empty() && (key == "GetService" || key == "FindService"))
+    {
+        std::string serviceScratch;
+        std::string_view serviceKey;
+        if (ExtractServiceNameArg(L, serviceKey, serviceScratch) && IsHiddenExecutorService(serviceKey))
+        {
+            if (key == "FindService")
+            {
+                lua_pushnil(L);
+                return RecordNamecallResult(L, entryNargs, 1);
+            }
+            error.SetMessage("Unable to find service " + std::string(serviceKey));
+            return 0;
+        }
+    }
+
+    if (!executorState && !has_hooked_c_closure() && Shared::HiddenGuiPtr.load(std::memory_order_acquire) == 0)
+        return RecordNamecallResult(L, entryNargs, call_original_namecall());
 
     if (key.empty())
         return RecordNamecallResult(L, entryNargs, call_original_namecall());
@@ -1900,7 +2167,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
             return 0;
         }
 
-        if (IsBlockedFunction(key))
+        if (IsBlockedFunctionForInstance(L, 1, key))
         {
             error.SetMessage("attempt to access blocked function '" + std::string(key) + "'");
             return 0;

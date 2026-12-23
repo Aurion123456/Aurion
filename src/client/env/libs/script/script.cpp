@@ -3250,6 +3250,9 @@ inline int filtergc(lua_State* L)
         int wantConstantCount = 0;
         bool hasIsVariadic = false, wantVariadic = false;
         int scriptIdx = 0, constantsIdx = 0, upvaluesIdx = 0;
+        int environmentIdx = 0, sourceIdx = 0;
+        bool hasStartLine = false;
+        int wantStartLine = 0;
         const char* requiredHash = nullptr;
         bool hasHash = false;
 
@@ -3343,6 +3346,26 @@ inline int filtergc(lua_State* L)
                 upvaluesIdx = lua_gettop(L);
             else
                 lua_pop(L, 1);
+
+            lua_getfield(L, filterOptions, "StartLine");
+            if (lua_isnumber(L, -1))
+            {
+                hasStartLine = true;
+                wantStartLine = static_cast<int>(lua_tointeger(L, -1));
+            }
+            lua_pop(L, 1);
+
+            lua_getfield(L, filterOptions, "Environment");
+            if (!lua_isnil(L, -1))
+                environmentIdx = lua_gettop(L);
+            else
+                lua_pop(L, 1);
+
+            lua_getfield(L, filterOptions, "Source");
+            if (!lua_isnil(L, -1))
+                sourceIdx = lua_gettop(L);
+            else
+                lua_pop(L, 1);
         }
 
         const bool requiresLClosure = hasHash || constantsIdx != 0 || upvaluesIdx != 0 || hasConstantCount;
@@ -3371,6 +3394,36 @@ inline int filtergc(lua_State* L)
                 passed = false;
             else if (hasUpvalueCount && currentClosure->nupvalues != wantUpvalueCount)
                 passed = false;
+
+            if (passed && hasStartLine && !isCClosure && currentClosure->l.p &&
+                currentClosure->l.p->linedefined != wantStartLine)
+                passed = false;
+            if (passed && !isCClosure && currentClosure->l.p && sourceIdx)
+            {
+                Proto* sp = currentClosure->l.p;
+                const char* src = (sp && sp->source) ? getstr(sp->source) : "";
+                const char* want = lua_isstring(L, sourceIdx) ? lua_tostring(L, sourceIdx) : nullptr;
+                if (want)
+                {
+                    if (std::strcmp(src, want) != 0 && std::strstr(src, want) == nullptr)
+                        passed = false;
+                }
+                else if (lua_isuserdata(L, sourceIdx))
+                {
+                    PushGCObjectRaw(L, gcObj, LUA_TFUNCTION);
+                    lua_getfenv(L, -1);
+                    lua_getfield(L, -1, "script");
+                    passed = lua_equal(L, -1, sourceIdx) != 0;
+                    lua_pop(L, 3);
+                }
+            }
+            if (passed && environmentIdx)
+            {
+                PushGCObjectRaw(L, gcObj, LUA_TFUNCTION);
+                lua_getfenv(L, -1);
+                passed = lua_equal(L, -1, environmentIdx) != 0;
+                lua_pop(L, 2);
+            }
 
             if (passed && !isCClosure && currentClosure->l.p)
             {
