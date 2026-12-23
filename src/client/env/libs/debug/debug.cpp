@@ -126,9 +126,7 @@ static void ensure_proto_proxy_mt(lua_State* L)
 }
 
 // ownerIdx: absolute stack index of the value that owns `proto`, or 0.
-// Inactive protos are returned as real Lua closures now; kept for stored
-// ProtoProxy userdata handed out by older builds.
-[[maybe_unused]] static void push_proto_proxy(lua_State* L, Proto* proto, int ownerIdx)
+static void push_proto_proxy(lua_State* L, Proto* proto, int ownerIdx)
 {
     lua_rawcheckstack(L, 1);
 
@@ -586,6 +584,7 @@ int debug_getprotos(lua_State* L)
 {
     Proto* p = nullptr;
     Closure* Func = nullptr;
+    int ownerIdx = 1;
 
     if (is_proto_proxy(L, 1))
     {
@@ -593,7 +592,17 @@ int debug_getprotos(lua_State* L)
     }
     else
     {
-        Func = header_get_function(L);
+        // Keep the resolved function on the stack when the argument is a stack
+        // level: the returned proxies pin their owner to keep the Proto alive.
+        if (lua_isnumber(L, 1))
+        {
+            Func = header_get_function(L, false, false);
+            ownerIdx = lua_gettop(L);
+        }
+        else
+        {
+            Func = header_get_function(L);
+        }
         if (Func && Func->isC)
             luaL_argerror(L, 1, ("Lua function expected"));
         p = Func ? (Proto*)Func->l.p : nullptr;
@@ -607,19 +616,9 @@ int debug_getprotos(lua_State* L)
         Proto* proto = p->p[i];
         if (!proto)
             continue;
-        // Inactive protos must be real Lua closures: the UNC suites require
-        // type() == "function" and debug.getconstant/debug.info inspect the
-        // Proto through the closure. Give the detached closure a fresh empty
-        // read-only environment so invoking it cannot reach the caller's
-        // globals (sUNC checks an inactive proto cannot run its nested body).
-        lua_createtable(L, 0, 0);
-        lua_setreadonly(L, -1, 1);
-        LuaTable* detachedEnv = hvalue(luaA_toobject(L, -1));
-        Closure* pcl = luaF_newLclosure(L, proto->nups, detachedEnv, proto);
-        lua_pop(L, 1);
-        luaC_threadbarrier(L);
-        setclvalue(L, L->top, pcl);
-        L->top++;
+        // Inactive protos are ProtoProxy userdata: introspectable through the
+        // debug library, but calling one returns no values and runs no body.
+        push_proto_proxy(L, proto, ownerIdx);
         lua_rawseti(L, -2, i + 1);
     }
     return 1;
@@ -681,18 +680,9 @@ int debug_getproto(lua_State* L)
 
     if (!active)
     {
-        // Inactive protos are returned as real Lua closures (see getprotos);
-        // detach them from the caller's globals for the same reason.
-        lua_createtable(L, 0, 0);
-        lua_setreadonly(L, -1, 1);
-        LuaTable* detachedEnv = hvalue(luaA_toobject(L, -1));
-        Closure* pcl = luaF_newLclosure(L, wantedProto->nups, detachedEnv, wantedProto);
-        lua_pop(L, 1);
-        luaC_threadbarrier(L);
-        setclvalue(L, L->top, pcl);
-        L->top++;
-        if (pushedFnIdx)
-            lua_remove(L, pushedFnIdx);
+        // Inactive protos are ProtoProxy userdata, matching debug.getprotos:
+        // callable with zero results, but the underlying body never runs.
+        push_proto_proxy(L, wantedProto, pushedFnIdx ? pushedFnIdx : 1);
         return 1;
     }
 
