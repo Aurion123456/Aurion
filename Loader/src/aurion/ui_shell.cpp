@@ -1379,9 +1379,14 @@ void App::RenderConsole(Gfx& g) {
     lines.reserve(logView.size() * 2);
 
     for (size_t i = 0; i < logView.size(); ++i) {
-        std::wstring w = WideFromUtf8(logView[i].text);
-        for (wchar_t& c : w) {
-            if (c == L'\r' || c == L'\n' || c == L'\t') c = L' ';
+        // Console entries may carry multi-line stack traces; '\n' is a hard
+        // line break, '\r' is dropped and tabs render as spaces.
+        std::wstring w;
+        w.reserve(logView[i].text.size());
+        for (wchar_t c : WideFromUtf8(logView[i].text)) {
+            if (c == L'\r') continue;
+            if (c == L'\t') c = L' ';
+            w.push_back(c);
         }
         if (!matchesFilter(w)) continue;
         shown.push_back(i);
@@ -1393,26 +1398,40 @@ void App::RenderConsole(Gfx& g) {
             lines.push_back(ConsoleLine{ ei, 0, 0, true });
             continue;
         }
+        bool firstVisual = true;
         int pos = 0;
         while (pos < n) {
-            int lo = 1, hi = n - pos, best = 1;
-            while (lo <= hi) {
-                int mid = lo + (hi - lo) / 2;
-                float wmid = g.MeasureW(std::wstring_view(s).substr(static_cast<size_t>(pos), static_cast<size_t>(mid)),
-                                        fs, 400, true);
-                if (wmid <= textW) { best = mid; lo = mid + 1; }
-                else hi = mid - 1;
+            int segEnd = pos;
+            while (segEnd < n && s[static_cast<size_t>(segEnd)] != L'\n') ++segEnd;
+            if (pos == segEnd) {
+                lines.push_back(ConsoleLine{ ei, pos, 0, firstVisual });
+                firstVisual = false;
             }
-            int take = best;
-            if (pos + take < n) {
-                int space = -1;
-                for (int k = pos + take - 1; k > pos; --k) {
-                    if (s[static_cast<size_t>(k)] == L' ') { space = k; break; }
+            int segPos = pos;
+            while (segPos < segEnd) {
+                int lo = 1, hi = segEnd - segPos, best = 1;
+                while (lo <= hi) {
+                    int mid = lo + (hi - lo) / 2;
+                    float wmid = g.MeasureW(std::wstring_view(s).substr(static_cast<size_t>(segPos), static_cast<size_t>(mid)),
+                                            fs, 400, true);
+                    if (wmid <= textW) { best = mid; lo = mid + 1; }
+                    else hi = mid - 1;
                 }
-                if (space > pos) take = space - pos + 1;
+                int take = best;
+                if (segPos + take < segEnd) {
+                    int space = -1;
+                    for (int k = segPos + take - 1; k > segPos; --k) {
+                        if (s[static_cast<size_t>(k)] == L' ') { space = k; break; }
+                    }
+                    if (space > segPos) take = space - segPos + 1;
+                }
+                lines.push_back(ConsoleLine{ ei, segPos, take, firstVisual });
+                firstVisual = false;
+                segPos += take;
             }
-            lines.push_back(ConsoleLine{ ei, pos, take, pos == 0 });
-            pos += take;
+            if (segEnd >= n) break;
+            pos = segEnd + 1;
+            if (pos >= n) break;
         }
     }
 

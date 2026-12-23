@@ -7,6 +7,7 @@
 #include "injector.hpp"
 #include "instance_client.hpp"
 #include "log.hpp"
+#include "roblox_console.hpp"
 #include <algorithm>
 #include <atomic>
 #include <memory>
@@ -337,6 +338,8 @@ struct App {
     uint64_t pendingSelectUntil = 0;
     bool targetAll = false;
     uint64_t nextRefreshTick = 0;
+    RobloxConsoleTailer robloxConsole;
+    uint64_t nextConsolePollTick = 0;
     std::vector<LogEntry> logView;
     size_t logRevision = 0;
     bool autoScrollLog = true;

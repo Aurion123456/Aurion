@@ -102,6 +102,7 @@
     <ClCompile Include="src\injector.cpp" />
     <ClCompile Include="src\instance_client.cpp" />
     <ClCompile Include="src\log.cpp" />
+    <ClCompile Include="src\roblox_console.cpp" />
     <ClCompile Include="src\main.cpp" />
     <ClCompile Include="src\script_io.cpp" />
     <ClCompile Include="src\text_util.cpp" />
@@ -125,6 +126,7 @@
     <ClInclude Include="src\injector.hpp" />
     <ClInclude Include="src\instance_client.hpp" />
     <ClInclude Include="src\log.hpp" />
+    <ClInclude Include="src\roblox_console.hpp" />
     <ClInclude Include="src\script_io.hpp" />
     <ClInclude Include="src\text_util.hpp" />
     <ClInclude Include="src\aurion\app.h" />

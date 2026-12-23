@@ -34,6 +34,7 @@ namespace {
 
 constexpr const wchar_t* kLoaderVersion = L"1.1.0";
 constexpr DWORD kRefreshIntervalMs = 1500;
+constexpr DWORD kConsolePollIntervalMs = 250;
 constexpr size_t kMaxScriptBytes = 8u * 1024u * 1024u;
 constexpr DWORD kDecompilerLaunchWaitMs = 3000;
 constexpr DWORD kDecompilerPollMs = 50;
@@ -1073,6 +1074,10 @@ void App::LoaderInit(HWND h) {
     RefreshProcesses();
     RefreshInstances();
     nextRefreshTick = GetTickCount64() + kRefreshIntervalMs;
+    // Prime the Roblox console tailer before the "ready" lines land, so only
+    // console output produced from now on is mirrored into the terminal.
+    robloxConsole.Poll(shared->log);
+    nextConsolePollTick = GetTickCount64() + kConsolePollIntervalMs;
 
     const bool elevated = IsProcessElevated();
     shared->log.add(LogLevel::Info, std::string("Aurion V1 Loader ") + Narrow(kLoaderVersion) + " ready" +
@@ -1104,6 +1109,7 @@ void App::LoaderInit(HWND h) {
 }
 
 void App::LoaderShutdown() {
+    robloxConsole.Reset();
     StopHubFetch();
     StopDiscordRpc();
     if (hwnd && IsWindow(hwnd)) {
@@ -1215,6 +1221,10 @@ void App::PollLoader() {
         pendingSelectPid = 0;
         pendingSelectUntil = 0;
         changed = true;
+    }
+    if (now >= nextConsolePollTick) {
+        if (robloxConsole.Poll(shared->log)) changed = true;
+        nextConsolePollTick = now + kConsolePollIntervalMs;
     }
     const size_t rev = shared->log.revision();
     if (rev != logRevision) {
