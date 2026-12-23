@@ -4041,45 +4041,49 @@ int replicatesignal(lua_State* luaState)
     for (const auto* engineType : parameterTypes)
     {
         Roadblocks::Variant value{};
+        // CastArgs converts a Lua value into the engine's own Variant, which
+        // is the only place that knows how to store each type (integer vs
+        // double, GC-traced Instance/EnumItem handles, ...). The slot record
+        // at signature+0x08 is NOT a RobloxType: its +0x30 word is a class
+        // object pointer, not a type id, so comparing against it and
+        // hand-writing the storage produced "boolean expected" for numeric
+        // signal arguments. Trust whatever CastArgs produced.
         Roblox::CastArgs(luaState, currentArg, &value, true, 0);
-
-        if (!value.type || value.type->typeIdentifier != engineType->typeIdentifier)
         {
+            uint64_t head = 0;
+            std::memcpy(&head, value.value.data, sizeof(head));
+            LOGF("Signals", "replicatesignal arg=%d luaType=%d slotTypeWord=%d castTypeId=%d head=%llX", currentArg,
+                 lua_type(luaState, currentArg), engineType ? engineType->typeIdentifier : -1,
+                 value.type ? value.type->typeIdentifier : -1, static_cast<unsigned long long>(head));
+        }
+
+        if (!value.type)
+        {
+            // CastArgs declined the value. Convert only plain primitives,
+            // where the storage layout is unambiguous; everything else
+            // needs the engine's conversion and must report instead of
+            // fabricating a Variant the receiver would misread.
             memset(&value.value, 0, sizeof(value.value));
-            value.type = engineType;
-            switch (engineType->typeIdentifier)
+            if (lua_isboolean(luaState, currentArg))
             {
-            case 2:
-                if (!lua_isboolean(luaState, currentArg))
-                    luaL_typeerror(luaState, currentArg, ("boolean"));
                 *reinterpret_cast<uint8_t*>(const_cast<char*>(value.value.data)) =
                     lua_toboolean(luaState, currentArg) ? 1 : 0;
-                break;
-            case 3:
-            {
-                if (!lua_isnumber(luaState, currentArg))
-                    luaL_typeerror(luaState, currentArg, ("number"));
-                const double raw = lua_tonumber(luaState, currentArg);
-                if (!std::isfinite(raw) || raw < static_cast<double>(INT_MIN) ||
-                    raw > static_cast<double>(INT_MAX))
-                    luaL_argerror(luaState, currentArg, ("integer out of range"));
-                *reinterpret_cast<int32_t*>(const_cast<char*>(value.value.data)) = static_cast<int32_t>(raw);
-                break;
             }
-            case 4:
+            else if (lua_isnumber(luaState, currentArg))
             {
-                if (!lua_isnumber(luaState, currentArg))
-                    luaL_typeerror(luaState, currentArg, ("number"));
                 const double raw = lua_tonumber(luaState, currentArg);
-                if (!std::isfinite(raw) || raw < -static_cast<double>(FLT_MAX) ||
-                    raw > static_cast<double>(FLT_MAX))
-                    luaL_argerror(luaState, currentArg, ("float out of range"));
-                *reinterpret_cast<float*>(const_cast<char*>(value.value.data)) = static_cast<float>(raw);
-                break;
+                if (!std::isfinite(raw))
+                    luaL_argerror(luaState, currentArg, ("number out of range"));
+                if (raw >= static_cast<double>(INT_MIN) && raw <= static_cast<double>(INT_MAX))
+                    *reinterpret_cast<int32_t*>(const_cast<char*>(value.value.data)) = static_cast<int32_t>(raw);
+                else if (raw >= -static_cast<double>(FLT_MAX) && raw <= static_cast<double>(FLT_MAX))
+                    *reinterpret_cast<float*>(const_cast<char*>(value.value.data)) = static_cast<float>(raw);
+                else
+                    luaL_argerror(luaState, currentArg, ("number out of range"));
             }
-            default:
+            else
+            {
                 luaL_argerror(luaState, currentArg, ("invalid argument type"));
-                break;
             }
         }
 

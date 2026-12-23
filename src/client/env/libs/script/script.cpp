@@ -401,8 +401,21 @@ bool LooksLikeBytecode(const std::string& bytecode)
     if (bytecode.size() < 4)
         return false;
 
+    // Byte 0 is the bytecode format version. From version 4 on byte 1 is the
+    // type-information version and is also a small non-zero integer. Both are
+    // checked so a decodable container read from the wrong instance offset
+    // (which would otherwise pass on a lucky byte 0) is rejected instead of
+    // poisoning the learned offset for every later fetch.
     const std::uint8_t version = static_cast<std::uint8_t>(bytecode.front());
-    return version >= 3 && version <= BytecodeVersionCeiling;
+    if (version < 3 || version > BytecodeVersionCeiling)
+        return false;
+    if (version >= 4)
+    {
+        const std::uint8_t typesVersion = static_cast<std::uint8_t>(bytecode[1]);
+        if (typesVersion < 1 || typesVersion > BytecodeVersionCeiling)
+            return false;
+    }
+    return true;
 }
 
 bool ReadContainer(std::uintptr_t address, std::string& out, std::string* outEncoded = nullptr)
@@ -2110,6 +2123,37 @@ int getscriptthread(lua_State* L)
     lua_xmove(thread, L, 1);
     return 1;
 }
+// True when any frame on the thread was produced by executor code: a C
+// closure tracked in the executor table, or a Lua proto stamped with the
+// executor's capability marker. Game scripts carry their own proto marker
+// and engine C functions are untracked, so a game-originated chain stays
+// false here; the caller-ownership check above rejects live game threads
+// before this runs.
+static bool IsExecutorCallChain(lua_State* L)
+{
+    if (!L)
+        return false;
+    for (CallInfo* ci = L->ci; ci > L->base_ci; --ci)
+    {
+        if (!ci->func || !ttisfunction(ci->func))
+            continue;
+        Closure* closure = clvalue(ci->func);
+        if (!closure)
+            continue;
+        if (closure->isC)
+        {
+            std::shared_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
+            if (Shared::ExecutorClosures.contains(closure))
+                return true;
+        }
+        else if (closure->l.p && closure->l.p->userdata == &::MaxCapabilities)
+        {
+            return true;
+        }
+    }
+    return false;
+}
+
 int checkcaller(lua_State* L)
 {
     static int _c = 0;
@@ -2139,6 +2183,14 @@ int checkcaller(lua_State* L)
                 lua_pushboolean(L, false);
                 return 1;
             }
+        }
+        // setthreadidentity lowers this thread's capability word, so the
+        // high-byte pattern below is not identity-independent. The call chain
+        // is: executor-made threads always run executor-stamped closures.
+        if (IsExecutorCallChain(L))
+        {
+            lua_pushboolean(L, true);
+            return 1;
         }
         if ((L->userdata->Capabilities & 0xFFFFFFFFFFFFFF00ULL) == 0xFFFFFFFFFFFFFF00ULL)
         {

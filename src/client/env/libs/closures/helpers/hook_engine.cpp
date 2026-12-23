@@ -2280,6 +2280,11 @@ static inline int remap_debug_info_level(lua_State* L, lua_State* L1, int level)
     return -1;
 }
 
+int RemapDebugInfoLevel(lua_State* L, lua_State* L1, int level)
+{
+    return remap_debug_info_level(L, L1, level);
+}
+
 static int debug_info_wrapper(lua_State* L)
 {
     const int top = lua_gettop(L);

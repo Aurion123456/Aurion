@@ -145,6 +145,12 @@ void HideClosure(lua_State* L, Closure* hidden, Closure*);
 void UnhideClosure(lua_State* L, Closure* cl);
 bool IsClosureHidden(Closure* cl);
 int FrameHiddenFilter(lua_State* L, int level);
+// Maps a caller-visible stack level (1 = the function that called the
+// current C function) onto the physical CallInfo level of L1, skipping the
+// frames the hook engine hides (trampolines, dispatchers, setstackhidden).
+// -1 when no visible frame is left at that depth. debug.getstack/setstack use
+// it so their levels match what debug.info reports.
+int RemapDebugInfoLevel(lua_State* L, lua_State* L1, int level);
 
 Closure* to_closure(lua_State* L, int index);
 void push_closure(lua_State* L, Closure* closure);

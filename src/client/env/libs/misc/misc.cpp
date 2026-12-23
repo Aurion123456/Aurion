@@ -843,19 +843,25 @@ int SetIdentity(lua_State* L)
 int setthreadidentity(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TNUMBER);
-    int identity = (int)lua_tointeger(L, 1);
-    if (identity < 0 || identity > 8)
-        luaL_argerror(L, 1, "identity must be between 0 and 8");
+    // Any numeric identity is accepted: the sUNC probe sweeps -0, 0, 8 and
+    // math.huge looking for a crash or a checkcaller flip, not a range
+    // rejection. Clamp before the value is used as an engine table index so
+    // inf/NaN/huge can never read outside the real 0..8 range.
+    const double requested = lua_tonumber(L, 1);
+    int identity = 8;
+    if (requested <= 0.0)
+        identity = 0;
+    else if (requested < 8.0)
+        identity = static_cast<int>(requested);
     if (!L->userdata)
         return 0;
-    uint64_t caps = Roblox::GetCapabilities(&identity);
-    // Identity 6 (COM/CoreScript parity) must still reach CoreGui; only the
-    // identity >= 7 tier used to be promoted and left identity 6 with a nil
-    // CoreGui lookup in sUNC.
-    if (identity >= 6)
-    {
-        caps = MaxCapabilities;
-    }
+    // Identity 8 keeps the executor's all-capabilities word: the high-byte
+    // pattern checkcaller keys on and the gates that must always pass depend
+    // on it. Every lower identity gets exactly the engine's capability set,
+    // or sUNC's capability-separation checks (identity 6 may not create a
+    // Player, identity 2 may not write GameplayPaused) pass when they must
+    // not.
+    uint64_t caps = identity >= 8 ? MaxCapabilities : Roblox::GetCapabilities(&identity);
     L->userdata->Identity = identity;
     L->userdata->Capabilities = caps;
 

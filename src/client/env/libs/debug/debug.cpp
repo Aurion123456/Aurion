@@ -724,55 +724,22 @@ int debug_getproto(lua_State* L)
     lua_pop(L, 1);
     return 1;
 }
-bool is_internal_stack_frame(CallInfo* ci)
+// Maps a caller-visible stack level onto the physical CallInfo, exactly the
+// way debug.info does: level 1 is the function that called the current C
+// function, hook machinery frames (trampolines, dispatchers, closures hidden
+// with setstackhidden) are skipped, and for a foreign thread level 0 is that
+// thread's running function. Sharing the mapping keeps getstack/setstack
+// levels aligned with what scripts see from debug.info.
+CallInfo* resolve_visible_stack_level(lua_State* L, lua_State* target, int level)
 {
-    if (!ci || !ci->func || !ttisfunction(ci->func))
-        return true;
-    Closure* closure = clvalue(ci->func);
-    if (!closure)
-        return true;
-    if (Closures::IsClosureHidden(closure))
-        return true;
-    if (closure->isC)
-    {
-        const char* debugName = closure->c.debugname ? getstr(closure->c.debugname) : nullptr;
-        return debugName && (strcmp(debugName, ("hookfunction")) == 0 || strcmp(debugName, ("newcclosure")) == 0 ||
-                             strcmp(debugName, ("__lunarium_hookfunction_dispatch")) == 0);
-    }
-    Proto* proto = closure->l.p;
-    const char* source = proto && proto->source ? getstr(proto->source) : nullptr;
-    return source && strcmp(source, ("=hookfunction")) == 0;
-}
-CallInfo* first_caller_ci(lua_State* target)
-{
-    if (!target)
+    if (!target || level < 0)
         return nullptr;
-    CallInfo* ci = target->ci;
-    // Depending on the client build the executor's own C function either owns
-    // a CallInfo (newer Luau) or reuses the caller's one (Lua 5.1 style). Only
-    // skip the top frame when it really is a C frame.
-    if (ci > target->base_ci && ci->func && ttisfunction(ci->func))
-    {
-        Closure* closure = clvalue(ci->func);
-        if (closure && closure->isC)
-            --ci;
-    }
-    return ci;
-}
-CallInfo* resolve_visible_stack_level(lua_State* target, int level)
-{
-    if (!target || level <= 0)
+    const int mapped = Closures::RemapDebugInfoLevel(L, target, level);
+    if (mapped < 0 || mapped >= static_cast<int>(target->ci - target->base_ci))
         return nullptr;
-    int visibleLevel = 0;
-    for (CallInfo* ci = first_caller_ci(target); ci > target->base_ci; --ci)
-    {
-        if (is_internal_stack_frame(ci))
-            continue;
-        if (++visibleLevel == level)
-            return ci;
-    }
-    return nullptr;
+    return target->ci - mapped;
 }
+
 int stack_frame_size(lua_State* target, CallInfo* ci, Closure* closure)
 {
     if (!target || !ci || !ci->base)
@@ -789,88 +756,7 @@ int stack_frame_size(lua_State* target, CallInfo* ci, Closure* closure)
         size = stackAvailable;
     return size > 0 ? size : 0;
 }
-bool resolve_stack_target(lua_State* L, int argPos, int& out_level, CallInfo*& out_ci, Closure*& out_cl)
-{
-    out_level = 0;
-    out_ci = nullptr;
-    out_cl = nullptr;
-    if (lua_isnumber(L, argPos))
-    {
-        out_level = lua_tointeger(L, argPos);
-        out_ci = resolve_visible_stack_level(L, out_level);
-        if (!out_ci)
-        {
-            luaL_argerror(L, argPos, ("level out of range"));
-            return false;
-        }
-    }
-    else if (lua_isfunction(L, argPos))
-    {
-        int visibleLevel = 0;
-        for (CallInfo* ci = first_caller_ci(L); ci > L->base_ci; --ci)
-        {
-            if (is_internal_stack_frame(ci))
-                continue;
-            ++visibleLevel;
-            if (!ci->func || !ttisfunction(ci->func))
-                continue;
-            Closure* active = clvalue(ci->func);
-            Closure* wanted = clvalue(luaA_toobject(L, argPos));
-            if (active == wanted)
-            {
-                out_level = visibleLevel;
-                out_ci = ci;
-                break;
-            }
-        }
-        if (out_level == 0)
-        {
-            luaL_argerror(L, argPos, ("function not found in call stack"));
-            return false;
-        }
-    }
-    else
-    {
-        luaL_argerror(L, argPos, ("function or number expected"));
-        return false;
-    }
-    if (!out_ci)
-    {
-        out_ci = resolve_visible_stack_level(L, out_level);
-        if (!out_ci)
-        {
-            luaL_argerror(L, argPos, ("invalid level"));
-            return false;
-        }
-    }
-    if (!out_ci->func || !ttisfunction(out_ci->func))
-    {
-        luaL_argerror(L, argPos, ("not a function"));
-        return false;
-    }
-    out_cl = clvalue(out_ci->func);
-    if (!out_cl)
-    {
-        luaL_argerror(L, argPos, ("not a function"));
-        return false;
-    }
-    if (out_cl->isC)
-    {
-        luaL_argerror(L, argPos, ("luau function expected"));
-        return false;
-    }
-    if (out_ci < L->base_ci || out_ci > L->ci)
-    {
-        luaL_error(L, ("invalid callinfo"));
-        return false;
-    }
-    if (!out_ci->base || !out_ci->top)
-    {
-        luaL_error(L, ("callinfo base/top is null"));
-        return false;
-    }
-    return true;
-}
+
 int debug_getstack(lua_State* L)
 {
     int arg = 0;
@@ -885,7 +771,7 @@ int debug_getstack(lua_State* L)
         arg = 1;
     }
     const int level = luaL_checkinteger(L, arg + 1);
-    CallInfo* ci = resolve_visible_stack_level(target, level);
+    CallInfo* ci = resolve_visible_stack_level(L, target, level);
     if (!ci)
         luaL_argerror(L, arg + 1, ("level out of range"));
     if (ci < target->base_ci || ci > target->ci)
@@ -898,19 +784,15 @@ int debug_getstack(lua_State* L)
     if (!ci->base)
         luaL_error(L, ("callinfo base is null"));
     const int frame_size = stack_frame_size(target, ci, closure);
-    // Stack slot 1 is the first local: parameter registers belong to the
-    // function signature and stay hidden, matching UNC/sUNC expectations.
-    const int locals_start = (closure && closure->l.p) ? closure->l.p->numparams : 0;
-    const int local_count = frame_size > locals_start ? frame_size - locals_start : 0;
     if (lua_isnumber(L, arg + 2))
     {
         const int idx = lua_tointeger(L, arg + 2) - 1;
-        if (idx < 0 || idx >= local_count)
+        if (idx < 0 || idx >= frame_size)
         {
             luaL_argerror(L, arg + 2, ("index out of range"));
             return 0;
         }
-        StkId slot = ci->base + locals_start + idx;
+        StkId slot = ci->base + idx;
         if (slot < target->stack || slot >= target->stack + target->stacksize)
         {
             luaL_argerror(L, arg + 2, ("index out of range"));
@@ -922,9 +804,9 @@ int debug_getstack(lua_State* L)
     else
     {
         lua_newtable(L);
-        for (int i = 0; i < local_count; ++i)
+        for (int i = 0; i < frame_size; ++i)
         {
-            StkId slot = ci->base + locals_start + i;
+            StkId slot = ci->base + i;
             if (slot < target->stack || slot >= target->stack + target->stacksize)
                 break;
             luaC_threadbarrier(L);
@@ -934,6 +816,7 @@ int debug_getstack(lua_State* L)
     }
     return 1;
 }
+
 int debug_setstack(lua_State* L)
 {
     int arg = 0;
@@ -948,41 +831,28 @@ int debug_setstack(lua_State* L)
         arg = 1;
     }
 
-    int level = 0;
-    CallInfo* ci = nullptr;
-    Closure* closure = nullptr;
-    if (arg == 0)
-    {
-        if (!resolve_stack_target(L, 1, level, ci, closure))
-            return 0;
-    }
-    else
-    {
-        level = luaL_checkinteger(L, arg + 1);
-        ci = resolve_visible_stack_level(target, level);
-        if (!ci)
-            luaL_argerror(L, arg + 1, ("level out of range"));
-        if (ci < target->base_ci || ci > target->ci)
-            luaL_error(L, ("invalid callinfo"));
-        if (!ci->func || !ttisfunction(ci->func))
-            luaL_argerror(L, arg + 1, ("not a function"));
-        closure = clvalue(ci->func);
-        if (!closure || closure->isC)
-            luaL_argerror(L, arg + 1, ("luau function expected"));
-        if (!ci->base || !ci->top)
-            luaL_error(L, ("callinfo base/top is null"));
-    }
+    const int level = luaL_checkinteger(L, arg + 1);
+    CallInfo* ci = resolve_visible_stack_level(L, target, level);
+    if (!ci)
+        luaL_argerror(L, arg + 1, ("level out of range"));
+    if (ci < target->base_ci || ci > target->ci)
+        luaL_error(L, ("invalid callinfo"));
+    if (!ci->func || !ttisfunction(ci->func))
+        luaL_argerror(L, arg + 1, ("not a function"));
+    Closure* closure = clvalue(ci->func);
+    if (!closure || closure->isC)
+        luaL_argerror(L, arg + 1, ("luau function expected"));
+    if (!ci->base || !ci->top)
+        luaL_error(L, ("callinfo base/top is null"));
 
     const auto idx = luaL_checkinteger(L, arg + 2) - 1;
     luaL_checkany(L, arg + 3);
     const int frame_size = stack_frame_size(target, ci, closure);
-    const int locals_start = (closure && closure->l.p) ? closure->l.p->numparams : 0;
-    const int local_count = frame_size > locals_start ? frame_size - locals_start : 0;
-    if (idx >= local_count || idx < 0)
+    if (idx >= frame_size || idx < 0)
     {
         luaL_argerror(L, arg + 2, ("index out of range"));
     }
-    StkId slot = ci->base + locals_start + idx;
+    StkId slot = ci->base + idx;
     if (slot < target->stack || slot >= target->stack + target->stacksize)
     {
         luaL_argerror(L, arg + 2, ("index out of range"));
