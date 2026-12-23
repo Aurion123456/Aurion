@@ -981,12 +981,14 @@ static int comm_connect(lua_State* L)
     }
     if (!lua_isfunction(L, cbIdx))
         luaL_argerror(L, cbIdx, "function expected");
-    lua_pushvalue(L, selfIdx);
-    lua_getfield(L, -1, "Event");
-    lua_getfield(L, -1, "Connect");
+    if (selfIdx == 0)
+        luaL_argerror(L, 1, "channel expected");
+    lua_getfield(L, selfIdx, "Event");
+    const int eventIdx = lua_gettop(L);
+    lua_getfield(L, eventIdx, "Connect");
     if (!lua_isfunction(L, -1))
         luaL_error(L, "channel Event does not support Connect");
-    lua_pushvalue(L, -3); // Event
+    lua_pushvalue(L, eventIdx); // Event (self)
     lua_pushvalue(L, cbIdx);
     lua_call(L, 2, 1);
     return 1;
@@ -1119,8 +1121,8 @@ int get_comm_channel(lua_State* L)
 
     if (!found)
     {
-        luaL_error(L, "invalid comm channel id");
-        return 0;
+        lua_pushnil(L);
+        return 1;
     }
 
     if (isSameVm)

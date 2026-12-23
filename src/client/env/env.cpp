@@ -1009,6 +1009,14 @@ do
         socket.IsClosed = false
         socket.OnMessage = messages.Event
         socket.OnClose = closed.Event
+        local closeNotified = false
+
+        local function notifyClosed()
+            if closeNotified then return end
+            closeNotified = true
+            socket.IsClosed = true
+            closed:Fire()
+        end
 
         function socket.Send(self, message, binary)
             if self ~= socket then
@@ -1030,8 +1038,8 @@ do
         end
 
         function socket.Close(self)
-            socket.IsClosed = true
             __ws_close(id)
+            notifyClosed()
         end
 
         socket.send = socket.Send
@@ -1053,10 +1061,7 @@ do
                 end
 
                 if done then
-                    if not socket.IsClosed then
-                        socket.IsClosed = true
-                        closed:Fire()
-                    end
+                    notifyClosed()
                     break
                 end
 
