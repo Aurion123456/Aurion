@@ -1,0 +1,131 @@
+AURION V1 — CHANGELOG
+=====================
+
+Version  : v1.1.0
+Date     : 24 décembre 2026
+Dépôt    : https://github.com/Aurion123456/Aurion
+Release  : https://github.com/Aurion123456/Aurion/releases/tag/v1.1.0
+
+
+-------------------------------------------------------------------------------
+LOADER / INTERFACE
+-------------------------------------------------------------------------------
+
+- Redirection console Roblox → terminal du Loader
+  Le Loader suit les logs joueur actifs (%LOCALAPPDATA%\Roblox\logs\*_Player_*_last.log,
+  hors CrashHandler) et recopie print / warn / error ainsi que les stack traces
+  dans le panneau TERMINALS, avec les niveaux INFO / WARN / ERR. Les lignes de
+  continuation (Stack Begin / Script '...', Line N / Stack End) sont conservées,
+  le filtre et le retour à la ligne du terminal gèrent le multi-ligne. L'historique
+  présent avant le lancement est ignoré ; sondage toutes les 250 ms sans bloquer
+  l'interface.
+  Commit : d81bf76
+
+- Démarrage sur Home
+  Au lancement, le Loader ouvre toujours la vue Home. Les onglets de scripts
+  restaurés restent disponibles dans la barre d'onglets mais ne sont plus
+  focus automatiquement.
+  Commit : 26f8bbe
+
+- Boutons Roblox
+  « Delete Roblox » / « Download Roblox » déplacé de la barre d'onglets vers la
+  rangée d'actions de Home (qui passe à la ligne sur fenêtre étroite).
+  « Launch » / « Close Roblox » reste seul dans la barre d'onglets, ce qui libère
+  de la place pour les onglets ouverts.
+  Commit : 15f93de
+
+- Overlay interne désactivé par défaut
+  InternalUI() est désormais opt-in via %APPDATA%\Aurion\internal-ui.on ;
+  Insert / End / F2 n'ouvrent plus le panneau sans ce marqueur.
+  Commit : 27e8b3d
+
+- Scripts pré-installés supprimés
+  Les 11 scripts livrés d'office (Infinite Yield, UNC Check, Vuln Test, Unnamed ESP,
+  Myriad, sUNC, Cobalt, Dex, Executor Tester, debUNC, Thoroughtest) ne sont plus
+  créés dans le dossier Scripts ni listés dans le panneau Scripts.
+  Commit : 2f8445a
+
+- Archive Roblox
+  Téléchargement du client via le miroir Discord CDN épinglé de
+  version-c1f9d027352b4852.rar (251 956 237 octets, SHA-256
+  69bd416b72adf1e02a5b2c108e7284b6c4e29ced50b0546cdeb95ac46c2a2671).
+  Commit : c389126
+
+- Injection
+  Retry / fallback de hijack de thread existant pour 0xC000071C, retry du
+  répertoire de l'exe pour ERROR_MOD_NOT_FOUND, gestion erreur 126 du Module.dll
+  stagé, fallback manual-map, résilience aux imports manquants et rapport du
+  LastError de la cible.
+
+
+-------------------------------------------------------------------------------
+MODULE / sUNC
+-------------------------------------------------------------------------------
+
+- Mapping des capacités d'identité (setthreadidentity / getthreadidentity) :
+  identité 8 = mot de capacités exécuteur complet pour checkcaller ; identités
+  inférieures = capacités moteur, bit CoreGui 25 ajouté en identité 6 pour gethui
+  et CoreGui tout en conservant la séparation des capacités ; identités hors
+  limites / non finies bornées.
+- Réparation des vérifications d'environnement et de closures : getrenv,
+  checkclosure, métatable de chaîne partagée dans setrawmetatable (sans écraser
+  l'état global ni les __index / __namecall / __newindex hookés), protos inactifs
+  renvoyés en ProtoProxy non appelable, publication d'Instance CastArgs pour
+  replicatesignal.
+- Remap des niveaux de pile debug pour debug.getstack / debug.setstack /
+  debug.info sous hookfunction, trampolines et frames cachées ; protos inactifs
+  introspectables mais jamais exécutables.
+- Correction de la continuation __namecall native (les arguments des appels hookés
+  ne remontent plus comme valeurs de retour).
+- Stabilisation de require via un wrapper exécuteur dédié, sans toucher la closure
+  require partagée du client.
+- Correction de la collecte des descendants getinstances, de la recherche /
+  connexion des comm channels et de la livraison WebSocket OnClose.
+- Correction de firesignal / firetouchinterest : les connexions Touched tournent
+  dans la frame appelante (plus de file différée), toggles booléens et numériques
+  acceptés.
+- replicatesignal restreint aux classes client-raisable autorisées.
+- Réduction du verrouillage des metamethods Instance sur le hot-path ; suivi
+  ExecutorClosures mis en cache TLS avec invalidation par époque ; lectures
+  d'identité de thread via cache de région validé.
+- Nettoyage des pauses GC lissé (réveil au plus tôt, grâce / plafond réduits).
+- Correction des jeux qui échouaient au chargement ou gelaient pendant le
+  streaming instance / module.
+- Décompilateur local : les erreurs HTTP 400 (parse / validation) réessaient les
+  clés / versions suivantes au lieu d'arrêter la requête.
+- Journalisation de diagnostic autour de getscriptbytecode et des chemins de
+  récupération de bytecode (source d'offset, longueur, en-tête, octets).
+
+
+-------------------------------------------------------------------------------
+DÉPÔT / RELEASE
+-------------------------------------------------------------------------------
+
+- URLs exactes des assets GitHub v1.1.0 (Loader et archive Roblox) au lieu de
+  « latest », avec pin taille / SHA-256 du Module.dll et validation de chaque
+  candidat.
+- SHA256SUMS.txt mis à jour (Module.dll, decompiler.exe, AurionLoader.exe,
+  AurionLauncher.exe).
+
+Assets v1.1.0 :
+  75772f61af57313dc3865c4316092ce31b2825fd6290338d66efa7fc3d6ed05a  Module.dll
+  4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f  decompiler.exe
+  af566b58905b8a605ef4c750243de4410f4b22a683633128fc81b2f75d218be7  AurionLoader.exe
+  ca15d335894d9264b1901763a166fa726afdfbf330b9c15b6e1603a7ae236909  AurionLauncher.exe
+  c522fb3745c2a0e813f62bcb6d7db218ba515302411ac7e932a2d8e7b5b52ef9  Aurion-v1.1.0-x64.zip (11 264 818 octets)
+
+-------------------------------------------------------------------------------
+HISTORIQUE DES COMMITS RÉCENTS
+-------------------------------------------------------------------------------
+
+- 15f93de fix(loader): move Delete Roblox to Home, keep Launch in toolbar
+- 26f8bbe fix(loader): open on Home at startup instead of restored script tabs
+- d81bf76 feat(loader): mirror Roblox console output into the Loader terminal
+- c389126 fix(loader): download Roblox archive from pinned Discord CDN mirror
+- 27e8b3d fix(ui): make internal overlay opt-in (off by default); bump v1.1.0 Module pin
+- 2f8445a fix(ui): remove pre-seeded built-in scripts from Scripts folder; bump v1.1.0 Module pin
+- 83b7202 chore(release): refresh v1.1.0 payload for diagnostic Module build; bump Module pin
+- 9b76669 docs(changelog): list all v1.1.0 sUNC, environment and loader fixes
+- 0fa1de9 chore(sUNC): instrument getscriptbytecode/FetchBytecode diagnostics (via/offset/len/bytes)
+- 2d781d5 fix(sUNC): stack mapping under hooks + replicatesignal Instance cast; bump v1.1.0 payload pin
+- 539f6a7 fix(decompiler): continue key/version retries on HTTP 400 validation errors
