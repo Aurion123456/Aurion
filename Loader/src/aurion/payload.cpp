@@ -22,17 +22,17 @@ namespace AurionPayload
 {
 namespace
 {
-// Pinned defaults: GitHub Releases latest/download URLs never expire. The v1.0.9
-// release carries Module.dll and decompiler.exe; rebuild + publish both when
-// the pin changes. Runtime overrides AURION_PAYLOAD_CDN (https base) and
-// AURION_RELEASE_REPO (owner/repo) are tried before these defaults.
+// Pinned defaults: exact GitHub Releases asset URLs for v1.0.9 (stable even
+// when a newer release becomes "latest"). Runtime overrides AURION_PAYLOAD_CDN
+// (https base) and AURION_RELEASE_REPO (owner/repo) are tried before these
+// defaults; every candidate still has to match the size + SHA-256 pin.
 constexpr wchar_t kModuleUrl[] =
-    L"https://github.com/Aurion123456/Aurion/releases/latest/download/Module.dll";
-constexpr uint64_t kModuleSize = 7998976;
-constexpr char kModuleSha256[] = "5bbaa053fd7fd6f502aee1c37af5f7603e87281b08587f749c577c3ada9c1cef";
+    L"https://github.com/Aurion123456/Aurion/releases/download/v1.0.9/Module.dll";
+constexpr uint64_t kModuleSize = 8031232;
+constexpr char kModuleSha256[] = "25d210a0d7448eae772e3ef73580263840cca633527d67ce8753934f0e616921";
 
 constexpr wchar_t kDecompilerUrl[] =
-    L"https://github.com/Aurion123456/Aurion/releases/latest/download/decompiler.exe";
+    L"https://github.com/Aurion123456/Aurion/releases/download/v1.0.9/decompiler.exe";
 constexpr uint64_t kDecompilerSize = 14163968;
 constexpr char kDecompilerSha256[] = "4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f";
 
