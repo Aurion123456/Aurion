@@ -13,6 +13,7 @@ All notable changes to Aurion are documented here. Release binaries are publishe
 - Fixed games that failed to load or hung during instance/module streaming.
 - Fixed local decompiler requests so HTTP 400 validation or parse errors retry the remaining key/version candidates instead of stopping early.
 - Fixed debug stack level mapping under `hookfunction` dispatchers and `replicatesignal` Instance argument publishing (ProximityPrompt `TriggerEndedActionReplicated` now reaches the server).
+- Added diagnostic logging around `getscriptbytecode` and the bytecode fetch paths (offset source, length, header bytes) to isolate the remaining sUNC failures.
 
 ### Loader / release
 
