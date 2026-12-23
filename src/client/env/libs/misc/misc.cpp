@@ -849,7 +849,10 @@ int setthreadidentity(lua_State* L)
     if (!L->userdata)
         return 0;
     uint64_t caps = Roblox::GetCapabilities(&identity);
-    if (identity >= 7)
+    // Identity 6 (COM/CoreScript parity) must still reach CoreGui; only the
+    // identity >= 7 tier used to be promoted and left identity 6 with a nil
+    // CoreGui lookup in sUNC.
+    if (identity >= 6)
     {
         caps = MaxCapabilities;
     }

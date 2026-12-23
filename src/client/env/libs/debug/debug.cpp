@@ -609,8 +609,14 @@ int debug_getprotos(lua_State* L)
             continue;
         // Inactive protos must be real Lua closures: the UNC suites require
         // type() == "function" and debug.getconstant/debug.info inspect the
-        // Proto through the closure. Upvalues stay nil (not called).
-        Closure* pcl = luaF_newLclosure(L, proto->nups, Func ? Func->env : L->gt, proto);
+        // Proto through the closure. Give the detached closure a fresh empty
+        // read-only environment so invoking it cannot reach the caller's
+        // globals (sUNC checks an inactive proto cannot run its nested body).
+        lua_createtable(L, 0, 0);
+        lua_setreadonly(L, -1, 1);
+        LuaTable* detachedEnv = hvalue(luaA_toobject(L, -1));
+        Closure* pcl = luaF_newLclosure(L, proto->nups, detachedEnv, proto);
+        lua_pop(L, 1);
         luaC_threadbarrier(L);
         setclvalue(L, L->top, pcl);
         L->top++;
@@ -675,8 +681,13 @@ int debug_getproto(lua_State* L)
 
     if (!active)
     {
-        // Inactive protos are returned as real Lua closures (see getprotos).
-        Closure* pcl = luaF_newLclosure(L, wantedProto->nups, parentClosure ? parentClosure->env : L->gt, wantedProto);
+        // Inactive protos are returned as real Lua closures (see getprotos);
+        // detach them from the caller's globals for the same reason.
+        lua_createtable(L, 0, 0);
+        lua_setreadonly(L, -1, 1);
+        LuaTable* detachedEnv = hvalue(luaA_toobject(L, -1));
+        Closure* pcl = luaF_newLclosure(L, wantedProto->nups, detachedEnv, wantedProto);
+        lua_pop(L, 1);
         luaC_threadbarrier(L);
         setclvalue(L, L->top, pcl);
         L->top++;

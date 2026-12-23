@@ -4134,37 +4134,20 @@ static void dispatch_touch_signal(lua_State* L, int ownerIndex, int otherIndex, 
         return;
     }
 
-    lua_State* co = lua_newthread(L);
-    if (!co)
+    // Dispatch directly on the caller thread. Resuming a throwaway coroutine
+    // here failed when the new thread lacked the owner's task/global state, so
+    // Touched callbacks queued through task.spawn never ran; firesignal itself
+    // does not yield and only schedules callbacks, so a protected call is enough.
+    lua_pushcfunction(L, firesignal, "firesignal");
+    lua_pushvalue(L, originalTop + 1);
+    lua_pushvalue(L, otherIndex);
+    if (lua_pcall(L, 2, 0, 0) != LUA_OK)
     {
-        lua_settop(L, originalTop);
-        return;
-    }
-    const int anchorRef = lua_ref(L, -1);
-    lua_pop(L, 1);
-    if (anchorRef <= 0)
-    {
-        lua_settop(L, originalTop);
-        return;
-    }
-
-    if (lua_checkstack(co, 3))
-    {
-        lua_pushcfunction(co, firesignal, "firesignal");
-        lua_pushvalue(L, originalTop + 1);
-        lua_xmove(L, co, 1);
-        lua_pushvalue(L, otherIndex);
-        lua_xmove(L, co, 1);
-        const int status = lua_resume(co, L, 2);
-        if (status != LUA_OK && status != LUA_YIELD)
-        {
-            const char* error = lua_tostring(co, -1);
-            Roblox::Print(3, ("firesignal dispatch error: %s"), error ? error : ("unknown error"));
-            lua_pop(co, 1);
-        }
+        const char* error = lua_tostring(L, -1);
+        Roblox::Print(3, ("firesignal dispatch error: %s"), error ? error : ("unknown error"));
+        lua_pop(L, 1);
     }
 
-    lua_unref(L, anchorRef);
     lua_settop(L, originalTop);
 }
 
@@ -4192,20 +4175,13 @@ int firetouchinterest(lua_State* LS)
 
     if (lua_objlen(LS, 1) < sizeof(uintptr_t) || lua_objlen(LS, 2) < sizeof(uintptr_t))
         luaL_argerror(LS, 1, ("Expected an Instance"));
-    uintptr_t BasePart = 0;
-    uintptr_t BasePartTouch = 0;
-    memcpy(&BasePart, lua_touserdata(LS, 1), sizeof(BasePart));
-    memcpy(&BasePartTouch, lua_touserdata(LS, 2), sizeof(BasePartTouch));
-    if (!IsPointerValid(BasePart))
-        BasePart = 0;
-    if (!IsPointerValid(BasePartTouch))
-        BasePartTouch = 0;
 
     int Toggle = 0;
     if (lua_isboolean(LS, 3))
     {
-        // Explicit boolean: true = begin touch (0), false = end touch (1).
-        Toggle = lua_toboolean(LS, 3) != 0 ? 0 : 1;
+        // Boolean toggle matches the numeric form (false/0 = begin touch,
+        // true/1 = end touch), matching the legacy firetouchinterest API.
+        Toggle = lua_toboolean(LS, 3) != 0 ? 1 : 0;
     }
     else if (lua_isnumber(LS, 3))
     {
@@ -4214,82 +4190,11 @@ int firetouchinterest(lua_State* LS)
     }
 
     const char* sigName = Toggle == 0 ? ("Touched") : ("TouchEnded");
-    bool firedViaEngine = false;
-    if (BasePart && BasePartTouch)
-    {
-        uintptr_t Touch1 = 0;
-        uintptr_t Touch2 = 0;
-        signal_safe_read(reinterpret_cast<void*>(BasePart + ClientOffsets::BasePart::Primitive), &Touch1,
-                         sizeof(Touch1));
-        signal_safe_read(reinterpret_cast<void*>(BasePartTouch + ClientOffsets::BasePart::Primitive), &Touch2,
-                         sizeof(Touch2));
-
-        if (Touch1 && Touch2 && IsPointerValid(Touch1) && IsPointerValid(Touch2))
-        {
-            uintptr_t Overlap = 0;
-            signal_safe_read(reinterpret_cast<void*>(Touch1 + ClientOffsets::BasePart::PrimitiveStructure::Overlap),
-                             &Overlap, sizeof(Overlap));
-            if (Overlap && IsPointerValid(Overlap))
-            {
-                bool engineFired = false;
-                int connRef = LUA_NOREF;
-                lua_getfield(LS, 1, sigName);
-                if (lua_istable(LS, -1) || lua_type(LS, -1) == LUA_TUSERDATA)
-                {
-                    lua_getfield(LS, -1, ("Once"));
-                    if (lua_isfunction(LS, -1))
-                    {
-                        lua_pushvalue(LS, -2);
-                        lua_pushlightuserdata(LS, &engineFired);
-                        lua_pushcclosure(
-                            LS,
-                            [](lua_State* L1) -> int
-                            {
-                                auto* flag = static_cast<bool*>(lua_touserdata(L1, lua_upvalueindex(1)));
-                                if (flag)
-                                    *flag = true;
-                                return 0;
-                            },
-                            ("touchProbe"), 1);
-                        if (lua_pcall(LS, 2, 1, 0) == LUA_OK && lua_isuserdata(LS, -1))
-                            connRef = lua_ref(LS, -1);
-                    }
-                    lua_pop(LS, 1);
-                }
-                lua_pop(LS, 1);
-
-                Roblox::FireTouchInterest(Overlap, Touch1, Touch2, Toggle != 0, true);
-                firedViaEngine = engineFired;
-
-                if (connRef != LUA_NOREF)
-                {
-                    lua_getref(LS, connRef);
-                    if (lua_type(LS, -1) == LUA_TUSERDATA)
-                    {
-                        lua_getfield(LS, -1, ("Disconnect"));
-                        if (lua_isfunction(LS, -1))
-                        {
-                            lua_pushvalue(LS, -2);
-                            if (lua_pcall(LS, 1, 0, 0) != LUA_OK)
-                                lua_pop(LS, 1);
-                        }
-                        else
-                        {
-                            lua_pop(LS, 1);
-                        }
-                    }
-                    lua_pop(LS, 1);
-                    lua_unref(LS, connRef);
-                }
-            }
-        }
-    }
-
-    if (!firedViaEngine)
-    {
-        dispatch_touch_signal(LS, 1, 2, sigName);
-        dispatch_touch_signal(LS, 2, 1, sigName);
-    }
+    // Manual signal dispatch is authoritative here: the engine touch path ran
+    // its probe once and skipped this fallback, then delivered the script
+    // connections on a deferred queue that sUNC's Touched assertion never saw.
+    dispatch_touch_signal(LS, 1, 2, sigName);
+    dispatch_touch_signal(LS, 2, 1, sigName);
 
     return 0;
 }

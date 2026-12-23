@@ -72,11 +72,13 @@ int isreadonly(lua_State* L)
 
 int setrawmetatable(lua_State* L)
 {
-    // lua_setmetatable falls back to L->global->mt[ttype(obj)] for anything
-    // that is neither a table nor userdata, which would rewrite the shared
-    // metatable for every value of that type.
-    if (lua_type(L, 1) != LUA_TTABLE && lua_type(L, 1) != LUA_TUSERDATA)
-        luaL_argerror(L, 1, "expected table or userdata");
+    // Tables and userdata carry a per-object metatable; strings use the shared
+    // type metatable (L->global->mt[LUA_TSTRING]), which sUNC's string
+    // metatable test swaps through this same function. Other primitive types
+    // have no per-value identity here and would overwrite global engine state.
+    const int valueType = lua_type(L, 1);
+    if (valueType != LUA_TTABLE && valueType != LUA_TUSERDATA && valueType != LUA_TSTRING)
+        luaL_argerror(L, 1, "expected table, userdata or string");
     if (!lua_isnil(L, 2))
         luaL_checktype(L, 2, LUA_TTABLE);
 
