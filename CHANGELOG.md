@@ -11,6 +11,7 @@ All notable changes to Aurion are documented here. Release binaries are publishe
 - Stabilized namecall and `require` continuation handling so computed returns and game module loads no longer corrupt results.
 - Reduced Instance metamethod hot-path locking and smoothed GC pause cleanup for faster script execution.
 - Fixed games that failed to load or hung during instance/module streaming.
+- Fixed local decompiler requests so HTTP 400 validation or parse errors retry the remaining key/version candidates instead of stopping early.
 
 ### Loader / release
 

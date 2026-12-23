@@ -57,7 +57,6 @@ namespace Miscellaneous
 {
 
 // Tovek local decompiler client
-// Tovek local decompiler client
 namespace Tovek
 {
 static std::mutex LaunchMutex;
@@ -761,10 +760,15 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
     std::string result;
     int finalStatus = 0;
     bool done = false;
-    // First "this isn't parseable Luau bytecode" answer. Kept so a
-    // completely hopeless upload still reports why it was rejected.
-    std::string shapeError;
-    int shapeErrorStatus = 0;
+    bool sawBadRequest = false;
+    // Keep the two kinds of HTTP 400 apart: a deserialize rejection means
+    // the bytes were not read as Luau, while a validation rejection means
+    // they parsed but the script is not decompilable. Either kind is
+    // specific to the key/version that produced it, so the sweep continues.
+    std::string parseError;
+    int parseErrorStatus = 0;
+    std::string validationError;
+    int validationErrorStatus = 0;
     auto tryVariant = [&](const std::string& payload, unsigned encodeKey)
     {
         if (done)
@@ -778,14 +782,21 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
             result = std::move(body);
             return;
         }
-        // Wrong header/key shape: the bytes themselves are still worth
-        // re-sending as other plausible readings of the same script.
-        if (attemptStatus == 400 && body.find("deserialize") != std::string::npos)
+        if (attemptStatus == 400)
         {
-            if (shapeError.empty())
+            sawBadRequest = true;
+            if (body.find("deserialize") != std::string::npos)
             {
-                shapeError = std::move(body);
-                shapeErrorStatus = attemptStatus;
+                if (parseError.empty())
+                {
+                    parseError = std::move(body);
+                    parseErrorStatus = attemptStatus;
+                }
+            }
+            else if (validationError.empty())
+            {
+                validationError = std::move(body);
+                validationErrorStatus = attemptStatus;
             }
             return;
         }
@@ -801,7 +812,7 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
     // compiler version before it ever reaches us, which desyncs a
     // v10-v14 chunk. Restoring it is a one-byte fix, so sweep every
     // version the server understands until one parses.
-    if (!done && !shapeError.empty())
+    if (!done && sawBadRequest)
     {
         const unsigned char original = static_cast<unsigned char>(bytecode[0]);
         for (const unsigned encodeKey : {kEncodeKey, 1u})
@@ -822,8 +833,18 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
     }
     if (!done)
     {
-        finalStatus = shapeErrorStatus;
-        result = shapeError;
+        // A decoded payload that failed validation says more about the
+        // script than a wire/header mismatch that never parsed.
+        if (!validationError.empty())
+        {
+            finalStatus = validationErrorStatus;
+            result = std::move(validationError);
+        }
+        else
+        {
+            finalStatus = parseErrorStatus ? parseErrorStatus : 400;
+            result = parseError.empty() ? "bad request" : std::move(parseError);
+        }
     }
     status = finalStatus;
     return result;
