@@ -573,59 +573,6 @@ int module::core::graphics::ui::c_ui::tab_counter = 0;
 int module::core::graphics::ui::c_ui::current_script = 0;
 float module::core::graphics::ui::c_ui::ui_alpha = 0.0f;
 
-static const char* script_labels[] = {"Infinite Yield.lua",  "UNC Check.lua", "Vuln Test.lua",   "Unnamed ESP.lua",
-                                      "Myriad.lua",          "sUNC.lua",      "Cobalt.lua",      "Dex.lua",
-                                      "Executor Tester.lua", "debUNC.lua",    "Thoroughtest.lua"};
-
-static const char* script_sources[] = {
-    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source\"))()"),
-    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/unified-naming-convention/NamingStandard/refs/heads/"
-     "main/UNCCheckEnv.lua\"))()"),
-    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/zryr/Vulnerability-Check/refs/heads/main/"
-     "Script\"))()"),
-    ("pcall(function() "
-     "loadstring(game:HttpGet('https://raw.githubusercontent.com/ic3w0lf22/Unnamed-ESP/master/UnnamedESP.lua'))() "
-     "end)"),
-    ("loadstring(game:HttpGetAsync(\"https://github.com/Proton-Utilities/Myriad/releases/latest/download/"
-     "myriad.luau\"))()"),
-    ("getgenv().sUNCDebug = {[\"printcheckpoints\"] = false, [\"delaybetweentests\"] = 0, [\"printtesttimetaken\"] = "
-     "false} loadstring(game:HttpGet(\"https://script.sunc.su/\"))()"),
-    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/Wortexios/CobaltSpy/refs/heads/main/Cobalt\"))()"),
-    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/infyiff/backup/main/dex.lua\"))()"),
-    ("loadstring(game:HttpGet(\"https://raw.githubusercontent.com/GmilerlolYT/ExecutorTester/refs/heads/main/"
-     "Hi\"))()"),
-    ("loadstring(game:HttpGet(\"https://github.com/alyssagithub/debUNC/raw/main/debUNC.luau\"))()"),
-    ("loadstring(game:HttpGet(\"https://thoroughtest.lol/script\"))()")};
-
-namespace
-{
-void seed_builtin_script(const std::filesystem::path& folder, const char* name, const char* source)
-{
-    if (!name || !name[0] || !source)
-        return;
-    std::error_code ec;
-    const std::filesystem::path path = folder / name;
-    if (std::filesystem::exists(path, ec) && !ec)
-        return;
-    std::ofstream out(path, std::ios::binary | std::ios::trunc);
-    if (!out)
-        return;
-    out << source << '\n';
-}
-} // namespace
-
-void module::core::graphics::ui::ensure_builtin_scripts()
-{
-    if (Shared::scripts_folder.empty())
-        return;
-    std::error_code ec;
-    std::filesystem::create_directories(Shared::scripts_folder, ec);
-    if (ec)
-        return;
-    for (int i = 0; i < IM_ARRAYSIZE(script_labels) && i < IM_ARRAYSIZE(script_sources); ++i)
-        seed_builtin_script(Shared::scripts_folder, script_labels[i], script_sources[i]);
-}
-
 namespace
 {
 constexpr size_t kMaxQueuedCallbacks = 512;

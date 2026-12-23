@@ -20,6 +20,10 @@ All notable changes to Aurion are documented here. Release binaries are publishe
 - Fixed local decompiler requests so HTTP 400 parse or validation errors retry the remaining key/version candidates instead of stopping early.
 - Added diagnostic logging around `getscriptbytecode` and the bytecode fetch paths (offset source, length, header bytes) to isolate the remaining sUNC failures.
 
+### UI / editor
+
+- Removed the 11 pre-seeded built-in scripts (Infinite Yield, UNC Check, Vuln Test, Unnamed ESP, Myriad, sUNC, Cobalt, Dex, Executor Tester, debUNC, Thoroughtest) that were auto-created in the `Scripts` folder and listed in the Editor's Scripts panel; the panel now lists only scripts saved by the user.
+
 ### Loader / release
 
 - Updated the Loader, Launcher, manifest, and Module version to `v1.1.0`.

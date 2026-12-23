@@ -236,8 +236,6 @@ try
             LOG_ERROR("Module", "Failed to create Scripts folder %s: %s", Shared::scripts_folder.string().c_str(),
                       ec.message().c_str());
     }
-    module::core::graphics::ui::ensure_builtin_scripts();
-
     AutoExec::Initialize();
     Health::SetComponent("AutoExec", true, "watcher ready");
 
