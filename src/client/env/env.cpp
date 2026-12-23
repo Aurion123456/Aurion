@@ -21,6 +21,7 @@ void EnvironmentAPI::TrackClosure(Closure* c)
     {
         std::unique_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
         Shared::ExecutorClosures.insert(c);
+        Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
     }
     if (c->isC && c->c.f)
     {
@@ -141,6 +142,7 @@ void EnvironmentAPI::ResetState()
     {
         std::unique_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
         Shared::ExecutorClosures.clear();
+        Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
     }
     function_array.clear();
     {

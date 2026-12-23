@@ -24,6 +24,7 @@
 #include <string_view>
 #include <unordered_set>
 #include <vector>
+#include <unordered_map>
 
 lua_CFunction original_index = nullptr;
 lua_CFunction original_newindex = nullptr;
@@ -581,6 +582,35 @@ static inline bool has_hooked_c_closure()
     return Closures::HookedCClosureCount.load(std::memory_order_acquire) > 0;
 }
 
+// ExecutorClosures membership is read on every hooked Instance access from
+// inside the CallInfo scan. Taking the shared_mutex there serialized every
+// property read on the game thread against hook/newcclosure mutations; cache
+// each closure's answer per thread and invalidate only when the set changes.
+static bool is_executor_closure_cached(Closure* cl)
+{
+    struct Entry
+    {
+        Closure* closure = nullptr;
+        uint64_t epoch = 0;
+        bool member = false;
+    };
+    thread_local Entry cache[8];
+    thread_local unsigned next = 0;
+    const uint64_t epoch = Shared::ExecutorClosuresEpoch.load(std::memory_order_acquire);
+    for (const Entry& e : cache)
+    {
+        if (e.epoch == epoch && e.closure == cl)
+            return e.member;
+    }
+    bool member = false;
+    {
+        std::shared_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
+        member = Shared::ExecutorClosures.contains(cl);
+    }
+    cache[next++ & 7u] = {cl, epoch, member};
+    return member;
+}
+
 static bool is_executor_state(lua_State* L)
 {
     if (!L || !L->userdata)
@@ -616,7 +646,6 @@ static bool is_executor_state(lua_State* L)
         return false;
     if (L->ci && L->base_ci)
     {
-        std::shared_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex, std::defer_lock);
         for (CallInfo* ci = L->ci; ci > L->base_ci; --ci)
         {
             if (!ci->func || !ttisfunction(ci->func))
@@ -627,12 +656,9 @@ static bool is_executor_state(lua_State* L)
                 if (cl->l.p && cl->l.p->userdata == &::MaxCapabilities)
                     return true;
             }
-            else
+            else if (is_executor_closure_cached(cl))
             {
-                if (!lk.owns_lock())
-                    lk.lock();
-                if (Shared::ExecutorClosures.contains(cl))
-                    return true;
+                return true;
             }
         }
     }
@@ -719,51 +745,32 @@ static int CheckedGetServiceCall(lua_State* L)
     return lua_gettop(L);
 }
 
+struct ExecutorMethodBinding
+{
+    lua_CFunction function;
+    const char* registryKey;
+    const char* debugName;
+};
+
+static const std::unordered_map<std::string_view, ExecutorMethodBinding> kExecutorMethods = {
+    {"HttpGet", {module::core::environment::c_http::http_get, "__syslib_net_httpget", "HttpGet"}},
+    {"HttpGetAsync", {module::core::environment::c_http::http_get, "__syslib_net_httpgetasync", "HttpGetAsync"}},
+    {"HttpPost", {module::core::environment::c_http::http_post, "__syslib_net_httppost", "HttpPost"}},
+    {"HttpPostAsync", {module::core::environment::c_http::http_post, "__syslib_net_httppostasync", "HttpPostAsync"}},
+    {"GetObjects", {Miscellaneous::GetObjects, "__syslib_inst_getobjects", "GetObjects"}},
+    {"GetObjectsAsync", {Miscellaneous::GetObjects, "__syslib_inst_getobjectsasync", "GetObjectsAsync"}},
+};
+
 static bool push_executor_method(lua_State* L, std::string_view key)
 {
     // STEALTH: Use generic Windows-looking registry key naming
     // Anti-cheat scans registry for executor-specific patterns like "module.instance_method.X"
-    lua_CFunction function = nullptr;
-    const char* registryKey = nullptr;
-    const char* debugName = nullptr;
-    if (key == "HttpGet")
-    {
-        function = module::core::environment::c_http::http_get;
-        registryKey = "__syslib_net_httpget";
-        debugName = "HttpGet";
-    }
-    else if (key == "HttpGetAsync")
-    {
-        function = module::core::environment::c_http::http_get;
-        registryKey = "__syslib_net_httpgetasync";
-        debugName = "HttpGetAsync";
-    }
-    else if (key == "HttpPost")
-    {
-        function = module::core::environment::c_http::http_post;
-        registryKey = "__syslib_net_httppost";
-        debugName = "HttpPost";
-    }
-    else if (key == "HttpPostAsync")
-    {
-        function = module::core::environment::c_http::http_post;
-        registryKey = "__syslib_net_httppostasync";
-        debugName = "HttpPostAsync";
-    }
-    else if (key == "GetObjects")
-    {
-        function = Miscellaneous::GetObjects;
-        registryKey = "__syslib_inst_getobjects";
-        debugName = "GetObjects";
-    }
-    else if (key == "GetObjectsAsync")
-    {
-        function = Miscellaneous::GetObjects;
-        registryKey = "__syslib_inst_getobjectsasync";
-        debugName = "GetObjectsAsync";
-    }
-    else
+    const auto found = kExecutorMethods.find(key);
+    if (found == kExecutorMethods.end())
         return false;
+    lua_CFunction function = found->second.function;
+    const char* registryKey = found->second.registryKey;
+    const char* debugName = found->second.debugName;
 
     lua_rawgetfield(L, LUA_REGISTRYINDEX, registryKey);
     if (!lua_isfunction(L, -1))
@@ -795,7 +802,16 @@ static uintptr_t ResolveIdentityStruct()
     if (!raw)
         return 0;
     cachedRaw.store(raw, std::memory_order_release);
-    return Roblox::GetIdentityStruct(raw);
+    // The raw TLS block maps to the same identity struct for the lifetime
+    // of the thread; skip the GetTlsPointer call on repeated accesses.
+    thread_local uintptr_t lastRaw = 0;
+    thread_local uintptr_t lastPtr = 0;
+    if (raw == lastRaw && lastPtr)
+        return lastPtr;
+    const uintptr_t ptr = Roblox::GetIdentityStruct(raw);
+    lastRaw = raw;
+    lastPtr = ptr;
+    return ptr;
 }
 
 // One VirtualQuery covering both the identity word and the caps word
@@ -807,18 +823,43 @@ static bool SafeReadIdentityPair(uintptr_t addr, uintptr_t& id, uintptr_t& caps)
     if (!addr || addr < 0x10000)
         return false;
     const uintptr_t capsAddr = addr + Offsets::Capabilities::Capabilities;
-    MEMORY_BASIC_INFORMATION mbi{};
-    if (VirtualQuery(reinterpret_cast<const void*>(addr), &mbi, sizeof(mbi)) != sizeof(mbi))
+    // Hooked metamethods read the identity pair on every Instance access.
+    // Cache the validated region per thread so a hot loop does two plain
+    // loads instead of a VirtualQuery syscall per access; SEH catches a
+    // region that was unmapped underneath us and drops the cache.
+    thread_local uintptr_t cachedAddr = 0;
+    thread_local uintptr_t cachedCapsAddr = 0;
+    thread_local uintptr_t cachedRegionEnd = 0;
+    const bool cacheHit = cachedAddr == addr && cachedCapsAddr == capsAddr &&
+                          capsAddr >= addr && capsAddr + sizeof(uintptr_t) <= cachedRegionEnd;
+    if (!cacheHit)
+    {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<const void*>(addr), &mbi, sizeof(mbi)) != sizeof(mbi))
+            return false;
+        const uintptr_t regStart = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+        const uintptr_t regEnd = regStart + mbi.RegionSize;
+        if ((mbi.State & MEM_COMMIT) == 0 || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
+            return false;
+        if (capsAddr < addr || capsAddr + sizeof(uintptr_t) > regEnd)
+            return SafeReadPtr(addr, id) && SafeReadPtr(capsAddr, caps);
+        cachedAddr = addr;
+        cachedCapsAddr = capsAddr;
+        cachedRegionEnd = regEnd;
+    }
+    __try
+    {
+        id = *reinterpret_cast<const uintptr_t*>(addr);
+        caps = *reinterpret_cast<const uintptr_t*>(capsAddr);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        cachedAddr = 0;
+        cachedCapsAddr = 0;
+        cachedRegionEnd = 0;
         return false;
-    const uintptr_t regStart = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
-    const uintptr_t regEnd = regStart + mbi.RegionSize;
-    if ((mbi.State & MEM_COMMIT) == 0 || (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0)
-        return false;
-    if (capsAddr < addr || capsAddr + sizeof(uintptr_t) > regEnd)
-        return SafeReadPtr(addr, id) && SafeReadPtr(capsAddr, caps);
-    id = *reinterpret_cast<const uintptr_t*>(addr);
-    caps = *reinterpret_cast<const uintptr_t*>(capsAddr);
-    return true;
+    }
 }
 
 struct TlsGuardFrameState
@@ -856,6 +897,8 @@ struct ScopedExecutorTlsCapabilities
     uintptr_t identityPtr = 0;
     uint64_t oldTlsId = 0;
     uint64_t oldTlsCaps = 0;
+    uint64_t activeTlsId = 0;
+    uint64_t activeTlsCaps = 0;
     bool needsRestore = false;
     uint64_t frameSeq = 0;
 
@@ -882,10 +925,14 @@ struct ScopedExecutorTlsCapabilities
         oldTlsCaps = static_cast<uint64_t>(probeCaps);
         const uint64_t targetId = static_cast<uint64_t>(data->Identity);
         const uint64_t targetCaps = static_cast<uint64_t>(data->Capabilities);
+        activeTlsId = oldTlsId;
+        activeTlsCaps = oldTlsCaps;
         if (oldTlsId != targetId || oldTlsCaps != targetCaps)
         {
             *reinterpret_cast<uint64_t*>(identityPtr) = targetId;
             *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) = targetCaps;
+            activeTlsId = targetId;
+            activeTlsCaps = targetCaps;
             needsRestore = true;
             if (g_tlsGuardDepth < 32)
             {
@@ -1856,8 +1903,10 @@ static int newindex_hook_body(lua_State* L, ScopedExecutorTlsCapabilities& tlsGu
     if ((key == "CFrame" || key == "Position") && original_newindex && Shared::SavedTlsValid &&
         Shared::SavedTlsIdentityPtr != 0 && tlsGuard.identityPtr != 0)
     {
-        uintptr_t curId = 0, curCaps = 0;
-        if (SafeReadIdentityPair(tlsGuard.identityPtr, curId, curCaps))
+        // The guard above already wrote these values into the TLS pair (or
+        // they were unchanged), so reuse them instead of another syscall.
+        const uintptr_t curId = static_cast<uintptr_t>(tlsGuard.activeTlsId);
+        const uintptr_t curCaps = static_cast<uintptr_t>(tlsGuard.activeTlsCaps);
         {
             auto* data = L->userdata ? static_cast<RobloxExtraSpace*>(L->userdata) : nullptr;
             const uint32_t savedExtraId = data ? data->Identity : 0;
@@ -2421,6 +2470,7 @@ static int instance_direct_namecall(lua_State* L, void* data, int atom, uint16_t
 
 static std::unordered_map<Closure*, lua_CFunction> g_extraIndexOriginals;
 static std::shared_mutex g_extraIndexMutex;
+static std::atomic<uint64_t> g_extraIndexEpoch{1};
 
 static int extra_index_hook_body(lua_State* L, lua_CFunction orig)
 {
@@ -2455,11 +2505,25 @@ static int extra_index_hook(lua_State* L)
         ScopedExecutorTlsCapabilities tlsGuard(L);
         Closure* cl = curr_func(L);
         lua_CFunction orig = nullptr;
+        const uint64_t epoch = g_extraIndexEpoch.load(std::memory_order_acquire);
+        thread_local Closure* cachedCl = nullptr;
+        thread_local lua_CFunction cachedOrig = nullptr;
+        thread_local uint64_t cachedEpoch = 0;
+        if (cachedEpoch == epoch && cachedCl == cl)
         {
-            std::shared_lock<std::shared_mutex> lk(g_extraIndexMutex);
-            auto it = g_extraIndexOriginals.find(cl);
-            if (it != g_extraIndexOriginals.end())
-                orig = it->second;
+            orig = cachedOrig;
+        }
+        else
+        {
+            {
+                std::shared_lock<std::shared_mutex> lk(g_extraIndexMutex);
+                auto it = g_extraIndexOriginals.find(cl);
+                if (it != g_extraIndexOriginals.end())
+                    orig = it->second;
+            }
+            cachedCl = cl;
+            cachedOrig = orig;
+            cachedEpoch = epoch;
         }
         result = extra_index_hook_body(L, orig);
     }
@@ -2482,6 +2546,7 @@ void EnsureExtraIndexHook(lua_State* L, int udIndex)
             {
                 g_extraIndexOriginals[idxCl] = idxCl->c.f;
                 idxCl->c.f = extra_index_hook;
+                g_extraIndexEpoch.fetch_add(1, std::memory_order_release);
             }
         }
     }
@@ -2494,6 +2559,7 @@ void ResetHooksState()
     {
         std::unique_lock<std::shared_mutex> lk(g_extraIndexMutex);
         g_extraIndexOriginals.clear();
+        g_extraIndexEpoch.fetch_add(1, std::memory_order_release);
     }
     {
         std::lock_guard<std::recursive_mutex> lk(g_executorCreatedMutex);

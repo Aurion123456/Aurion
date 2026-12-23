@@ -911,18 +911,38 @@ static void copy_closure_body(lua_State* L, Closure* target, Closure* source)
     }
 }
 
-static inline int call_hook_body(lua_State* L, int reference)
+// One snapshot under one lock acquisition serves the dispatcher: the record
+// lookup used to be repeated three times per hooked call (frame forward check,
+// hook ref, and namecall flag in call_hook_body), tripling shared_mutex traffic
+// on hot paths like hooked __index/__newcall metamethods.
+struct HookDispatchInfo
+{
+    int hookRef = LUA_NOREF;
+    int originalRef = LUA_NOREF;
+    bool preserveFrame = false;
+    bool namecall = false;
+    bool found = false;
+};
+
+static inline HookDispatchInfo lookup_hook_dispatch(Closure* current)
+{
+    HookDispatchInfo info;
+    std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
+    auto it = HookRecords.find(current);
+    if (it == HookRecords.end())
+        return info;
+    info.found = true;
+    info.hookRef = it->second.HookRef;
+    info.originalRef = it->second.OriginalRef;
+    info.preserveFrame = it->second.PreserveFrameIdentity;
+    info.namecall = it->second.OriginalClosure && it->second.OriginalClosure->isC &&
+                    IsInstanceNamecallFunction(it->second.OriginalClosure->c.f);
+    return info;
+}
+
+static inline int call_hook_body(lua_State* L, int reference, bool namecall)
 {
     Closure* current = curr_func(L);
-    bool namecall = false;
-    {
-        std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
-        auto record = HookRecords.find(current);
-        // Copy the predicate under the lock; the Closure* can be freed by a
-        // concurrent restorefunction between the unlock and a later read.
-        if (record != HookRecords.end() && record->second.OriginalClosure && record->second.OriginalClosure->isC)
-            namecall = IsInstanceNamecallFunction(record->second.OriginalClosure->c.f);
-    }
     if (namecall)
         BeginNamecallFrame(L, current);
     const int result = call_referenced_function(L, reference);
@@ -941,28 +961,19 @@ void SetPreserveFrameIdentity(Closure* target, bool value)
         it->second.PreserveFrameIdentity = value;
 }
 
-static bool TryForwardBadInstanceMetamethodCall(lua_State* L, Closure* current, int& outRes)
+static bool TryForwardBadInstanceMetamethodCall(lua_State* L, const HookDispatchInfo& info, int& outRes)
 {
-    int originalRef = LUA_NOREF;
-    bool isNamecall = false;
-    {
-        std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
-        auto it = HookRecords.find(current);
-        if (it == HookRecords.end() || !it->second.PreserveFrameIdentity || !it->second.OriginalClosure ||
-            !it->second.OriginalClosure->isC)
-            return false;
-        isNamecall = IsInstanceNamecallFunction(it->second.OriginalClosure->c.f);
-        originalRef = it->second.OriginalRef;
-    }
+    if (!info.found || !info.preserveFrame || info.originalRef == LUA_NOREF)
+        return false;
 
     const int nargs = lua_gettop(L);
     const char* tn = nargs >= 1 ? luaL_typename(L, 1) : nullptr;
     const bool badSelf = nargs < 1 || !tn || std::strcmp(tn, ("Instance")) != 0;
-    const bool badKey = isNamecall ? (L->namecall == nullptr) : (nargs < 2 || lua_type(L, 2) != LUA_TSTRING);
+    const bool badKey = info.namecall ? (L->namecall == nullptr) : (nargs < 2 || lua_type(L, 2) != LUA_TSTRING);
     if (!badSelf && !badKey)
         return false;
 
-    lua_getref(L, originalRef);
+    lua_getref(L, info.originalRef);
     Closure* orig = to_closure(L, -1);
     lua_pop(L, 1);
     if (orig && orig->isC && orig->c.f)
@@ -976,8 +987,9 @@ static bool TryForwardBadInstanceMetamethodCall(lua_State* L, Closure* current, 
 inline int NewCClosureDispatcher(lua_State* L)
 {
     Closure* current = curr_func(L);
+    const HookDispatchInfo info = lookup_hook_dispatch(current);
     int fwdRes = 0;
-    if (TryForwardBadInstanceMetamethodCall(L, current, fwdRes))
+    if (TryForwardBadInstanceMetamethodCall(L, info, fwdRes))
         return fwdRes;
 
     int fnRef = LUA_NOREF;
@@ -992,29 +1004,23 @@ inline int NewCClosureDispatcher(lua_State* L)
         luaL_error(L, ("newcclosure: missing wrapped function"));
     }
 
-    return call_hook_body(L, fnRef);
+    return call_hook_body(L, fnRef, info.found && info.namecall);
 }
 
 inline int HookCDispatcher(lua_State* L)
 {
     Closure* current = curr_func(L);
+    const HookDispatchInfo info = lookup_hook_dispatch(current);
     int fwdRes = 0;
-    if (TryForwardBadInstanceMetamethodCall(L, current, fwdRes))
+    if (TryForwardBadInstanceMetamethodCall(L, info, fwdRes))
         return fwdRes;
 
-    int hookRef = LUA_NOREF;
-    {
-        std::shared_lock<std::shared_mutex> lk(HookRecordsMutex);
-        auto it = HookRecords.find(current);
-        if (it != HookRecords.end())
-            hookRef = it->second.HookRef;
-    }
-    if (hookRef == LUA_NOREF)
+    if (info.hookRef == LUA_NOREF)
     {
         luaL_error(L, ("hookfunction: missing hook"));
     }
 
-    return call_hook_body(L, hookRef);
+    return call_hook_body(L, info.hookRef, info.namecall);
 }
 
 int HookLuaDispatcher(lua_State* L)
@@ -1252,6 +1258,7 @@ static int PushOldTrampoline(lua_State* L, int oldIdx)
     {
         std::unique_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
         Shared::ExecutorClosures.insert(tramp);
+        Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
     }
 
     return 1;
@@ -1438,6 +1445,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
             {
                 std::unique_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
                 Shared::ExecutorClosures.erase(target);
+                Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
             }
 
             return 1;
@@ -1592,6 +1600,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
     {
         std::unique_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
         Shared::ExecutorClosures.insert(target);
+        Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
     }
     HideClosure(L, hook);
     int wrappedHookHideRef = LUA_NOREF;
@@ -1944,6 +1953,7 @@ int newcclosure(lua_State* L)
     {
         std::unique_lock<std::shared_mutex> lk(Shared::ExecutorClosuresMutex);
         Shared::ExecutorClosures.insert(wrapper);
+        Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
     }
     return 1;
 }

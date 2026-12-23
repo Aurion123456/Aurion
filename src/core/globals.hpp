@@ -97,6 +97,9 @@ inline std::filesystem::path scripts_folder;
 inline std::filesystem::path autoexecute_folder;
 inline std::unordered_set<Closure*> ExecutorClosures;
 inline std::shared_mutex ExecutorClosuresMutex;
+// Bumped on every ExecutorClosures mutation; hot paths cache membership reads
+// per thread and skip the shared_mutex acquisition while the epoch is stable.
+inline std::atomic<uint64_t> ExecutorClosuresEpoch{1};
 
 inline std::atomic_bool JobStepLocked{true};
 inline std::mutex JobHookMutex;

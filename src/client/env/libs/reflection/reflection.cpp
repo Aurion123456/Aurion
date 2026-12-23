@@ -20,6 +20,48 @@ std::unordered_map<uintptr_t, std::unordered_map<uintptr_t, bool>> scriptable_ov
 std::unordered_map<uintptr_t, std::unordered_map<std::string, CallbackRecord>> callback_values;
 static std::recursive_mutex g_callbackMutex;
 
+// Hot-path flags: index/newindex hooks run ScopedScriptable and callback
+// tracking on every Instance access. Until a script actually stores an
+// override/callback, skip the Lua registry lookups and mutex work entirely.
+static std::atomic<bool> g_hasTrackedCallbacks{false};
+static std::atomic<bool> g_anyScriptableOverride{false};
+static std::atomic<uint64_t> g_scriptableEpoch{1};
+static std::mutex g_scriptableGlobalsMutex;
+static std::unordered_set<global_State*> g_scriptableGlobals;
+
+static bool globalHasScriptableOverride(global_State* g)
+{
+    if (!g || !g_anyScriptableOverride.load(std::memory_order_acquire))
+        return false;
+    thread_local uint64_t cachedEpoch = 0;
+    thread_local global_State* cachedGlobal = nullptr;
+    thread_local bool cachedValue = false;
+    const uint64_t epoch = g_scriptableEpoch.load(std::memory_order_acquire);
+    if (cachedEpoch == epoch && cachedGlobal == g)
+        return cachedValue;
+    bool value = false;
+    {
+        std::lock_guard<std::mutex> lk(g_scriptableGlobalsMutex);
+        value = g_scriptableGlobals.contains(g);
+    }
+    cachedEpoch = epoch;
+    cachedGlobal = g;
+    cachedValue = value;
+    return value;
+}
+
+static void markScriptableOverrideGlobal(global_State* g)
+{
+    if (!g)
+        return;
+    {
+        std::lock_guard<std::mutex> lk(g_scriptableGlobalsMutex);
+        g_scriptableGlobals.insert(g);
+    }
+    g_anyScriptableOverride.store(true, std::memory_order_release);
+    g_scriptableEpoch.fetch_add(1, std::memory_order_release);
+}
+
 bool can_read(uintptr_t address, size_t size) noexcept
 {
     if (address < 0x10000)
@@ -363,6 +405,16 @@ void ResetLibraryState(lua_State* L)
         scriptable_overrides.clear();
         callback_values.clear();
     }
+    {
+        std::lock_guard<std::mutex> lk(g_scriptableGlobalsMutex);
+        if (L && L->global)
+            g_scriptableGlobals.erase(L->global);
+        else
+            g_scriptableGlobals.clear();
+        g_anyScriptableOverride.store(!g_scriptableGlobals.empty(), std::memory_order_release);
+    }
+    g_scriptableEpoch.fetch_add(1, std::memory_order_release);
+    g_hasTrackedCallbacks.store(false, std::memory_order_release);
 }
 
 void TrackCallbackValue(lua_State* L, int instanceIndex, int propertyIndex, int valueIndex)
@@ -398,10 +450,13 @@ void TrackCallbackValue(lua_State* L, int instanceIndex, int propertyIndex, int 
             lua_unref(L, existing->second.ThreadRef);
     }
     perInstance[property] = {functionRef, Shared::StateGeneration.load(), threadRef, false, L->global};
+    g_hasTrackedCallbacks.store(true, std::memory_order_release);
 }
 
 void ClearTrackedCallback(lua_State* L, int instanceIndex, int propertyIndex)
 {
+    if (!g_hasTrackedCallbacks.load(std::memory_order_acquire))
+        return;
     std::lock_guard<std::recursive_mutex> lk(g_callbackMutex);
     if (!L || !lua_isuserdata(L, instanceIndex) || !lua_isstring(L, propertyIndex))
         return;
@@ -431,10 +486,14 @@ void ClearTrackedCallback(lua_State* L, int instanceIndex, int propertyIndex)
     }
     if (instanceIt->second.empty())
         callback_values.erase(instanceIt);
+    if (callback_values.empty())
+        g_hasTrackedCallbacks.store(false, std::memory_order_release);
 }
 
 bool TryGetTrackedCallback(lua_State* L, int instanceIndex, const char* propertyName, CallbackRecord& out)
 {
+    if (!g_hasTrackedCallbacks.load(std::memory_order_acquire))
+        return false;
     std::lock_guard<std::recursive_mutex> lk(g_callbackMutex);
     if (!L || !lua_isuserdata(L, instanceIndex) || !propertyName || !propertyName[0])
         return false;
@@ -462,6 +521,8 @@ bool TryGetTrackedCallback(lua_State* L, int instanceIndex, const char* property
 
 void MarkCallbackEngineFailed(lua_State* L, int instanceIndex, int propertyIndex)
 {
+    if (!g_hasTrackedCallbacks.load(std::memory_order_acquire))
+        return;
     std::lock_guard<std::recursive_mutex> lk(g_callbackMutex);
     if (!L || !lua_isuserdata(L, instanceIndex) || !lua_isstring(L, propertyIndex))
         return;
@@ -635,6 +696,8 @@ static bool fetch_scriptable_override(lua_State* L, int idx, const char* name, b
 {
     if (!L || !lua_isuserdata(L, idx) || !name || !name[0])
         return false;
+    if (!globalHasScriptableOverride(L->global))
+        return false;
     const int top = lua_gettop(L);
     scriptable_overrides_table(L);
     const int tbl = lua_gettop(L);
@@ -678,6 +741,7 @@ static void store_scriptable_override(lua_State* L, int idx, const char* name, b
     lua_pushboolean(L, value ? 1 : 0);
     lua_setfield(L, -2, name);
     lua_settop(L, top);
+    markScriptableOverrideGlobal(L->global);
 }
 
 ScopedScriptable::ScopedScriptable(lua_State* L, int udIndex, const char* propName) noexcept

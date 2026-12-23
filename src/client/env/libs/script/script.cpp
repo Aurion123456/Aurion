@@ -1201,7 +1201,24 @@ static void gcPauseWatchdog()
     std::unique_lock<std::mutex> lock(gcPauseMutex);
     while (!gcWatchdogStop)
     {
-        gcWatchdogCv.wait_for(lock, std::chrono::milliseconds(2), [] { return gcWatchdogStop; });
+        if (gcPauseEntries.empty())
+        {
+            gcWatchdogCv.wait(lock, [] { return gcWatchdogStop || !gcPauseEntries.empty(); });
+            continue;
+        }
+        // Sleep until the earliest entry expires instead of polling every 2ms.
+        // A slow machine gets one wake-up per pause window rather than hundreds
+        // of lock acquisitions competing with the game thread.
+        auto nextWake = std::chrono::steady_clock::now() + std::chrono::hours(24);
+        for (const auto& kv : gcPauseEntries)
+        {
+            const GcPauseEntry& entry = kv.second;
+            const auto wake = entry.snapshotDone ? entry.deadline
+                                                 : entry.start + std::chrono::milliseconds(2000);
+            if (wake < nextWake)
+                nextWake = wake;
+        }
+        gcWatchdogCv.wait_until(lock, nextWake, [] { return gcWatchdogStop; });
         if (gcWatchdogStop)
             break;
         const auto now = std::chrono::steady_clock::now();
@@ -1311,6 +1328,7 @@ static void gcPauseBegin(global_State* g)
     }
     it->second.snapshotDone = false;
     g->GCthreshold = SIZE_MAX;
+    gcWatchdogCv.notify_all();
 }
 
 static void gcPauseExtend(global_State* g)
@@ -1330,12 +1348,16 @@ static void gcPauseExtend(global_State* g)
         return;
     }
     const auto now = std::chrono::steady_clock::now();
-    auto deadline = now + std::chrono::milliseconds(150);
-    const auto cap = it->second.start + std::chrono::milliseconds(1000);
+    // Shorter grace and cap keep the deferred GC step small on slower PCs:
+    // a long SIZE_MAX window lets the heap grow far past the threshold, then
+    // the first marked allocation after restore runs one large catch-up cycle.
+    auto deadline = now + std::chrono::milliseconds(60);
+    const auto cap = it->second.start + std::chrono::milliseconds(400);
     if (deadline > cap)
         deadline = cap;
     it->second.deadline = deadline;
     it->second.snapshotDone = true;
+    gcWatchdogCv.notify_all();
 }
 
 static void gcPauseCancel(global_State* g)

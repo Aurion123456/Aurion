@@ -82,7 +82,11 @@ int setrawmetatable(lua_State* L)
 
     if (lua_type(L, 1) == LUA_TUSERDATA && lua_istable(L, 2) && !lua_getreadonly(L, 2) && lua_getmetatable(L, 1))
     {
-        static const char* const preserved[] = {"__namecall", "__newindex"};
+        // Keep the engine's hooked Instance metamethods reachable after a raw
+        // metatable swap; dropping __index sent every property read through the
+        // new table's lookup and lost the engine/hook parity. __index is only
+        // copied when present so tables that intentionally override it win.
+        static const char* const preserved[] = {"__namecall", "__newindex", "__index"};
 
         for (const char* field : preserved)
         {

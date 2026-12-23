@@ -1408,6 +1408,7 @@ void Reset(const char* Reason = "unknown")
     {
         std::unique_lock<std::shared_mutex> lock(Shared::ExecutorClosuresMutex);
         Shared::ExecutorClosures.clear();
+        Shared::ExecutorClosuresEpoch.fetch_add(1, std::memory_order_release);
     }
     RunTeardown("Raknet", +[] { Raknet::ResetHook(false); });
 
