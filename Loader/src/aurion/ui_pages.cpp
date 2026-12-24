@@ -234,23 +234,24 @@ void App::RenderHub(Gfx& g) {
     float top = Metrics::TitleH;
     float bottom = AppBottom(*this);
     float sideW = 220.0f;
-    float sideR = left + sideW;
+    float sideX = winW - sideW; // catalogue sidebar docked on the right
+    float contentR = sideX;
 
-    // Mirror the Home shell: explorer-dark sidebar beside the flat canvas
-    // stage, instead of the lighter app base showing through both.
-    g.FillRect(R(left, top, sideW, bottom - top), Col::GlassSide);
-    g.FillRect(R(sideR, top, winW - sideR, bottom - top), Col::GlassCanvas);
-    g.FillRect(R(sideR - 1.0f, top, 1.0f, bottom - top), Col::GlassLine);
+    // Mirror the Home shell: flat canvas stage on the left, explorer-dark
+    // sidebar on the right, separated by a hairline.
+    g.FillRect(R(left, top, contentR - left, bottom - top), Col::GlassCanvas);
+    g.FillRect(R(sideX, top, sideW, bottom - top), Col::GlassSide);
+    g.FillRect(R(sideX - 1.0f, top, 1.0f, bottom - top), Col::GlassLine);
 
     // ---------------- sidebar ----------------
     // Quiet rail: sentence-case section labels, one-line rows, toggles for
     // filters and a segmented sort control. No filler copy, no radio list.
-    const float sx = left + 20.0f;
+    const float sx = sideX + 20.0f;
     auto sectionLabel = [&](float y, const wchar_t* label) {
         g.Text(R(sx, y, sideW - 40.0f, 16.0f), label, 11.0f, Hex(0x767676), 600, false, Align::Near, Align::Center);
     };
     auto divider = [&](float y) {
-        g.FillRect(R(left + 16.0f, y, sideW - 32.0f, 1.0f), Col::Line);
+        g.FillRect(R(sideX + 16.0f, y, sideW - 32.0f, 1.0f), Col::Line);
     };
 
     struct SrcDef { const wchar_t* name; Icon icon; };
@@ -279,7 +280,7 @@ void App::RenderHub(Gfx& g) {
     sectionLabel(sy, L"Sources");
     sy += 22.0f;
     for (int i = 0; i < 5; ++i) {
-        RectF r = R(left + 8.0f, sy, sideW - 16.0f, 31.0f);
+        RectF r = R(sideX + 8.0f, sy, sideW - 16.0f, 31.0f);
         bool active = hubSource == i;
         bool hot = Hover(r);
         if (active) {
@@ -306,7 +307,7 @@ void App::RenderHub(Gfx& g) {
     const wchar_t* filterNames[3] = { L"Verified only", L"No key system", L"Not patched" };
     bool filterOn[3] = { hubVerifiedOnly, hubNoKey, hubNotPatched };
     for (int i = 0; i < 3; ++i) {
-        RectF r = R(left + 8.0f, sy, sideW - 16.0f, 30.0f);
+        RectF r = R(sideX + 8.0f, sy, sideW - 16.0f, 30.0f);
         bool hot = Hover(r);
         if (hot) g.FillRound(r, 7.0f, Color{ 1.0f, 1.0f, 1.0f, 0.03f });
         g.Text(R(r.left + 12, r.top, 140, H(r)), filterNames[i], 12.0f,
@@ -322,7 +323,7 @@ void App::RenderHub(Gfx& g) {
     sectionLabel(sy, L"Sort");
     sy += 22.0f;
     const wchar_t* sortNames[3] = { L"Latest", L"Views", L"Likes" };
-    RectF sortR = R(left + 16.0f, sy, sideW - 32.0f, 32.0f);
+    RectF sortR = R(sideX + 16.0f, sy, sideW - 32.0f, 32.0f);
     g.FillRound(sortR, 9.0f, Color{ 0.0f, 0.0f, 0.0f, 0.16f });
     g.StrokeRound(sortR, 9.0f, Col::GlassLineSoft, 1.0f);
     const float sortCellW = (W(sortR) - 6.0f) / 3.0f;
@@ -382,21 +383,21 @@ void App::RenderHub(Gfx& g) {
     const std::vector<int>& list = hubListCache;
 
     // ---------------- top bar (fixed) ----------------
-    float cx = sideR + 20.0f;
+    float cx = left + 20.0f;
     RectF backR = R(cx, top + 8, 80, 28);
     bool backHot = Hover(backR);
     if (backHot) g.FillRound(backR, 7.0f, Col::ChipHot);
     g.Text(backR, L"\u2190 Editor", 12.0f, backHot ? Col::Text : Hex(0xC8C8C8), 500, false, Align::Center, Align::Center);
     AddHit(ActNavEditor, 0, backR);
 
-    RectF refR = R(winW - 58, top + 8, 28, 28);
+    RectF refR = R(contentR - 58, top + 8, 28, 28);
     bool refHot = Hover(refR);
     if (refHot) g.FillRound(refR, 7.0f, Col::ChipHot);
     DrawIcon(g, Icon::Refresh, R(Cx(refR) - 7, Cy(refR) - 7, 14, 14), refHot ? Col::Text : Hex(0x8A8A8A), 1.6f);
     AddHit(ActHubRefresh, 0, refR);
 
     const float searchLeft = cx + 88.0f;
-    RectF searchR = R(searchLeft, top + 8, std::max(120.0f, winW - 180.0f - searchLeft), 28);
+    RectF searchR = R(searchLeft, top + 8, std::max(120.0f, contentR - 180.0f - searchLeft), 28);
     DrawSearchField(g, hubSearch, std::wstring(L"Search ") + curSrc + L"...", searchR, focus == Focus::HubSearch, 12.5f, true, caretResetTick, true);
     AddHit(ActHubSearch, 0, searchR);
     iBeamRects.push_back(searchR);
@@ -407,14 +408,14 @@ void App::RenderHub(Gfx& g) {
         countText = L"Loading\u2026";
     else
         countText = std::to_wstring(list.size()) + (list.size() == 1 ? L" result" : L" results");
-    g.Text(R(winW - 180, top + 8, 112, 28), countText, 11.0f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
+    g.Text(R(contentR - 180, top + 8, 112, 28), countText, 11.0f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
 
     // ---------------- scrollable content ----------------
-    RectF view = R(sideR, top + 48, winW - sideR, bottom - top - 48);
+    RectF view = R(left, top + 48, contentR - left, bottom - top - 48);
     g.PushClip(view);
 
-    float panelX = sideR + 20.0f;
-    float panelW = winW - panelX - 20.0f;
+    float panelX = left + 20.0f;
+    float panelW = contentR - panelX - 20.0f;
     const std::vector<int>& featured = hubFeaturedCache;
     const std::vector<int>& rest = hubRestCache;
 
@@ -560,7 +561,7 @@ void App::RenderHub(Gfx& g) {
         float trackH = H(view) - 16.0f;
         float thumbSize = std::max(36.0f, trackH * (H(view) / (contentH + 6.0f)));
         float ty = view.top + 8.0f + (trackH - thumbSize) * (hubScroll / hubMaxScroll);
-        g.FillRound(R(winW - 8, ty, 4.0f, thumbSize), 2.0f, Color{ 0.0f, 0.0f, 0.0f, 0.12f });
+        g.FillRound(R(contentR - 12, ty, 4.0f, thumbSize), 2.0f, Color{ 0.0f, 0.0f, 0.0f, 0.12f });
     }
 
     // The catalog is prefetched in the background from the first ScriptBlox
