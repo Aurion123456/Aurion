@@ -24,7 +24,7 @@ inline void Initialize()
             []()
             {
 #ifdef _DEBUG
-                OutputDebugStringA("[Isaeva] TpHandler: starting\n");
+                OutputDebugStringA("[Aurion] TpHandler: starting\n");
 #endif
                 // Scope guard: g_running must drop back to false when the loop
                 // returns, or the handler can never be started again this session.

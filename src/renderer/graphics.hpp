@@ -47,11 +47,18 @@ struct c_graphics
     resize_buffer_t org_resize_buffer = nullptr;
     WNDPROC org_window_proc = nullptr;
 
+    // Shadow vtable copied from the live swapchain; reused across device
+    // resets so a recreated swapchain can be re-hooked without a new alloc.
+    void** shadow_vtable = nullptr;
+    std::atomic<bool> device_lost{false};
+    std::atomic<bool> recovery_started{false};
+
     bool is_initialized = false;
     bool is_imgui_initialized = false;
 
     void initialize();
     bool initialize_imgui();
+    bool try_reacquire();
 
     static HRESULT WINAPI hk_present(IDXGISwapChain* swapchain, UINT sync, UINT flags);
     static HRESULT WINAPI hk_resize_buffers(IDXGISwapChain* swapchain, UINT buffer_count, UINT width, UINT height,

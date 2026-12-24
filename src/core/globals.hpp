@@ -21,7 +21,8 @@
 #include <unordered_set>
 
 #define lua_pushoclosure(L, C)                                                                                         \
-    setclvalue(L, L->top, C);                                                                                          \
+    api_check(L, L->top < L->ci->top);                                                                                  \
+    setclvalue(L, L->top, C);                                                                                           \
     incr_top(L)
 #define lua_tomutclosure(L, idx) const_cast<Closure*>(reinterpret_cast<const Closure*>(lua_topointer(L, idx)))
 inline uintptr_t MaxCapabilities = 0xFFFFFFFFFFFFFFFF;

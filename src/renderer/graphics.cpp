@@ -16,13 +16,12 @@
 
 #include <filesystem>
 #include <fstream>
+#include <thread>
 
 #pragma comment(lib, "windowscodecs.lib")
 #pragma comment(lib, "ole32.lib")
 
 extern IMGUI_IMPL_API LRESULT ImGui_ImplWin32_WndProcHandler(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam);
-
-std::unique_ptr<module::core::graphics::c_graphics> graphics = std::make_unique<module::core::graphics::c_graphics>();
 
 std::atomic<float> module::core::graphics::c_graphics::dpi_scale{1.0f};
 std::atomic<bool> module::core::graphics::c_graphics::show_ui{false};
@@ -60,7 +59,7 @@ UINT module::core::graphics::c_graphics::get_toggle_key()
 
 void module::core::graphics::c_graphics::set_toggle_key(UINT vk)
 {
-    if (vk < 0x08 || vk > 0xFE)
+    if (vk < 0x08 || vk > 0xFE || vk == VK_ESCAPE)
         return;
     g_toggle_key.store(vk, std::memory_order_release);
     g_toggle_key_loaded.store(true, std::memory_order_release);
@@ -284,6 +283,45 @@ void release_drawing_image(void* resource)
     if (resource)
         static_cast<ID3D11ShaderResourceView*>(resource)->Release();
 }
+
+// ImGui_ImplDX11_* run against a device that may already be dead after
+// DXGI_ERROR_DEVICE_REMOVED; SEH-guard so a stale backend pointer can't take
+// the render thread down with it.
+void imgui_dx11_shutdown_safe()
+{
+    __try
+    {
+        ImGui_ImplDX11_Shutdown();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+}
+
+void imgui_dx11_init_safe(ID3D11Device* device, ID3D11DeviceContext* context)
+{
+    __try
+    {
+        ImGui_ImplDX11_Init(device, context);
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+}
+
+void imgui_dx11_device_objects_safe(bool create)
+{
+    __try
+    {
+        if (create)
+            ImGui_ImplDX11_CreateDeviceObjects();
+        else
+            ImGui_ImplDX11_InvalidateDeviceObjects();
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+}
 } // namespace
 
 ID3D11Device* module::core::graphics::c_graphics::get_device()
@@ -326,12 +364,9 @@ void module::core::graphics::c_graphics::initialize()
     void** orig_vtable = candidate.vtable;
     constexpr size_t vtable_size = 18;
 
-    static void** shadow_vtable = nullptr;
     if (!shadow_vtable)
-    {
         shadow_vtable = new void*[vtable_size];
-        memcpy(shadow_vtable, orig_vtable, sizeof(void*) * vtable_size);
-    }
+    memcpy(shadow_vtable, orig_vtable, sizeof(void*) * vtable_size);
 
     org_present = reinterpret_cast<present_t>(orig_vtable[8]);
     shadow_vtable[8] = reinterpret_cast<void*>(&hk_present);
@@ -626,8 +661,94 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     return true;
 }
 
+// Re-resolves the RenderJob swapchain after DXGI device loss and re-hooks it.
+// Returns false while the chain still points at the dead device/swapchain so
+// callers keep polling; true once a new live chain is hooked and ImGui's D3D11
+// backend has been restarted on the new device.
+bool module::core::graphics::c_graphics::try_reacquire()
+{
+    detail::SwapChainCandidate candidate{};
+    DXGI_SWAP_CHAIN_DESC desc{};
+    ID3D11Device* dev = nullptr;
+    ID3D11DeviceContext* ctx = nullptr;
+    const uintptr_t render_job = task_scheduler::GetJobByTypeName("RenderJob");
+    if (!detail::resolve_swapchain(render_job, candidate) ||
+        !acquire_render_device(candidate.swapchain, desc, dev, ctx) || !dev || !ctx)
+        return false;
+
+    // Same chain and same device means the reset hasn't produced anything new
+    // yet; release our refs and keep polling.
+    if (candidate.swapchain == swapchain && dev == d3d11_device)
+    {
+        release_probe_reference(ctx);
+        release_probe_reference(dev);
+        return false;
+    }
+
+    if (!shadow_vtable)
+        shadow_vtable = new void*[18];
+    void** orig_vtable = candidate.vtable;
+    memcpy(shadow_vtable, orig_vtable, sizeof(void*) * 18);
+    org_present = reinterpret_cast<present_t>(orig_vtable[8]);
+    shadow_vtable[8] = reinterpret_cast<void*>(&hk_present);
+    org_resize_buffer = reinterpret_cast<resize_buffer_t>(orig_vtable[13]);
+    shadow_vtable[13] = reinterpret_cast<void*>(&hk_resize_buffers);
+    *reinterpret_cast<void***>(candidate.swapchain) = shadow_vtable;
+
+    HWND old_window = window_handle;
+    const HWND new_window = desc.OutputWindow;
+    const bool window_changed = new_window && new_window != old_window;
+
+    if (is_imgui_initialized)
+    {
+        std::unique_lock<std::shared_mutex> deviceLock(Drawing::g_fontMutex);
+        // Backend still points at the old device; it stays alive via our ref
+        // until safe_release below, so Shutdown can release its objects cleanly.
+        imgui_dx11_shutdown_safe();
+        if (window_changed)
+        {
+            ImGui_ImplWin32_Shutdown();
+            ImGui_ImplWin32_Init(new_window);
+        }
+        imgui_dx11_init_safe(dev, ctx);
+    }
+
+    {
+        std::lock_guard<std::mutex> lock(rtvMutex);
+        safe_release(d3d11_rendertargetview);
+    }
+    safe_release(d3d11_devicecontext);
+    safe_release(d3d11_device);
+
+    swapchain = candidate.swapchain;
+    window_handle = new_window;
+    d3d11_device = dev;
+    d3d11_devicecontext = ctx;
+
+    if (window_changed && new_window)
+        org_window_proc = reinterpret_cast<WNDPROC>(
+            SetWindowLongPtrW(new_window, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(&hk_wndproc)));
+
+    device_lost.store(false, std::memory_order_release);
+    LOGF("Graphics", "Render device reacquired after reset");
+    return true;
+}
+
 HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* swapchain, UINT sync, UINT flags)
 {
+    if (Shared::ModuleUnloading.load(std::memory_order_acquire))
+        return graphics->org_present(swapchain, sync, flags);
+
+    // Fast path: the device came back while we still hold the old chain.
+    if (graphics->device_lost.load(std::memory_order_acquire) && graphics->try_reacquire())
+    {
+        // fall through to a normal frame on the new chain
+    }
+    else if (graphics->device_lost.load(std::memory_order_acquire))
+    {
+        // Still dead: pass the frame through untouched, no ImGui/D3D work.
+        return graphics->org_present(swapchain, sync, flags);
+    }
     // The whole ImGui frame reads the font atlas (NewFrame, text draw commands,
     // texture upload); DrawFont.Register mutates it under the exclusive side.
     // Initialisation builds the atlas, so it needs the exclusive side too: a
@@ -757,8 +878,30 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
         }
         // The backend texture state is shared with DrawFont.Register (which
         // invalidates it under the exclusive lock); match that discipline.
-        std::unique_lock<std::shared_mutex> deviceLock(Drawing::g_fontMutex);
-        ImGui_ImplDX11_InvalidateDeviceObjects();
+        {
+            std::unique_lock<std::shared_mutex> deviceLock(Drawing::g_fontMutex);
+            imgui_dx11_device_objects_safe(false);
+        }
+        graphics->device_lost.store(true, std::memory_order_release);
+        // The dead swapchain stops calling us once Roblox drops it, so the
+        // re-hook can't rely on Present alone: poll the RenderJob chain from a
+        // watcher until a new device/swapchain shows up (or we unload).
+        if (!graphics->recovery_started.exchange(true, std::memory_order_acq_rel))
+        {
+            std::thread(
+                []()
+                {
+                    for (int attempt = 0; attempt < 240 && !Shared::ModuleUnloading.load(std::memory_order_acquire);
+                         ++attempt)
+                    {
+                        Sleep(500);
+                        if (graphics->try_reacquire())
+                            break;
+                    }
+                    graphics->recovery_started.store(false, std::memory_order_release);
+                })
+                .detach();
+        }
     }
     return presentHr;
 }
@@ -770,6 +913,17 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_resize_buffers(IDXGISwapCh
     {
         std::lock_guard<std::mutex> lock(graphics->rtvMutex);
         graphics->safe_release(graphics->d3d11_rendertargetview);
+    }
+    // imgui_impl_dx11 caches a render target view on the old backbuffer;
+    // without invalidate/create it renders into a released texture.
+    if (graphics->is_imgui_initialized)
+    {
+        std::unique_lock<std::shared_mutex> deviceLock(Drawing::g_fontMutex);
+        imgui_dx11_device_objects_safe(false);
+        const HRESULT hr = graphics->org_resize_buffer(swapchain, buffer_count, width, height, fmt, flags);
+        if (SUCCEEDED(hr))
+            imgui_dx11_device_objects_safe(true);
+        return hr;
     }
     return graphics->org_resize_buffer(swapchain, buffer_count, width, height, fmt, flags);
 }
@@ -935,13 +1089,14 @@ bool DecodeInsn(const uint8_t* code, size_t available, size_t& outLen)
         {
             // No operands.
         }
-        else if (op2 == 0x70 || op2 == 0x71 || op2 == 0x72 || op2 == 0x73 || op2 == 0x0F || op2 == 0xA4 ||
-                 op2 == 0xAC || op2 == 0xBA || op2 == 0xC2 || op2 == 0xC4 || op2 == 0xC5 || op2 == 0xC6)
+        else if (op2 == 0x70 || op2 == 0x71 || op2 == 0x72 || op2 == 0x73 || op2 == 0x74 || op2 == 0x75 ||
+                 op2 == 0x76 || op2 == 0x0F || op2 == 0xA4 || op2 == 0xAC || op2 == 0xBA || op2 == 0xC2 ||
+                 op2 == 0xC4 || op2 == 0xC5 || op2 == 0xC6)
         {
             hasModrm = true;
             immBytes = 1;
         }
-        else if ((op2 >= 0x40 && op2 <= 0x6F) || (op2 >= 0x74 && op2 <= 0x76) || (op2 >= 0x7C && op2 <= 0x7F) ||
+        else if ((op2 >= 0x40 && op2 <= 0x6F) || (op2 >= 0x7C && op2 <= 0x7F) ||
                  (op2 >= 0x90 && op2 <= 0x9F) || op2 == 0x00 || op2 == 0x01 || op2 == 0x02 || op2 == 0x03 ||
                  (op2 >= 0x10 && op2 <= 0x17) || (op2 >= 0x18 && op2 <= 0x1F) ||
                  (op2 >= 0x20 && op2 <= 0x23) || (op2 >= 0x28 && op2 <= 0x2F) || op2 == 0xA3 || op2 == 0xA5 ||
@@ -1109,6 +1264,7 @@ bool install_jump_detour(void* target, void* replacement, void** out_trampoline)
     jmp_back[2] = jmp_back[3] = jmp_back[4] = jmp_back[5] = 0;
     void* resume = static_cast<uint8_t*>(target) + copied;
     memcpy(jmp_back + 6, &resume, sizeof(resume));
+    FlushInstructionCache(GetCurrentProcess(), trampoline, copied + 14);
 
     uint8_t patch[14] = {0xFF, 0x25, 0, 0, 0, 0};
     memcpy(patch + 6, &replacement, sizeof(replacement));
@@ -1137,10 +1293,18 @@ bool redirect_jmp_thunk(void* thunk, void* replacement, void** out_original)
     int32_t rel = 0;
     memcpy(&rel, bytes + 2, sizeof(rel));
     void** slot = reinterpret_cast<void**>(bytes + 6 + rel);
+    // A real hotpatch thunk's slot lives in the same image and holds a code
+    // pointer. Anything else means fn wasn't a thunk; writing through a bogus
+    // slot would corrupt arbitrary memory, so refuse and let the caller fall
+    // back to a plain detour.
+    uintptr_t slot_original = 0;
+    if (!module::core::graphics::detail::read_pointer(reinterpret_cast<uintptr_t>(slot), slot_original) ||
+        !module::core::graphics::detail::executable(slot_original))
+        return false;
     DWORD previous = 0;
     if (!VirtualProtect(slot, sizeof(void*), PAGE_READWRITE, &previous))
         return false;
-    *out_original = *slot;
+    *out_original = reinterpret_cast<void*>(slot_original);
     std::atomic_thread_fence(std::memory_order_release);
     *slot = replacement;
     VirtualProtect(slot, sizeof(void*), previous, &previous);
@@ -1261,7 +1425,10 @@ void release_held_game_inputs(HWND hwnd, WNDPROC org_proc)
     const UINT toggle_vk = module::core::graphics::c_graphics::get_toggle_key();
     for (UINT vk = 0x08; vk < 0xFF; ++vk)
     {
-        if (vk == toggle_vk || vk == VK_END || vk == VK_F2)
+        // END/F2 are legacy aliases that only apply while the toggle key is
+        // still the default Insert; with a custom toggle they are normal keys
+        // and must be released like anything else.
+        if (vk == toggle_vk || (toggle_vk == VK_INSERT && (vk == VK_END || vk == VK_F2)))
             continue;
         if (GetAsyncKeyState(static_cast<int>(vk)) & 0x8000)
         {
@@ -1285,6 +1452,9 @@ void release_held_game_inputs(HWND hwnd, WNDPROC org_proc)
 
 LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
 {
+    if (Shared::ModuleUnloading.load(std::memory_order_acquire) && graphics->org_window_proc)
+        return CallWindowProc(graphics->org_window_proc, hwnd, msg, wparam, lparam);
+
     if (msg == WM_KEYDOWN)
     {
         if (capturing_toggle_key.load(std::memory_order_acquire))
@@ -1333,8 +1503,6 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
         case WM_KEYDOWN:
             // F9 is Roblox's developer console. The panel has no binding on it,
             // so swallow it here and the console never opens while the panel is up.
-            if (wparam == VK_F9)
-                break;
             return true;
         case WM_SYSKEYDOWN:
         case WM_CHAR:

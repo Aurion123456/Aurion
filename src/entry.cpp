@@ -75,9 +75,10 @@ bool patch(void* address, const void* bytes, size_t length)
     memcpy(address, bytes, length);
     FlushInstructionCache(GetCurrentProcess(), address, length);
 
+    // Best effort: the patch is already live, so a failed restore must not be
+    // reported as PatchFailed — it only leaves the page writable.
     DWORD restored = 0;
-    if (!VirtualProtect(address, length, old, &restored))
-        return false;
+    VirtualProtect(address, length, old, &restored);
     return true;
 }
 
@@ -216,7 +217,7 @@ try
     if (aurionRoot.empty())
     {
         char localAppData[MAX_PATH] = {};
-        if (GetEnvironmentVariableA(("LOCALAPPDATA"), localAppData, MAX_PATH) && localAppData[0] != '\0')
+        if (GetEnvironmentVariableA("LOCALAPPDATA", localAppData, MAX_PATH) && localAppData[0] != '\0')
             aurionRoot = std::filesystem::path(localAppData) / "Roblox" / "Versions" / "RobloxStudioBetadata";
         else
             aurionRoot = std::filesystem::path("RobloxStudioBetadata");

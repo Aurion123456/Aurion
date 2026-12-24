@@ -86,6 +86,10 @@ inline bool game_focused()
 inline void queue_lua(const std::string& src)
 {
     std::lock_guard<std::mutex> lk(Shared::ExecutionRequestsMutex);
+    // Bounded: if the execution pipeline stalls, drop ticks instead of growing
+    // the queue without limit for the whole AFK session.
+    if (Shared::ExecutionRequests.size() >= 512)
+        return;
     Shared::ExecutionRequests.push_back(src);
 }
 
