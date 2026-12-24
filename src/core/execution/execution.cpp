@@ -269,21 +269,19 @@ std::string Execution::CompileScript(std::string Source, int optimizationLevel)
 
 namespace
 {
+// No pcall/xpcall around fn: Luau cannot yield across a C-call boundary, so
+// wrapping the chunk in xpcall broke every yielding builtin (HttpGet, wait,
+// GetObjects...) with "attempt to yield across metamethod/C-call boundary".
+// Errors now propagate to the deferred thread, which reports them the same
+// way an unwrapped chunk would; perf_end is skipped on the error path.
 const char* const kPerfWrapperSource = R"LUA(
 local fn, id, beginFn, endFn = ...
 return function(...)
     beginFn(id)
     local args = table.pack(...)
-    local results = table.pack(xpcall(function()
-        return fn(table.unpack(args, 1, args.n))
-    end, function(err)
-        return err
-    end))
+    local results = table.pack(fn(table.unpack(args, 1, args.n)))
     endFn(id)
-    if not results[1] then
-        error(results[2], 0)
-    end
-    return table.unpack(results, 2, results.n)
+    return table.unpack(results, 1, results.n)
 end
 )LUA";
 
@@ -409,7 +407,7 @@ Execution::Result ExecuteBytecodeImpl(lua_State* L, const std::string& Bytecode,
         lua_remove(ExecutionThread, -2);
         lua_insert(ExecutionThread, -2);
 
-        int Status = lua_pcall(ExecutionThread, 1, 0, 0);
+        int Status = lua_pcallyieldable(ExecutionThread, 1, 0, 0);
         if (Status != LUA_OK)
         {
             const char* Error = lua_tostring(ExecutionThread, -1);
@@ -429,7 +427,9 @@ Execution::Result ExecuteBytecodeImpl(lua_State* L, const std::string& Bytecode,
     else
     {
         lua_pop(ExecutionThread, 2);
-        int Status = lua_pcall(ExecutionThread, 0, 0, 0);
+        // Yieldable variant: a plain lua_pcall is a C-call boundary and would
+        // reject lua_yield from HttpGet/wait/GetObjects inside the chunk.
+        int Status = lua_pcallyieldable(ExecutionThread, 0, 0, 0);
         if (Status != LUA_OK)
         {
             const char* Error = lua_tostring(ExecutionThread, -1);
