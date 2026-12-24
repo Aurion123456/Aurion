@@ -102,6 +102,13 @@ LOADER / INTERFACE
   boucle alpha par pixel. Plus de spring ni de traîné « AI slop ».
   Commit : fec48bc
 
+- Barre latérale du Hub à droite
+  La colonne Sources / Filters / Sort du Script Hub est déplacée du côté droit
+  de la fenêtre ; le canvas (top bar, recherche, compteur, grille, panneau
+  Featured et scrollbar) occupe toute la largeur restante à gauche. Les zones
+  de clic et le redimensionnement suivent la nouvelle géométrie.
+  Commit : 2cef700
+
 
 -------------------------------------------------------------------------------
 MODULE / sUNC
@@ -189,14 +196,15 @@ DÉPÔT / RELEASE
 Assets v1.1.0 :
   c0068a7c79b4ec067777bc9b2278316905396a5e2ed29d8cd5815a34f7546c40  Module.dll
   4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f  decompiler.exe
-  31d599fbd6f99ed63cbb889261e6b1982c3f52bdbeaa75555ae62fecd09a8b00  AurionLoader.exe
+  3797320779d2df6a91816ccb6d5c344b71931b8d8d3d2ad57cac6266dc8b1a06  AurionLoader.exe
   ca15d335894d9264b1901763a166fa726afdfbf330b9c15b6e1603a7ae236909  AurionLauncher.exe
-  b8fd619d843c5afd64399710590fae3ceea90b32d23cb063b6abc8c2043ff411  Aurion-v1.1.0-x64.zip (11 274 431 octets)
+  09a06709987a5cbfdc8fbdcad40ea6adca9515f7363b860d1d05b78c1e3f0dbe  Aurion-v1.1.0-x64.zip (11 274 428 octets)
 
 -------------------------------------------------------------------------------
 HISTORIQUE DES COMMITS RÉCENTS
 -------------------------------------------------------------------------------
 
+- 2cef700 feat(ui): dock Script Hub catalogue sidebar on the right
 - fec48bc perf(ui): cache Hub catalog view for smooth scrolling; snappier subtle minimize/restore
 - 245f9dc feat(loader): prefetch full ScriptBlox catalog (10k), instant launch and Hub UI rework; fix(sunc): keep executor identity headers on cross-host redirects
 - 1aaa592 fix(security): guard dot-call service lookup bypass
