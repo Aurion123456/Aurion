@@ -104,6 +104,29 @@ MODULE / sUNC
 
 
 -------------------------------------------------------------------------------
+MODULE / BLOCKLIST
+-------------------------------------------------------------------------------
+
+- Correction des contournements de lookup de service bloqué :
+  - Noms tronqués au premier octet NUL (comme la résolution C-string du moteur)
+    et octets \1 retirés, couvrant index, GetService/FindService, lookups et
+    sélecteurs QueryDescendants.
+  - Classification insensible à la casse et aux alias Roblox : service /
+    getService / findService, findFirstChild / OfClass / WhichIsA, waitForChild,
+    findFirstDescendant / Ancestor, children / getChildren / getDescendants /
+    queryDescendants.
+  - Wrapper __index yieldable (continuation) pour les méthodes dot-call :
+    mêmes contrôles d'arguments que namecall, contrôle des retours de service
+    et filtrage des résultats de lookup.
+  - Filtrage des énumérations GetChildren / GetDescendants / QueryDescendants
+    (namecall et dot-call, executor et GUI cachée) pour retirer les services
+    bloqués et les instances masquées.
+  - Parent d'une instance dont le parent est un service bloqué refusé côté
+    executor.
+  Commit : 1aaa592
+
+
+-------------------------------------------------------------------------------
 DÉPÔT / RELEASE
 -------------------------------------------------------------------------------
 
@@ -114,16 +137,17 @@ DÉPÔT / RELEASE
   AurionLauncher.exe).
 
 Assets v1.1.0 :
-  5070aba640bd8d8fd6b213586ae226eeeb80f213fa3687cdd36e33c4a67db87b  Module.dll
+  67baf04553030a5442cfa9842d021da9229a0992ddad6411672ca76df14338da  Module.dll
   4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f  decompiler.exe
-  0bf5934b6f14493aec775bbc47f946438093dfe67f162377924d63ef819e0176  AurionLoader.exe
+  3be18440889f23fc34d9798f369000b686b23d44a98568b6032a9f110168a02d  AurionLoader.exe
   ca15d335894d9264b1901763a166fa726afdfbf330b9c15b6e1603a7ae236909  AurionLauncher.exe
-  1f42f30a4a0530d768b8def1976eb15f2185175ea81bc163ddc5d34f6eb40341  Aurion-v1.1.0-x64.zip (11 264 925 octets)
+  b3130be8e967003852006b3a3ab19b68db0e2280a50ced5f462b7f6c6a374a1d  Aurion-v1.1.0-x64.zip (11 265 519 octets)
 
 -------------------------------------------------------------------------------
 HISTORIQUE DES COMMITS RÉCENTS
 -------------------------------------------------------------------------------
 
+- 1aaa592 fix(security): guard dot-call service lookup bypass
 - 20e3db7 fix(sunc): export Luau bytecode version 6 from getscriptbytecode; sUNC 86/86
 - cb10973 docs(changelog): revise CHANGELOG for version 1.1.0 updates
 - 86aacb4 docs: add French plain-text changelog (CHANGELOG.txt)
