@@ -87,6 +87,21 @@ LOADER / INTERFACE
   (%LOCALAPPDATA%\AurionV1Loader\thumbcache, nom = hash FNV de l'URL, extension
   déduite). La génération est vérifiée avant application au catalogue courant.
 
+- Hub fluide sur 10 000 entrées
+  La vue filtrée/triée du catalogue est mise en cache (hubListCache /
+  hubFeaturedCache / hubRestCache) et invalidée uniquement quand le catalogue
+  (hubCatalogVersion) ou un paramètre de vue change (source, tri, filtres,
+  recherche). Les compteurs de sources sont eux aussi mis en cache. Plus de
+  parcours complet ni d'allocations de chaînes à chaque frame au scroll.
+  Commit : fec48bc
+
+- Minimize / restore rapide et discret
+  Animation ramenée à 120 ms (minimize, ease-in t²) et 130 ms (restore,
+  ease-out), fade réduit à la fin du minimize (28 %) et au tout début du
+  restore (22 %), tick à 8 ms. Les frames opaques pleine taille sautent la
+  boucle alpha par pixel. Plus de spring ni de traîné « AI slop ».
+  Commit : fec48bc
+
 
 -------------------------------------------------------------------------------
 MODULE / sUNC
@@ -172,16 +187,18 @@ DÉPÔT / RELEASE
   AurionLauncher.exe).
 
 Assets v1.1.0 :
-  67baf04553030a5442cfa9842d021da9229a0992ddad6411672ca76df14338da  Module.dll
+  c0068a7c79b4ec067777bc9b2278316905396a5e2ed29d8cd5815a34f7546c40  Module.dll
   4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f  decompiler.exe
-  3be18440889f23fc34d9798f369000b686b23d44a98568b6032a9f110168a02d  AurionLoader.exe
+  31d599fbd6f99ed63cbb889261e6b1982c3f52bdbeaa75555ae62fecd09a8b00  AurionLoader.exe
   ca15d335894d9264b1901763a166fa726afdfbf330b9c15b6e1603a7ae236909  AurionLauncher.exe
-  b3130be8e967003852006b3a3ab19b68db0e2280a50ced5f462b7f6c6a374a1d  Aurion-v1.1.0-x64.zip (11 265 519 octets)
+  b8fd619d843c5afd64399710590fae3ceea90b32d23cb063b6abc8c2043ff411  Aurion-v1.1.0-x64.zip (11 274 431 octets)
 
 -------------------------------------------------------------------------------
 HISTORIQUE DES COMMITS RÉCENTS
 -------------------------------------------------------------------------------
 
+- fec48bc perf(ui): cache Hub catalog view for smooth scrolling; snappier subtle minimize/restore
+- 245f9dc feat(loader): prefetch full ScriptBlox catalog (10k), instant launch and Hub UI rework; fix(sunc): keep executor identity headers on cross-host redirects
 - 1aaa592 fix(security): guard dot-call service lookup bypass
 - 20e3db7 fix(sunc): export Luau bytecode version 6 from getscriptbytecode; sUNC 86/86
 - cb10973 docs(changelog): revise CHANGELOG for version 1.1.0 updates
