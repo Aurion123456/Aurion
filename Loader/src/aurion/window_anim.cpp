@@ -26,9 +26,11 @@ void AnimLog(const char* fmt, ...) {
 
 enum class Mode { Idle, Minimizing, Restoring };
 
-constexpr DWORD kFrameMs = 10;
-constexpr DWORD kMinimizeMs = 230;
-constexpr DWORD kRestoreMs = 240;
+constexpr DWORD kFrameMs = 8;
+// Snappy minimize/restore: short enough that the window never feels held up,
+// still enough frames to land the scale without a jump.
+constexpr DWORD kMinimizeMs = 120;
+constexpr DWORD kRestoreMs = 130;
 constexpr int kMaxSnapshotDim = 8192;
 constexpr wchar_t kOverlayClass[] = L"AurionTransitionOverlay";
 
@@ -283,23 +285,22 @@ bool PushOverlayFrame(const RECT& r, float alpha) {
     if (w > g_frameW || h > g_frameH) return false;
     const int a = std::clamp(static_cast<int>(std::lround(alpha * 255.0f)), 0, 255);
     HDC srcDc = g_snapDc;
-    if (w == g_snapW && h == g_snapH && a >= 255) {
-        // Full-size opaque frame: the snapshot already carries the exact
-        // pixels and alpha, so skip the scaling pass entirely.
-    } else {
+    if (!(w == g_snapW && h == g_snapH && a >= 255)) {
         SetStretchBltMode(g_frameDc, HALFTONE);
         SetBrushOrgEx(g_frameDc, 0, 0, nullptr);
         if (!StretchBlt(g_frameDc, 0, 0, w, h, g_snapDc, 0, 0, g_snapW, g_snapH, SRCCOPY)) return false;
-        auto* px = static_cast<uint8_t*>(g_frameBits);
-        const size_t n = size_t(w) * size_t(h);
-        if (a >= 255) {
-            for (size_t i = 0; i < n; ++i) px[i * 4 + 3] = 255;
-        } else {
+        // StretchBlt already carries the snapshot alpha; only a fading frame
+        // needs the premultiplied scale pass. Full-opacity frames skip the
+        // whole per-pixel loop.
+        if (a < 255) {
+            auto* px = static_cast<uint8_t*>(g_frameBits);
+            const size_t n = size_t(w) * size_t(h);
             for (size_t i = 0; i < n; ++i) {
+                const int sa = px[i * 4 + 3];
                 px[i * 4 + 0] = static_cast<uint8_t>((int(px[i * 4 + 0]) * a + 127) / 255);
                 px[i * 4 + 1] = static_cast<uint8_t>((int(px[i * 4 + 1]) * a + 127) / 255);
                 px[i * 4 + 2] = static_cast<uint8_t>((int(px[i * 4 + 2]) * a + 127) / 255);
-                px[i * 4 + 3] = static_cast<uint8_t>(a);
+                px[i * 4 + 3] = static_cast<uint8_t>((sa * a + 127) / 255);
             }
         }
         srcDc = g_frameDc;
@@ -485,16 +486,16 @@ void Tick(HWND hwnd) {
     float p = 0.0f;
     float alpha = 1.0f;
     if (g_mode == Mode::Minimizing) {
-        // Ease-in: the shell hangs for a beat, then accelerates into the
-        // taskbar while dissolving over the last stretch.
+        // Plain ease-in into the taskbar; the fade only kisses the tail so
+        // the motion reads as a quick minimize, not a produced transition.
         p = t * t;
-        const float f = std::clamp((t - 0.55f) / 0.45f, 0.0f, 1.0f);
+        const float f = std::clamp((t - 0.72f) / 0.28f, 0.0f, 1.0f);
         alpha = 1.0f - f * f * (3.0f - 2.0f * f);
     } else {
-        // Ease-out: springs out of the taskbar and settles into place.
+        // Ease-out restore with a brief fade-in at the start.
         const float inv = 1.0f - t;
         p = 1.0f - inv * inv;
-        const float f = std::clamp(t / 0.35f, 0.0f, 1.0f);
+        const float f = std::clamp(t / 0.22f, 0.0f, 1.0f);
         alpha = f * f * (3.0f - 2.0f * f);
     }
     const RECT cur = LerpRect(g_startRect, g_endRect, p);

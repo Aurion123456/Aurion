@@ -283,6 +283,20 @@ struct App {
     int hubSort = 0;               // 0 Latest, 1 Views, 2 Likes
     bool hubFeaturedOpen = true;
     float hubScroll = 0.0f;
+    // Cached catalog view. Refiltering/sorting 10k ScriptBlox entries every
+    // frame made scrolling stutter while the background prefetch merged pages;
+    // the cache only rebuilds when the catalog or a view input changes.
+    uint64_t hubCatalogVersion = 0;
+    uint64_t hubCountsVersion = ~0ULL;
+    int hubSourceCounts[5] = {};
+    uint64_t hubListVersion = ~0ULL;
+    int hubListSource = -1;
+    int hubListSort = -1;
+    int hubListFilterBits = -1;
+    std::wstring hubListSearchValue;
+    std::vector<int> hubListCache;
+    std::vector<int> hubFeaturedCache;
+    std::vector<int> hubRestCache;
 
     // ---- versions ----
     int verTab = 0;                // 0 Versions, 1 Launchers

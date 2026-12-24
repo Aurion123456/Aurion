@@ -2227,8 +2227,10 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
                         }
                     }
                 }
-                if (added > 0)
+                if (added > 0) {
+                    ++hubCatalogVersion;
                     Invalidate();
+                }
                 return added;
             };
 

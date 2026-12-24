@@ -262,12 +262,18 @@ void App::RenderHub(Gfx& g) {
         { L"HaxHell", Icon::Sparkles },
     };
     int srcCounts[5] = {};
-    for (const HubScript& s : hub) {
-        const int idx = s.source == L"Saved" ? 0 : s.source == L"Rscripts" ? 1
-                      : s.source == L"ScriptBlox" ? 2 : s.source == L"RobloxScripts" ? 3
-                      : s.source == L"HaxHell" ? 4 : -1;
-        if (idx >= 0) ++srcCounts[idx];
+    if (hubCountsVersion != hubCatalogVersion) {
+        int counts[5] = {};
+        for (const HubScript& s : hub) {
+            const int idx = s.source == L"Saved" ? 0 : s.source == L"Rscripts" ? 1
+                          : s.source == L"ScriptBlox" ? 2 : s.source == L"RobloxScripts" ? 3
+                          : s.source == L"HaxHell" ? 4 : -1;
+            if (idx >= 0) ++counts[idx];
+        }
+        for (int i = 0; i < 5; ++i) hubSourceCounts[i] = counts[i];
+        hubCountsVersion = hubCatalogVersion;
     }
+    for (int i = 0; i < 5; ++i) srcCounts[i] = hubSourceCounts[i];
 
     float sy = top + 18.0f;
     sectionLabel(sy, L"Sources");
@@ -332,32 +338,48 @@ void App::RenderHub(Gfx& g) {
     }
 
     // ---------------- filter catalog ----------------
-    std::vector<int> list;
     static const wchar_t* srcNames[5] = { L"Saved", L"Rscripts", L"ScriptBlox", L"RobloxScripts", L"HaxHell" };
     const std::wstring& curSrc = srcNames[std::clamp(hubSource, 0, 4)];
-    for (size_t i = 0; i < hub.size(); ++i) {
-        const HubScript& s = hub[i];
-        if (s.source != curSrc) continue;
-        if (hubVerifiedOnly && !s.verified) continue;
-        if (hubNoKey && s.key) continue;
-        if (hubNotPatched && IsPatched(s)) continue;
-        if (!hubSearch.empty()) {
-            std::wstring q = hubSearch;
-            std::wstring hay = s.title + L" " + s.sourceTag + L" " + s.source;
-            std::wstring lq = q, lh = hay;
-            for (auto& c : lq) c = static_cast<wchar_t>(std::towlower(c));
-            for (auto& c : lh) c = static_cast<wchar_t>(std::towlower(c));
-            if (lh.find(lq) == std::wstring::npos) continue;
+    const int filterBits = (hubVerifiedOnly ? 1 : 0) | (hubNoKey ? 2 : 0) | (hubNotPatched ? 4 : 0);
+    if (hubListVersion != hubCatalogVersion || hubListSource != hubSource || hubListSort != hubSort ||
+        hubListFilterBits != filterBits || hubListSearchValue != hubSearch) {
+        std::vector<int> list;
+        std::wstring qLower = hubSearch;
+        for (auto& c : qLower) c = static_cast<wchar_t>(std::towlower(c));
+        for (size_t i = 0; i < hub.size(); ++i) {
+            const HubScript& s = hub[i];
+            if (s.source != curSrc) continue;
+            if (hubVerifiedOnly && !s.verified) continue;
+            if (hubNoKey && s.key) continue;
+            if (hubNotPatched && IsPatched(s)) continue;
+            if (!qLower.empty()) {
+                std::wstring hay = s.title + L" " + s.sourceTag + L" " + s.source;
+                for (auto& c : hay) c = static_cast<wchar_t>(std::towlower(c));
+                if (hay.find(qLower) == std::wstring::npos) continue;
+            }
+            list.push_back(static_cast<int>(i));
         }
-        list.push_back(static_cast<int>(i));
+        std::stable_sort(list.begin(), list.end(), [&](int a, int b) {
+            const HubScript& x = hub[static_cast<size_t>(a)];
+            const HubScript& y = hub[static_cast<size_t>(b)];
+            if (hubSort == 1) return x.views > y.views;
+            if (hubSort == 2) return x.likes > y.likes;
+            return x.age < y.age;
+        });
+        hubFeaturedCache.clear();
+        hubRestCache.clear();
+        for (int idx : list) {
+            if (hub[static_cast<size_t>(idx)].featured) hubFeaturedCache.push_back(idx);
+            else hubRestCache.push_back(idx);
+        }
+        hubListCache.swap(list);
+        hubListVersion = hubCatalogVersion;
+        hubListSource = hubSource;
+        hubListSort = hubSort;
+        hubListFilterBits = filterBits;
+        hubListSearchValue = hubSearch;
     }
-    std::stable_sort(list.begin(), list.end(), [&](int a, int b) {
-        const HubScript& x = hub[static_cast<size_t>(a)];
-        const HubScript& y = hub[static_cast<size_t>(b)];
-        if (hubSort == 1) return x.views > y.views;
-        if (hubSort == 2) return x.likes > y.likes;
-        return x.age < y.age;
-    });
+    const std::vector<int>& list = hubListCache;
 
     // ---------------- top bar (fixed) ----------------
     float cx = sideR + 20.0f;
@@ -393,11 +415,8 @@ void App::RenderHub(Gfx& g) {
 
     float panelX = sideR + 20.0f;
     float panelW = winW - panelX - 20.0f;
-    std::vector<int> featured, rest;
-    for (int idx : list) {
-        if (hub[static_cast<size_t>(idx)].featured) featured.push_back(idx);
-        else rest.push_back(idx);
-    }
+    const std::vector<int>& featured = hubFeaturedCache;
+    const std::vector<int>& rest = hubRestCache;
 
     const float baseTop = top + 54.0f - hubScroll;
     const bool showFeatured = !featured.empty();
