@@ -114,16 +114,19 @@ DÉPÔT / RELEASE
   AurionLauncher.exe).
 
 Assets v1.1.0 :
-  75772f61af57313dc3865c4316092ce31b2825fd6290338d66efa7fc3d6ed05a  Module.dll
+  5070aba640bd8d8fd6b213586ae226eeeb80f213fa3687cdd36e33c4a67db87b  Module.dll
   4c0a6b13b13d6c021da5c337174d1cb4b13979412c7bad48f31f62f99ec2531f  decompiler.exe
-  af566b58905b8a605ef4c750243de4410f4b22a683633128fc81b2f75d218be7  AurionLoader.exe
+  0bf5934b6f14493aec775bbc47f946438093dfe67f162377924d63ef819e0176  AurionLoader.exe
   ca15d335894d9264b1901763a166fa726afdfbf330b9c15b6e1603a7ae236909  AurionLauncher.exe
-  c522fb3745c2a0e813f62bcb6d7db218ba515302411ac7e932a2d8e7b5b52ef9  Aurion-v1.1.0-x64.zip (11 264 818 octets)
+  1f42f30a4a0530d768b8def1976eb15f2185175ea81bc163ddc5d34f6eb40341  Aurion-v1.1.0-x64.zip (11 264 925 octets)
 
 -------------------------------------------------------------------------------
 HISTORIQUE DES COMMITS RÉCENTS
 -------------------------------------------------------------------------------
 
+- 20e3db7 fix(sunc): export Luau bytecode version 6 from getscriptbytecode; sUNC 86/86
+- cb10973 docs(changelog): revise CHANGELOG for version 1.1.0 updates
+- 86aacb4 docs: add French plain-text changelog (CHANGELOG.txt)
 - 15f93de fix(loader): move Delete Roblox to Home, keep Launch in toolbar
 - 26f8bbe fix(loader): open on Home at startup instead of restored script tabs
 - d81bf76 feat(loader): mirror Roblox console output into the Loader terminal
