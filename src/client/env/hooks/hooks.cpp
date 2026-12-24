@@ -565,14 +565,23 @@ static inline std::string_view sanitize_key_view(const char* str, size_t len, st
 {
     if (!str || len == 0)
         return {};
-    if (!std::memchr(str, '\0', len) && !std::memchr(str, '\1', len))
-        return std::string_view(str, len);
+    // The engine resolves member/service names as C strings: bytes after an
+    // embedded NUL are ignored. Match that view instead of stripping NULs,
+    // otherwise "TestService\0junk" becomes "TestServicejunk" and misses the
+    // blocklist.
+    size_t effectiveLen = 0;
+    while (effectiveLen < len && str[effectiveLen] != '\0')
+        ++effectiveLen;
+    if (effectiveLen == 0)
+        return {};
+    if (!std::memchr(str, '\1', effectiveLen))
+        return std::string_view(str, effectiveLen);
 
     scratch.clear();
-    scratch.reserve(len);
-    for (size_t i = 0; i < len; i++)
+    scratch.reserve(effectiveLen);
+    for (size_t i = 0; i < effectiveLen; i++)
     {
-        if (str[i] != '\0' && str[i] != '\1')
+        if (str[i] != '\1')
             scratch += str[i];
     }
     return scratch;
@@ -690,7 +699,42 @@ static bool IsHiddenExecutorService(std::string_view name)
     return name == "VirtualInputManager" || name == "VirtualUser";
 }
 
-static bool ExtractServiceNameArg(lua_State* L, std::string_view& out, std::string& scratch)
+enum class InstanceAccessKind
+{
+    None,
+    ServiceGet,
+    ServiceFind,
+    Lookup,
+    Enumeration,
+};
+
+static InstanceAccessKind ClassifyInstanceAccess(std::string_view key)
+{
+    if (key.empty() || key.size() > 31)
+        return InstanceAccessKind::None;
+    char lower[32];
+    for (size_t i = 0; i < key.size(); ++i)
+    {
+        const char c = key[i];
+        lower[i] = (c >= 'A' && c <= 'Z') ? static_cast<char>(c + ('a' - 'A')) : c;
+    }
+    const std::string_view name(lower, key.size());
+    if (name == "getservice" || name == "service")
+        return InstanceAccessKind::ServiceGet;
+    if (name == "findservice")
+        return InstanceAccessKind::ServiceFind;
+    if (name == "findfirstchild" || name == "findfirstchildofclass" || name == "findfirstchildwhichisa" ||
+        name == "findfirstdescendant" || name == "findfirstdescendantofclass" ||
+        name == "findfirstdescendantwhichisa" || name == "findfirstancestor" ||
+        name == "findfirstancestorofclass" || name == "findfirstancestorwhichisa" || name == "waitforchild" ||
+        name == "waitforchildwhichisa")
+        return InstanceAccessKind::Lookup;
+    if (name == "getchildren" || name == "children" || name == "getdescendants" || name == "querydescendants")
+        return InstanceAccessKind::Enumeration;
+    return InstanceAccessKind::None;
+}
+
+static bool ExtractTargetNameArg(lua_State* L, std::string_view& out, std::string& scratch)
 {
     out = {};
     const int top = lua_gettop(L);
@@ -707,43 +751,6 @@ static bool ExtractServiceNameArg(lua_State* L, std::string_view& out, std::stri
         return false;
     out = sanitize_key_view(str, len, scratch);
     return true;
-}
-
-// Dot-call path (game.GetService) bypasses the namecall arg check, so the
-// function handed out by __index is wrapped with the same service check.
-static int CheckedGetServiceCall(lua_State* L)
-{
-    bool isFind = false;
-    if (lua_type(L, lua_upvalueindex(2)) == LUA_TSTRING)
-    {
-        const char* methodName = lua_tostring(L, lua_upvalueindex(2));
-        isFind = methodName && std::strcmp(methodName, "FindService") == 0;
-    }
-    std::string scratch;
-    std::string_view serviceKey;
-    if (ExtractServiceNameArg(L, serviceKey, scratch))
-    {
-        if (IsBlockedService(serviceKey))
-        {
-            luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(serviceKey.size()),
-                       serviceKey.data());
-            return 0;
-        }
-        if (IsHiddenExecutorService(serviceKey) && !is_executor_state(L))
-        {
-            if (isFind)
-            {
-                lua_pushnil(L);
-                return 1;
-            }
-            luaL_error(L, "Unable to find service %.*s", static_cast<int>(serviceKey.size()), serviceKey.data());
-            return 0;
-        }
-    }
-    lua_pushvalue(L, lua_upvalueindex(1));
-    lua_insert(L, 1);
-    lua_call(L, lua_gettop(L) - 1, LUA_MULTRET);
-    return lua_gettop(L);
 }
 
 struct ExecutorMethodBinding
@@ -1182,6 +1189,155 @@ static bool IsHiddenGuiOrDescendant(lua_State* L, int idx)
     if (!hidden)
         return false;
     return IsHiddenGuiOrDescendantPtr(InstancePtrFromValue(L, idx), hidden);
+}
+
+static bool IsDeniedInstanceValue(lua_State* L, int idx, bool executorState)
+{
+    if (!lua_isuserdata(L, idx))
+        return false;
+    if (executorState)
+    {
+        std::string className;
+        return ReadBlockInstanceClassName(L, idx, className) && IsBlockedService(className);
+    }
+    if (Shared::HiddenGuiPtr.load(std::memory_order_acquire) != 0 && IsHiddenGuiOrDescendant(L, idx))
+        return true;
+    std::string className;
+    return ReadBlockInstanceClassName(L, idx, className) && IsHiddenExecutorService(className);
+}
+
+static void FilterInstanceTableInPlace(lua_State* L, int tblIdx, bool executorState)
+{
+    tblIdx = lua_absindex(L, tblIdx);
+    const int n = static_cast<int>(lua_objlen(L, tblIdx));
+    lua_createtable(L, n, 0);
+    const int outIdx = lua_gettop(L);
+    int outPos = 0;
+    for (int i = 1; i <= n; ++i)
+    {
+        lua_rawgeti(L, tblIdx, i);
+        if (!IsDeniedInstanceValue(L, -1, executorState))
+            lua_rawseti(L, outIdx, ++outPos);
+        else
+            lua_pop(L, 1);
+    }
+    lua_replace(L, tblIdx);
+}
+
+static int InstanceAccessWrapperCont(lua_State* L, int status);
+static int InstanceAccessWrapperCall(lua_State* L)
+{
+    const auto kind = static_cast<InstanceAccessKind>(lua_tointeger(L, lua_upvalueindex(2)));
+    const bool executorState = is_executor_state(L);
+    if (kind == InstanceAccessKind::ServiceGet || kind == InstanceAccessKind::ServiceFind ||
+        kind == InstanceAccessKind::Lookup)
+    {
+        std::string scratch;
+        std::string_view targetName;
+        if (ExtractTargetNameArg(L, targetName, scratch))
+        {
+            if (kind == InstanceAccessKind::Lookup)
+            {
+                if (executorState && IsBlockedService(targetName))
+                {
+                    luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(targetName.size()),
+                               targetName.data());
+                    return 0;
+                }
+            }
+            else
+            {
+                if (IsBlockedService(targetName))
+                {
+                    luaL_error(L, "attempt to access blocked service '%.*s'", static_cast<int>(targetName.size()),
+                               targetName.data());
+                    return 0;
+                }
+                if (!executorState && IsHiddenExecutorService(targetName))
+                {
+                    if (kind == InstanceAccessKind::ServiceFind)
+                    {
+                        lua_pushnil(L);
+                        return 1;
+                    }
+                    luaL_error(L, "Unable to find service %.*s", static_cast<int>(targetName.size()),
+                               targetName.data());
+                    return 0;
+                }
+            }
+        }
+    }
+    const int nargs = lua_gettop(L);
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
+    return lua_callyieldable(L, nargs, LUA_MULTRET);
+}
+
+static int InstanceAccessWrapperCont(lua_State* L, int status)
+{
+    if (status != LUA_OK)
+    {
+        lua_error(L);
+        return 0;
+    }
+    const auto kind = static_cast<InstanceAccessKind>(lua_tointeger(L, lua_upvalueindex(2)));
+    const int top = lua_gettop(L);
+    const bool executorState = is_executor_state(L);
+    if (kind == InstanceAccessKind::ServiceGet || kind == InstanceAccessKind::ServiceFind)
+    {
+        if (top >= 1 && lua_isuserdata(L, 1))
+        {
+            std::string className;
+            if (ReadBlockInstanceClassName(L, 1, className) && IsBlockedService(className))
+            {
+                luaL_error(L, "attempt to access blocked service '%s'", className.c_str());
+                return 0;
+            }
+            if (!executorState && ReadBlockInstanceClassName(L, 1, className) &&
+                IsHiddenExecutorService(className))
+            {
+                if (kind == InstanceAccessKind::ServiceFind)
+                {
+                    lua_pushnil(L);
+                    lua_replace(L, 1);
+                }
+                else
+                {
+                    luaL_error(L, "Unable to find service %s", className.c_str());
+                    return 0;
+                }
+            }
+        }
+    }
+    else if (kind == InstanceAccessKind::Lookup)
+    {
+        if (top >= 1 && IsDeniedInstanceValue(L, 1, executorState))
+        {
+            lua_pushnil(L);
+            lua_replace(L, 1);
+        }
+    }
+    else if (kind == InstanceAccessKind::Enumeration)
+    {
+        if (top >= 1 && lua_istable(L, 1) &&
+            (executorState || Shared::HiddenGuiPtr.load(std::memory_order_acquire) != 0))
+            FilterInstanceTableInPlace(L, 1, executorState);
+    }
+    return top;
+}
+
+// __index hands out native method closures for dot-call access; wrap them so
+// the argument and result checks namecall applies cover game.Method(game, ...)
+// too. The wrapper keeps a continuation so yielding lookups such as
+// WaitForChild still suspend the caller instead of tripping the C-call boundary.
+static bool PushInstanceAccessWrapper(lua_State* L, InstanceAccessKind kind)
+{
+    if (kind == InstanceAccessKind::None || !lua_isfunction(L, -1))
+        return false;
+    lua_pushvalue(L, -1);
+    lua_pushinteger(L, static_cast<int>(kind));
+    lua_pushcclosurek(L, InstanceAccessWrapperCall, "InstanceMethod", 2, InstanceAccessWrapperCont);
+    return true;
 }
 
 static lua_CFunction g_origPreloadAsync = nullptr;
@@ -1643,23 +1799,27 @@ static int index_hook_body(lua_State* L, DeferredLuaError& error)
         return original_index ? original_index(L) : 0;
     };
 
+    std::string scratch;
+    std::string_view key;
+    if (lua_isstring(L, 2))
+    {
+        size_t len = 0;
+        const char* str = lua_tolstring(L, 2, &len);
+        if (str)
+            key = sanitize_key_view(str, len, scratch);
+    }
+    const InstanceAccessKind accessKind = ClassifyInstanceAccess(key);
+    const char* keyCStr = scratch.empty() ? key.data() : scratch.c_str();
+
     if (!is_executor_state(L))
     {
-        if (lua_isstring(L, 2))
+        if (!key.empty() && IsCallbackPropertyName(key))
         {
-            size_t len = 0;
-            const char* str = lua_tolstring(L, 2, &len);
-            std::string scratch;
-            const std::string_view key = str ? sanitize_key_view(str, len, scratch) : std::string_view{};
-            if (IsCallbackPropertyName(key))
+            Reflection::CallbackRecord tracked;
+            if (Reflection::TryGetTrackedCallback(L, 1, keyCStr, tracked) && tracked.EngineFailed)
             {
-                const char* keyCStr = scratch.empty() ? key.data() : scratch.c_str();
-                Reflection::CallbackRecord tracked;
-                if (Reflection::TryGetTrackedCallback(L, 1, keyCStr, tracked) && tracked.EngineFailed)
-                {
-                    lua_rawgeti(L, LUA_REGISTRYINDEX, tracked.FunctionRef);
-                    return 1;
-                }
+                lua_rawgeti(L, LUA_REGISTRYINDEX, tracked.FunctionRef);
+                return 1;
             }
         }
         const int res = call_original_index();
@@ -1671,37 +1831,20 @@ static int index_hook_body(lua_State* L, DeferredLuaError& error)
                 lua_pushnil(L);
                 return 1;
             }
-            if (lua_isstring(L, 2) && lua_isfunction(L, -1))
+            if (lua_isfunction(L, -1))
             {
-                const char* keyStr = lua_tostring(L, 2);
-                if (keyStr && std::strcmp(keyStr, ("PreloadAsync")) == 0)
+                if (key == "PreloadAsync")
                     EnsurePreloadAsyncHooked(clvalue(luaA_toobject(L, -1)));
-                else if (keyStr && std::strcmp(keyStr, ("new")) == 0)
+                else if (key == "new")
                 {
                     lua_pushcclosure(L, CheckedInstanceNewCall, "Instance.new", 1);
                     return 1;
                 }
-                else if (keyStr && (std::strcmp(keyStr, ("GetService")) == 0 ||
-                                    std::strcmp(keyStr, ("FindService")) == 0))
-                {
-                    lua_pushvalue(L, -1);
-                    lua_pushstring(L, keyStr);
-                    lua_pushcclosure(L, CheckedGetServiceCall, "GetService", 2);
+                else if (PushInstanceAccessWrapper(L, accessKind))
                     return 1;
-                }
             }
         }
         return res;
-    }
-
-    std::string scratch;
-    std::string_view key;
-    if (lua_isstring(L, 2))
-    {
-        size_t len = 0;
-        const char* str = lua_tolstring(L, 2, &len);
-        if (str)
-            key = sanitize_key_view(str, len, scratch);
     }
 
     if (key.empty())
@@ -1750,20 +1893,14 @@ static int index_hook_body(lua_State* L, DeferredLuaError& error)
         }
         return res;
     }
-    else if (key == "GetService" || key == "FindService")
+    else if (accessKind != InstanceAccessKind::None)
     {
-        int res = call_original_index();
-        if (res == 1 && lua_isfunction(L, -1))
-        {
-            lua_pushvalue(L, -1);
-            lua_pushlstring(L, key.data(), key.size());
-            lua_pushcclosure(L, CheckedGetServiceCall, "GetService", 2);
+        const int res = call_original_index();
+        if (res == 1 && PushInstanceAccessWrapper(L, accessKind))
             return 1;
-        }
         return res;
     }
 
-    const char* keyCStr = scratch.empty() ? key.data() : scratch.c_str();
     if (IsCallbackPropertyName(key))
     {
         Reflection::CallbackRecord tracked;
@@ -1776,7 +1913,17 @@ static int index_hook_body(lua_State* L, DeferredLuaError& error)
     if (Reflection::try_push_overridden_property(L, 1, keyCStr))
         return 1;
     Reflection::ScopedScriptable scopedScriptable(L, 1, keyCStr);
-    return call_original_index();
+    const int res = call_original_index();
+    if (res == 1 && key == "Parent" && lua_isuserdata(L, -1))
+    {
+        std::string className;
+        if (ReadBlockInstanceClassName(L, -1, className) && IsBlockedService(className))
+        {
+            error.SetMessage("attempt to access blocked service '" + className + "'");
+            return 0;
+        }
+    }
+    return res;
 }
 
 int index_hook(lua_State* L)
@@ -2086,14 +2233,41 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
         if (str)
             key = sanitize_key_view(str, len, scratch);
     }
+    const InstanceAccessKind accessKind = ClassifyInstanceAccess(key);
 
-    if (!executorState && !key.empty() && (key == "GetService" || key == "FindService"))
+    auto postprocess_namecall_result = [&](int res) -> int {
+        if (res != 1 || L->status != LUA_OK)
+            return res;
+        if (executorState)
+        {
+            if (accessKind == InstanceAccessKind::Enumeration && lua_istable(L, -1))
+                FilterInstanceTableInPlace(L, lua_gettop(L), true);
+            else if (accessKind == InstanceAccessKind::Lookup && IsDeniedInstanceValue(L, -1, true))
+            {
+                lua_pop(L, 1);
+                lua_pushnil(L);
+            }
+        }
+        else if (Shared::HiddenGuiPtr.load(std::memory_order_acquire) != 0)
+        {
+            if (accessKind == InstanceAccessKind::Enumeration && lua_istable(L, -1))
+                FilterInstanceTableInPlace(L, lua_gettop(L), false);
+            else if (accessKind == InstanceAccessKind::Lookup && IsDeniedInstanceValue(L, -1, false))
+            {
+                lua_pop(L, 1);
+                lua_pushnil(L);
+            }
+        }
+        return res;
+    };
+
+    if (!executorState && (accessKind == InstanceAccessKind::ServiceGet || accessKind == InstanceAccessKind::ServiceFind))
     {
         std::string serviceScratch;
         std::string_view serviceKey;
-        if (ExtractServiceNameArg(L, serviceKey, serviceScratch) && IsHiddenExecutorService(serviceKey))
+        if (ExtractTargetNameArg(L, serviceKey, serviceScratch) && IsHiddenExecutorService(serviceKey))
         {
-            if (key == "FindService")
+            if (accessKind == InstanceAccessKind::ServiceFind)
             {
                 lua_pushnil(L);
                 return 1;
@@ -2109,56 +2283,20 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
     if (key.empty())
         return call_original_namecall();
 
-    if (!executorState && Shared::HiddenGuiPtr.load(std::memory_order_acquire) != 0)
+    if (!executorState && Shared::HiddenGuiPtr.load(std::memory_order_acquire) != 0 && key == "PreloadAsync" &&
+        lua_isuserdata(L, 1) && lua_gettop(L) >= 2 && lua_istable(L, 2))
     {
-        if (key == "GetChildren" || key == "GetDescendants" || key == "children")
-        {
-            const int res = call_original_namecall();
-            if (res == 1 && lua_istable(L, -1))
-            {
-                const int tblIdx = lua_gettop(L);
-                const int n = static_cast<int>(lua_objlen(L, tblIdx));
-                lua_createtable(L, n, 0);
-                const int outIdx = lua_gettop(L);
-                int outPos = 0;
-                for (int i = 1; i <= n; ++i)
-                {
-                    lua_rawgeti(L, tblIdx, i);
-                    if (!IsHiddenGuiOrDescendant(L, -1))
-                        lua_rawseti(L, outIdx, ++outPos);
-                    else
-                        lua_pop(L, 1);
-                }
-                lua_remove(L, tblIdx);
-            }
-            return res;
-        }
-        if (key == "FindFirstChild" || key == "FindFirstChildOfClass" || key == "FindFirstChildWhichIsA" ||
-            key == "WaitForChild")
-        {
-            const int res = call_original_namecall();
-            if (res == 1 && IsHiddenGuiOrDescendant(L, -1))
-            {
-                lua_pop(L, 1);
-                lua_pushnil(L);
-            }
-            return res;
-        }
-        if (key == "PreloadAsync" && lua_isuserdata(L, 1) && lua_gettop(L) >= 2 && lua_istable(L, 2))
-        {
-            FilterPreloadAsyncList(L, 2);
-            return call_original_namecall();
-        }
+        FilterPreloadAsyncList(L, 2);
+        return call_original_namecall();
     }
 
     if (!executorState && !has_hooked_c_closure())
-        return call_original_namecall();
+        return postprocess_namecall_result(call_original_namecall());
 
     if (executorState)
     {
-        if (key == "GetService" || key == "FindService" || key == "FindFirstChild" ||
-            key == "FindFirstChildOfClass" || key == "FindFirstChildWhichIsA" || key == "WaitForChild" ||
-            key == "WaitForChildWhichIsA")
+        if (accessKind == InstanceAccessKind::ServiceGet || accessKind == InstanceAccessKind::ServiceFind ||
+            accessKind == InstanceAccessKind::Lookup)
         {
             if (lua_isstring(L, 2))
             {
@@ -2305,7 +2443,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
     }
 
     if (!has_hooked_c_closure() || (Shared::RobloxState && L->global != Shared::RobloxState->global))
-        return call_original_namecall();
+        return postprocess_namecall_result(call_original_namecall());
     TString* methodName = L->namecall;
     const int methodSlot = L->cachedslot;
     lua_pushlightuserdata(L, const_cast<char*>(&g_NativeInstanceIndexKey));
@@ -2318,7 +2456,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
     if (lookupStatus != LUA_OK)
     {
         lua_pop(L, 1);
-        return call_original_namecall();
+        return postprocess_namecall_result(call_original_namecall());
     }
     if (lua_isfunction(L, -1))
     {
@@ -2336,7 +2474,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
         }
     }
     lua_pop(L, 1);
-    return call_original_namecall();
+    return postprocess_namecall_result(call_original_namecall());
 }
 
 int namecall_hook(lua_State* L)
