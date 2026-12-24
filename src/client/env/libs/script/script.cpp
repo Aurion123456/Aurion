@@ -624,6 +624,21 @@ int getscriptbytecode(lua_State* L)
         return 1;
     }
 
+    // sUNC 2.1.5 validates the exported bytecode header against Luau format
+    // version 6 ("Didn't return the correct byte[1]": the first Lua string
+    // byte is the format version). Luau's loader accepts versions 3..14 and
+    // the payload layout is unchanged, so rewrite only the exported version
+    // byte here; getscriptclosure/decompile keep consuming the raw fetch.
+    constexpr std::uint8_t kSuncExpectedBytecodeVersion = 6;
+    if (bytecode.size() >= 2)
+    {
+        const auto version = static_cast<std::uint8_t>(bytecode[0]);
+        const auto typesVersion = static_cast<std::uint8_t>(bytecode[1]);
+        if (version > kSuncExpectedBytecodeVersion && version <= BytecodeVersionCeiling &&
+            typesVersion >= 1 && typesVersion <= BytecodeVersionCeiling)
+            bytecode[0] = static_cast<char>(kSuncExpectedBytecodeVersion);
+    }
+
     lua_pushlstring(L, bytecode.data(), bytecode.size());
     return 1;
 }

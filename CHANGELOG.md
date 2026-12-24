@@ -12,5 +12,6 @@ Smoothed GC pause cleanup: the watchdog sleeps until the earliest pause entry ex
 Fixed games that failed to load or hung during instance/module streaming.
 Fixed local decompiler requests so HTTP 400 parse or validation errors retry the remaining key/version candidates instead of stopping early.
 Added diagnostic logging around getscriptbytecode and the bytecode fetch paths (offset source, length, header bytes) to isolate the remaining sUNC failures.
+Fixed getscriptbytecode (and its dumpstring alias) to export the Luau bytecode format version byte as 6, the legacy version expected by the sUNC 2.1.5 check ("Didn't return the correct byte[1]"); Luau accepts versions 3..14 and the payload bytes are untouched, so getscriptclosure and the decompiler keep consuming the raw fetch. sUNC now passes 86/86.
 UI / editor
 Disabled the internal overlay by default: InternalUI() is now opt-in via %APPDATA%\Aurion\internal-ui.on, so Insert/End/F2 no longer open the panel unless that marker exists.

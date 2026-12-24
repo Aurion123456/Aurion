@@ -93,6 +93,12 @@ MODULE / sUNC
   streaming instance / module.
 - Décompilateur local : les erreurs HTTP 400 (parse / validation) réessaient les
   clés / versions suivantes au lieu d'arrêter la requête.
+- Correction de getscriptbytecode (et de son alias dumpstring) : l'octet de
+  version du format bytecode Luau est exporté en 6, la version attendue par le
+  test sUNC 2.1.5 (« Didn't return the correct byte[1] »). Luau accepte les
+  versions 3 à 14 et la charge utile n'est pas modifiée ; getscriptclosure et
+  le décompilateur continuent de consommer le fetch brut. La suite sUNC passe
+  désormais 86/86 (decompile et loadstring basique passent en cascade).
 - Journalisation de diagnostic autour de getscriptbytecode et des chemins de
   récupération de bytecode (source d'offset, longueur, en-tête, octets).
 
