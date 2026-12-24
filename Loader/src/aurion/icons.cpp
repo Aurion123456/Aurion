@@ -540,8 +540,11 @@ void DrawLogo(Gfx& g, const RectF& box, Color c) {
     // Christmas hat over the apex (matches the aurion-logo-white.png art).
     if (h >= 14.0f)
     {
-        const Color hatRed{0.78f, 0.08f, 0.13f, 1.0f};
-        const Color furWhite{0.96f, 0.96f, 0.98f, 1.0f};
+        // Hat art must follow the caller's alpha like the strokes do,
+        // otherwise the faint background watermark keeps a solid-opacity hat.
+        const float alpha = std::clamp(c.a, 0.0f, 1.0f);
+        const Color hatRed{0.78f, 0.08f, 0.13f, alpha};
+        const Color furWhite{0.96f, 0.96f, 0.98f, alpha};
         {
             Geo hat(g);
             hat.BeginP(P(0.26f, 0.42f), true);

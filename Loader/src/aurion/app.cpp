@@ -383,6 +383,9 @@ void App::Init(HWND h) {
     auto addHub = [&](std::wstring source, std::wstring tag, std::wstring title, int views, int likes, bool key, bool verified, bool featured, int art, int age, std::wstring code) {
         HubScript s; s.source = std::move(source); s.sourceTag = std::move(tag); s.title = std::move(title);
         s.views = views; s.likes = likes; s.key = key; s.verified = verified; s.featured = featured; s.art = art; s.age = age;
+        // Built-in catalog has no API isPatched field: derive the same rule
+        // the Script Hub filter always used for seeded entries.
+        s.patched = s.age >= 11 || s.title.find(L"Skysaken") != std::wstring::npos;
         SplitLines(code, s.lines);
         hub.push_back(std::move(s));
     };
@@ -1084,7 +1087,11 @@ void App::Do(int action, int arg) {
     case ActWinMax: if (hwnd) ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE); return;
     case ActWinClose: if (hwnd) PostMessage(hwnd, WM_CLOSE, 0, 0); return;
     case ActNavEditor: GoPage(Page::Editor); return;
-    case ActNavHub: GoPage(Page::Hub); return;
+    case ActNavHub:
+        GoPage(Page::Hub);
+        if (hubSource == 2 && !hubLoaded.load())
+            StartHubFetch(hubSearch, false);
+        return;
     case ActNavVersions: GoPage(Page::Versions); return;
     case ActNavAccounts: GoPage(Page::Accounts); return;
     case ActNavSettings: GoPage(Page::Settings); return;
@@ -1538,18 +1545,26 @@ void App::Do(int action, int arg) {
     case ActHubSource:
         hubSource = arg;
         hubScroll = 0;
+        // Entering ScriptBlox for the first time loads the live catalog;
+        // previously the source only switched to the seeded placeholders.
+        if (hubSource == 2 && !hubLoaded.load())
+            StartHubFetch(hubSearch, false);
         break;
     case ActHubFilter:
         if (arg == 0) hubVerifiedOnly = !hubVerifiedOnly;
         else if (arg == 1) hubNoKey = !hubNoKey;
         else if (arg == 2) hubNotPatched = !hubNotPatched;
+        hubScroll = 0;
         break;
-    case ActHubSort: hubSort = arg; break;
-    case ActHubFeaturedToggle: hubFeaturedOpen = !hubFeaturedOpen; break;
+    case ActHubSort: hubSort = arg; hubScroll = 0; break;
+    case ActHubFeaturedToggle: hubFeaturedOpen = !hubFeaturedOpen; hubScroll = 0; break;
     case ActHubPlay: HubPlay(arg); return;
     case ActHubCopy: HubCopyScript(arg); return;
     case ActHubSearch: SetFocus(Focus::HubSearch); break;
-    case ActHubRefresh: StartHubFetch(hubSearch, true); break;
+    case ActHubRefresh:
+        hubScroll = 0;
+        StartHubFetch(hubSearch, true);
+        break;
     case ActVerTab: verTab = arg; verListScroll = 0; break;
     case ActVerFilter:
         verSideSel = arg;
@@ -1719,8 +1734,9 @@ void App::Do(int action, int arg) {
         return;
     case ActScriptHub:
         hubSource = 2; // ScriptBlox
+        hubScroll = 0;
         GoPage(Page::Hub);
-        StartHubFetch(L"", false);
+        StartHubFetch(hubSearch, false);
         return;
     case ActInstanceMenu:
         OpenMenu(10);
@@ -2058,10 +2074,17 @@ void App::HubPlay(int hubIndex) {
         if (hubIndex < 0 || hubIndex >= static_cast<int>(hub.size())) return;
         s = hub[static_cast<size_t>(hubIndex)];
     }
-    std::wstring content = JoinLines(s.lines);
     std::wstring title = s.title;
     if (title.size() > 32) title = title.substr(0, 30) + L"\u2026";
-    NewScript(title, content, L"");
+    if (s.source == L"ScriptBlox") {
+        // ScriptBlox entries launch straight from the card: one click executes
+        // the fetched source on the selected targets, no editor round-trip.
+        if (StartExecuteText(JoinLines(s.lines), false))
+            Toast(L"Launching \"" + title + L"\"");
+        Invalidate();
+        return;
+    }
+    NewScript(title, JoinLines(s.lines), L"");
     Toast(L"Opened \"" + title + L"\" in the editor.");
 }
 
@@ -2353,7 +2376,8 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         return;
     }
     if (ctrl && vk == 0xBC /* VK_OEM_COMMA */) { GoPage(Page::Settings); return; }
-    if (ctrl && shift && vk == 'H') { hubSource = 2; GoPage(Page::Hub); StartHubFetch(L"", false); return; }
+    if (ctrl && shift && vk == 'H') { hubSource = 2; hubScroll = 0; GoPage(Page::Hub); StartHubFetch(L"", false); return; }
+    if (vk == VK_OEM_2 && page == Page::Hub && focus == Focus::None) { SetFocus(Focus::HubSearch); Invalidate(); return; }
     if (vk == VK_F5) { RunActive(); return; }
     if (vk == VK_F11) { Do(ActFullScreen, 0); return; }
     if (vk == VK_ESCAPE) {
@@ -2409,6 +2433,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         if (vk == VK_RETURN) {
             if (focus == Focus::VersionsInput) Do(ActVerDownload, 0);
             else if (focus == Focus::HubSearch) {
+                hubScroll = 0;
                 StartHubFetch(hubSearch, true);
                 focus = Focus::None;
                 Invalidate();

@@ -57,6 +57,36 @@ LOADER / INTERFACE
   stagé, fallback manual-map, résilience aux imports manquants et rapport du
   LastError de la cible.
 
+- Refonte du Script Hub
+  Sidebar compacte, filtres DrawToggle, tri segmenté, bloc Featured masqué
+  lorsqu'il est vide, grille resserrée, champ de recherche sombre, bouton copier
+  du lien d'exécution. Le fond du Hub reprend celui de Home : sidebar en
+  Col::GlassSide, scène en Col::GlassCanvas, surfaces et chevrons sur les jets
+  de tokens du thème.
+
+- Lancement instantané ScriptBlox
+  StartExecuteText() isole le cœur de l'exécution et HubPlay() envoie
+  directement les sources ScriptBlox sans passer par l'éditeur, avec le toast
+  « Launching "<titre>" ». Sans instance cochée, le lancement cible les
+  instances enregistrées au lieu de renvoyer une erreur de sélection.
+
+- Préchargement complet du catalogue ScriptBlox
+  Plus de chargement par pages de 20 au scroll : dès le premier fetch, un
+  coordinateur récupère la page 1 puis 8 workers parallèles chargent les pages
+  suivantes jusqu'au plafond de l'API (page 500, soit 10 000 scripts), fusion à
+  la volée sous hubMutex et toast/catalogue utilisables dès la page 1. Un échec
+  isolé de page est retenté une fois et toléré (log du nombre de pages en
+  échec) ; 5 échecs ou plus marquent le fetch en erreur sans casser le
+  catalogue partiel. Le déclencheur de scroll est supprimé et le compteur de la
+  top bar affiche le nombre de résultats dès que la liste est non vide.
+
+- Miniatures ScriptBlox à la demande
+  Les téléchargements d'images sortent du thread de fetch : file HubThumbJob
+  consommée par un thread persistant HubThumbWorker (cv/mutex, arrêt joint par
+  StopHubFetch), uniquement pour les cartes visibles, avec cache disque
+  (%LOCALAPPDATA%\AurionV1Loader\thumbcache, nom = hash FNV de l'URL, extension
+  déduite). La génération est vérifiée avant application au catalogue courant.
+
 
 -------------------------------------------------------------------------------
 MODULE / sUNC
@@ -101,6 +131,11 @@ MODULE / sUNC
   désormais 86/86 (decompile et loadstring basique passent en cascade).
 - Journalisation de diagnostic autour de getscriptbytecode et des chemins de
   récupération de bytecode (source d'offset, longueur, en-tête, octets).
+- Requêtes HTTP cross-host : seuls cookie et authorization sont retirés lors
+  d'une redirection vers un autre hôte. Les en-têtes d'identité exécuteur
+  (exploit-guid, *fingerprint*) survivent aux redirections entre hôtes frères
+  (script.sunc.su → script.sunc.io), évitant un clientInfo.Fingerprint nul côté
+  sonde distante (raw.bibip false, plus de statut « Spoofed »).
 
 
 -------------------------------------------------------------------------------

@@ -506,8 +506,12 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
                     std::string name = h.first;
                     std::transform(name.begin(), name.end(), name.begin(),
                                    [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-                    if (name == "cookie" || name == "authorization" || name == "exploit-guid" ||
-                        name.find("fingerprint") != std::string::npos)
+                    // Only credentials are scoped to the original origin. The
+                    // executor identity headers (exploit-guid, fingerprint) are
+                    // expected to survive redirects between sibling API hosts
+                    // such as script.sunc.su -> script.sunc.io, otherwise the
+                    // remote probe sees a null fingerprint and flags the run.
+                    if (name == "cookie" || name == "authorization")
                         continue;
                     filtered.insert(h);
                 }

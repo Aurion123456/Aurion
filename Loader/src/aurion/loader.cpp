@@ -1972,253 +1972,537 @@ void App::StopDiscordRpc() {
 }
 
 namespace {
-// Lazy pagination: each scroll trigger adds 20 more entries, never the whole
-// catalog at once. 400 entries (20 pages) keeps memory and disk cache bounded.
-constexpr int kHubScriptBloxMaxScripts = 400;
+// ScriptBlox caps every response at 20 entries regardless of max=, and rejects
+// page > 500 with "Too many results!" (10,000 accessible entries). The loader
+// prefetches that whole bounded catalog automatically so scrolling never waits
+// on another page.
+constexpr int kHubScriptBloxPageSize = 20;
+constexpr int kHubScriptBloxMaxPage = 500;
+constexpr int kHubScriptBloxWorkers = 8;
+
+struct HubPageData {
+    std::vector<HubScript> entries;
+    int totalPages = 0;
+    bool scriptsArrayEmpty = false;
+};
+
+bool ParseHubPage(const std::string& body, int page, HubPageData& out, std::string& error) {
+    nlohmann::json root;
+    try {
+        root = nlohmann::json::parse(body);
+    } catch (const std::exception& ex) {
+        error = std::string("Script Hub response parse failed: ") + ex.what();
+        return false;
+    }
+    auto jsonString = [](const nlohmann::json& object, const char* key,
+                         const std::string& fallback = {}) -> std::string {
+        if (!object.is_object())
+            return fallback;
+        const auto it = object.find(key);
+        return (it != object.end() && it->is_string()) ? it->get<std::string>() : fallback;
+    };
+    auto jsonBool = [](const nlohmann::json& object, const char* key) -> bool {
+        if (!object.is_object())
+            return false;
+        const auto it = object.find(key);
+        return (it != object.end() && it->is_boolean()) ? it->get<bool>() : false;
+    };
+    auto jsonInt = [](const nlohmann::json& object, const char* key) -> long long {
+        if (!object.is_object())
+            return 0;
+        const auto it = object.find(key);
+        if (it == object.end())
+            return 0;
+        if (it->is_number_integer())
+            return it->get<long long>();
+        if (it->is_number_unsigned())
+            return static_cast<long long>(it->get<unsigned long long>());
+        if (it->is_number_float())
+            return static_cast<long long>(it->get<double>());
+        return 0;
+    };
+    const nlohmann::json result =
+        (root.is_object() && root.contains("result") && root["result"].is_object())
+            ? root["result"]
+            : nlohmann::json::object();
+    const nlohmann::json scriptsIt =
+        (result.contains("scripts") && result["scripts"].is_array()) ? result["scripts"] : nlohmann::json::array();
+    if (scriptsIt.empty()) {
+        out.scriptsArrayEmpty = true;
+        out.totalPages = page;
+        return true;
+    }
+    const long long parsedTotalPages = jsonInt(result, "totalPages");
+    out.totalPages = parsedTotalPages > 0
+                         ? static_cast<int>(std::min<long long>(parsedTotalPages, INT_MAX))
+                         : page;
+    int index = 0;
+    for (const auto& item : scriptsIt) {
+        if (!item.is_object())
+            continue;
+        const std::string code = jsonString(item, "script");
+        if (code.empty() || code.size() > 1024u * 1024u)
+            continue;
+        HubScript entry;
+        entry.id = jsonString(item, "_id");
+        entry.source = L"ScriptBlox";
+        entry.title = Widen(jsonString(item, "title", "Untitled"));
+        const nlohmann::json game =
+            (item.contains("game") && item["game"].is_object()) ? item["game"] : nlohmann::json::object();
+        std::string gameName = jsonString(game, "name");
+        if (gameName.empty())
+            gameName = "ScriptBlox";
+        entry.sourceTag = Widen(gameName);
+        {
+            std::string image = jsonString(item, "image");
+            if (image.empty())
+                image = jsonString(game, "imageUrl");
+            if (!image.empty()) {
+                std::wstring imageUrl = Widen(image);
+                if (imageUrl.rfind(L"http://", 0) != 0 && imageUrl.rfind(L"https://", 0) != 0)
+                    imageUrl =
+                        L"https://scriptblox.com" + (imageUrl.starts_with(L"/") ? imageUrl : L"/" + imageUrl);
+                entry.imageUrl = imageUrl;
+            }
+        }
+        entry.verified = jsonBool(item, "verified");
+        entry.key = jsonBool(item, "key") && !jsonBool(item, "keyless");
+        entry.patched = jsonBool(item, "isPatched");
+        const long long views = jsonInt(item, "views");
+        const long long likes = jsonInt(item, "likeCount");
+        entry.views = static_cast<int>(std::clamp<long long>(views, 0, INT_MAX));
+        entry.likes = static_cast<int>(std::clamp<long long>(likes, 0, INT_MAX));
+        entry.featured = page == 1 && index < 4;
+        entry.art = index % 8;
+        entry.age = (page - 1) * kHubScriptBloxPageSize + index;
+        const std::wstring wideCode = Widen(code);
+        std::wstring current;
+        for (wchar_t ch : wideCode) {
+            if (ch == L'\n') {
+                if (!current.empty() && current.back() == L'\r')
+                    current.pop_back();
+                entry.lines.push_back(current);
+                current.clear();
+            } else {
+                current.push_back(ch);
+            }
+        }
+        if (!current.empty() || entry.lines.empty())
+            entry.lines.push_back(current);
+        out.entries.push_back(std::move(entry));
+        ++index;
+    }
+    return true;
+}
+
+std::wstring HubThumbCacheDir() {
+    std::wstring cacheDir = L"thumbcache";
+    wchar_t localAppData[MAX_PATH]{};
+    const DWORD envLength =
+        GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
+    if (envLength > 0 && envLength < std::size(localAppData))
+        cacheDir = std::wstring(localAppData, envLength) + L"\\AurionV1Loader\\thumbcache";
+    std::error_code ec;
+    std::filesystem::create_directories(cacheDir, ec);
+    return ec ? std::wstring{} : cacheDir;
+}
+
+bool HubThumbCachePath(const std::wstring& cacheDir, const std::wstring& imageUrl, std::wstring& outPath) {
+    if (cacheDir.empty() || imageUrl.empty())
+        return false;
+    const std::string urlNarrow = Narrow(imageUrl);
+    uint64_t hash = 1469598103934665603ull;
+    for (unsigned char c : urlNarrow) {
+        hash ^= c;
+        hash *= 1099511628211ull;
+    }
+    char nameBuf[32]{};
+    std::snprintf(nameBuf, sizeof(nameBuf), "%016llx", static_cast<unsigned long long>(hash));
+    std::wstring ext = L".png";
+    const std::string clean = urlNarrow.substr(0, urlNarrow.find('?'));
+    const size_t slash = clean.find_last_of('/');
+    const size_t dot = clean.find_last_of('.');
+    if (slash != std::string::npos && dot != std::string::npos && dot > slash) {
+        std::string candidate = clean.substr(dot);
+        for (char& c : candidate)
+            c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
+        if (candidate == ".png" || candidate == ".jpg" || candidate == ".jpeg" ||
+            candidate == ".webp" || candidate == ".gif" || candidate == ".bmp")
+            ext = Widen(candidate);
+    }
+    outPath = cacheDir + L"\\" + Widen(nameBuf) + ext;
+    return true;
+}
 } // namespace
 
-void App::StartHubFetch(const std::wstring& query, bool force, bool append) {
-    if (append) {
-        if (!hubLoaded.load() || hubExhausted.load())
-            return;
-        if (hubScriptBloxCount.load() >= kHubScriptBloxMaxScripts) {
-            hubExhausted.store(true);
-            return;
-        }
-        if (GetTickCount64() - hubLastFailTick.load() < 5000)
-            return;
-    } else if (hubLoaded.load() && !force) {
+void App::StartHubFetch(const std::wstring& query, bool force) {
+    if (hubLoaded.load() && !force)
         return;
-    }
     if (hubStop.load())
         return;
-    if (hubLoading.exchange(true))
-        return;
-    if (!append) {
+    if (hubLoading.exchange(true)) {
+        // A search/refresh landed while the current prefetch is still running:
+        // bump the generation so the in-flight response is discarded, and let
+        // RenderHub replay the request once hubLoading clears.
         hubQuery = query;
         hubGeneration.fetch_add(1);
+        hubReloadPending.store(true);
+        Invalidate();
+        return;
     }
-    const int pageToFetch = append ? hubNextPage.load() : 1;
-    if (!append)
-        Toast(L"Loading Script Hub...");
+    hubQuery = query;
+    const int generation = hubGeneration.fetch_add(1) + 1;
+    hubReloadPending.store(false);
+    hubLastFailTick.store(0);
     if (hubFetchThread.joinable())
         hubFetchThread.join();
+    {
+        std::lock_guard<std::mutex> lock(hubThumbMutex);
+        hubThumbQueue.clear();
+    }
+    if (!hubThumbThread.joinable())
+        hubThumbThread = std::thread([this]() { HubThumbWorker(); });
     std::shared_ptr<LoaderShared> state = shared;
-    hubFetchThread = std::thread([this, state, query, append, pageToFetch]() {
-        auto stopped = [this]() { return hubStop.load(); };
-        auto finish = [this, state](bool loadedOk, const std::string& line, LogLevel level) {
+    hubFetchThread = std::thread([this, state, query, generation]() {
+        auto stopped = [this, generation]() {
+            return hubStop.load() || hubGeneration.load() != generation;
+        };
+        auto abortStale = [this]() {
+            hubLoading.store(false);
+            Invalidate();
+        };
+        auto logTo = [state](LogLevel level, const std::string& line) {
             if (state)
                 state->log.add(level, line);
-            hubLoading.store(false);
-            if (loadedOk)
-                hubLoaded.store(true);
-            else
-                hubLastFailTick.store(GetTickCount64());
-            Invalidate();
         };
         try {
             const std::string narrowQuery = Narrow(query);
-            const std::wstring url =
-                narrowQuery.empty()
-                    ? std::wstring(L"https://scriptblox.com/api/script/fetch?page=") + std::to_wstring(pageToFetch) +
-                          L"&max=20"
-                    : L"https://scriptblox.com/api/script/search?q=" + Widen(UrlEncodeUtf8(narrowQuery)) +
-                          L"&page=" + std::to_wstring(pageToFetch) + L"&max=20";
-            if (stopped()) {
-                hubLoading.store(false);
-                return;
-            }
+            auto makeUrl = [&narrowQuery](int page) -> std::wstring {
+                std::wstring url;
+                if (narrowQuery.empty())
+                    url = L"https://scriptblox.com/api/script/fetch?page=";
+                else
+                    url = L"https://scriptblox.com/api/script/search?q=" +
+                          Widen(UrlEncodeUtf8(narrowQuery)) + L"&page=";
+                return url + std::to_wstring(page) + L"&max=" + std::to_wstring(kHubScriptBloxPageSize);
+            };
+            const std::wstring cacheDir = HubThumbCacheDir();
+
+            // Thumbnails are queued on demand for cards that enter the viewport,
+            // not for all 10k prefetched entries (that would be gigabytes of
+            // downloads); only already-cached files are attached here.
+            auto mergePage = [&](std::vector<HubScript>&& entries, bool replace) -> int {
+                const int incoming = static_cast<int>(entries.size());
+                for (HubScript& entry : entries) {
+                    std::wstring cachePath;
+                    if (HubThumbCachePath(cacheDir, entry.imageUrl, cachePath) &&
+                        IsRegularFilePath(cachePath))
+                        entry.imagePath = cachePath;
+                }
+                int added = 0;
+                {
+                    std::lock_guard<std::mutex> lock(hubMutex);
+                    if (stopped())
+                        return -1;
+                    if (replace) {
+                        std::vector<HubScript> merged = std::move(entries);
+                        for (HubScript& old : hub) {
+                            if (old.source != L"ScriptBlox")
+                                merged.push_back(std::move(old));
+                        }
+                        hub.swap(merged);
+                        added = incoming;
+                    } else {
+                        std::unordered_set<std::string> seen;
+                        seen.reserve(hub.size() + entries.size());
+                        for (const HubScript& old : hub) {
+                            if (!old.id.empty())
+                                seen.insert(old.id);
+                        }
+                        for (HubScript& entry : entries) {
+                            if (!entry.id.empty() && !seen.insert(entry.id).second)
+                                continue;
+                            hub.push_back(std::move(entry));
+                            ++added;
+                        }
+                    }
+                }
+                if (added > 0)
+                    Invalidate();
+                return added;
+            };
+
             std::string body;
             std::string error;
-            if (!HttpGetTextHttps(url, body, error)) {
+            if (!HttpGetTextHttps(makeUrl(1), body, error)) {
                 if (stopped()) {
-                    hubLoading.store(false);
+                    abortStale();
                     return;
                 }
-                finish(false, "Script Hub fetch failed: " + error + " (showing built-in catalog)", LogLevel::Error);
+                logTo(LogLevel::Error, "Script Hub fetch failed: " + error + " (keeping current catalog)");
+                hubLastFailTick.store(GetTickCount64());
+                hubLoading.store(false);
+                Invalidate();
                 return;
             }
             if (stopped()) {
+                abortStale();
+                return;
+            }
+            HubPageData first;
+            std::string parseError;
+            if (!ParseHubPage(body, 1, first, parseError)) {
+                logTo(LogLevel::Error, parseError + " (keeping current catalog)");
+                hubLastFailTick.store(GetTickCount64());
                 hubLoading.store(false);
+                Invalidate();
                 return;
             }
-            nlohmann::json root;
-            try {
-                root = nlohmann::json::parse(body);
-            } catch (const std::exception& ex) {
-                finish(false, std::string("Script Hub response parse failed: ") + ex.what(), LogLevel::Error);
+            if (first.scriptsArrayEmpty) {
+                logTo(LogLevel::Warn, "Script Hub returned no scripts (keeping current catalog)");
+                hubLastFailTick.store(GetTickCount64());
+                hubLoading.store(false);
+                Invalidate();
                 return;
             }
-            const auto scriptsIt = root.value("result", nlohmann::json::object()).value("scripts", nlohmann::json::array());
-            if (!scriptsIt.is_array() || scriptsIt.empty()) {
-                if (append) {
-                    hubExhausted.store(true);
-                    finish(true, "Script Hub: no more results", LogLevel::Info);
-                } else {
-                    finish(false, "Script Hub returned no scripts (showing built-in catalog)", LogLevel::Warn);
-                }
+            if (first.entries.empty()) {
+                logTo(LogLevel::Warn, "Script Hub returned no usable scripts (keeping current catalog)");
+                hubLastFailTick.store(GetTickCount64());
+                hubLoading.store(false);
+                Invalidate();
                 return;
             }
-            const int totalPages = root.value("result", nlohmann::json::object()).value("totalPages", pageToFetch);
-            std::vector<HubScript> fetched;
-            int index = 0;
-            for (const auto& item : scriptsIt) {
-                const std::string code = item.value("script", std::string{});
-                if (code.empty() || code.size() > 1024u * 1024u)
-                    continue;
-                HubScript entry;
-                entry.id = item.value("_id", std::string{});
-                entry.source = L"ScriptBlox";
-                entry.title = Widen(item.value("title", std::string{"Untitled"}));
-                entry.sourceTag = Widen(item.value("game", nlohmann::json::object()).value("name", std::string{"ScriptBlox"}));
+            const int totalPages =
+                first.totalPages > 0 ? std::min(first.totalPages, kHubScriptBloxMaxPage) : 1;
+            if (mergePage(std::move(first.entries), true) < 0) {
+                abortStale();
+                return;
+            }
+            hubLoaded.store(true);
+
+            const int lastPage = std::min(totalPages, kHubScriptBloxMaxPage);
+            std::atomic<int> nextPage{2};
+            std::atomic<bool> pageFailed{false};
+            std::atomic<bool> catalogEnded{false};
+            std::atomic<int> failedCount{0};
+            std::mutex failMutex;
+            std::string failText;
+            auto noteFailure = [&](std::string message) {
                 {
-                    std::string image = item.value("image", std::string{});
-                    if (image.empty())
-                        image = item.value("game", nlohmann::json::object()).value("imageUrl", std::string{});
-                    if (!image.empty()) {
-                        std::wstring imageUrl = Widen(image);
-                        if (imageUrl.rfind(L"http://", 0) != 0 && imageUrl.rfind(L"https://", 0) != 0)
-                            imageUrl =
-                                L"https://scriptblox.com" + (imageUrl.starts_with(L"/") ? imageUrl : L"/" + imageUrl);
-                        entry.imageUrl = imageUrl;
-                    }
+                    std::lock_guard<std::mutex> lock(failMutex);
+                    if (failText.empty())
+                        failText = std::move(message);
                 }
-                entry.verified = item.value("verified", false);
-                entry.key = item.value("key", false);
-                const long long views = item.value("views", 0LL);
-                const long long likes = item.value("likeCount", 0LL);
-                entry.views = static_cast<int>(std::clamp<long long>(views, 0, INT_MAX));
-                entry.likes = static_cast<int>(std::clamp<long long>(likes, 0, INT_MAX));
-                entry.featured = !append && index < 4;
-                entry.art = index % 8;
-                entry.age = (pageToFetch - 1) * 20 + index;
-                const std::wstring wideCode = Widen(code);
-                std::wstring current;
-                for (wchar_t ch : wideCode) {
-                    if (ch == L'\n') {
-                        if (!current.empty() && current.back() == L'\r')
-                            current.pop_back();
-                        entry.lines.push_back(current);
-                        current.clear();
-                    } else {
-                        current.push_back(ch);
-                    }
-                }
-                if (!current.empty() || entry.lines.empty())
-                    entry.lines.push_back(current);
-                fetched.push_back(std::move(entry));
-                ++index;
-            }
-            if (fetched.empty()) {
-                finish(false, "Script Hub returned no usable scripts (showing built-in catalog)", LogLevel::Warn);
-                return;
-            }
-            // Download the real game thumbnails into the on-disk cache;
-            // entries whose image cannot be fetched fall back to the logo.
-            {
-                std::wstring cacheDir = L"thumbcache";
-                wchar_t localAppData[MAX_PATH]{};
-                const DWORD envLength =
-                    GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
-                if (envLength > 0 && envLength < std::size(localAppData))
-                    cacheDir = std::wstring(localAppData, envLength) + L"\\AurionV1Loader\\thumbcache";
-                std::error_code ec;
-                std::filesystem::create_directories(cacheDir, ec);
-                if (!ec) {
-                    for (HubScript& entry : fetched) {
-                        if (stopped()) {
-                            hubLoading.store(false);
+                // A handful of page errors is survivable (the rest of the
+                // catalog still prefetches); a storm means the network is down.
+                if (failedCount.fetch_add(1) + 1 >= 5)
+                    pageFailed.store(true);
+            };
+            auto worker = [&]() {
+                for (;;) {
+                    if (stopped() || pageFailed.load() || catalogEnded.load())
+                        return;
+                    const int page = nextPage.fetch_add(1);
+                    if (page > lastPage)
+                        return;
+                    std::string pageBody;
+                    std::string pageError;
+                    bool fetched = false;
+                    for (int attempt = 0; attempt < 2; ++attempt) {
+                        if (stopped() || pageFailed.load())
                             return;
+                        if (HttpGetTextHttps(makeUrl(page), pageBody, pageError)) {
+                            fetched = true;
+                            break;
                         }
-                        if (entry.imageUrl.empty())
-                            continue;
-                        const std::string urlNarrow = Narrow(entry.imageUrl);
-                        uint64_t hash = 1469598103934665603ull;
-                        for (unsigned char c : urlNarrow) {
-                            hash ^= c;
-                            hash *= 1099511628211ull;
-                        }
-                        char nameBuf[32]{};
-                        std::snprintf(nameBuf, sizeof(nameBuf), "%016llx", static_cast<unsigned long long>(hash));
-                        std::wstring ext = L".png";
-                        {
-                            const std::string clean = urlNarrow.substr(0, urlNarrow.find('?'));
-                            const size_t slash = clean.find_last_of('/');
-                            const size_t dot = clean.find_last_of('.');
-                            if (slash != std::string::npos && dot != std::string::npos && dot > slash) {
-                                std::string candidate = clean.substr(dot);
-                                for (char& c : candidate)
-                                    c = static_cast<char>(std::tolower(static_cast<unsigned char>(c)));
-                                if (candidate == ".png" || candidate == ".jpg" || candidate == ".jpeg" ||
-                                    candidate == ".webp" || candidate == ".gif" || candidate == ".bmp")
-                                    ext = Widen(candidate);
-                            }
-                        }
-                        const std::wstring cachePath = cacheDir + L"\\" + Widen(nameBuf) + ext;
-                        if (IsRegularFilePath(cachePath)) {
-                            entry.imagePath = cachePath;
-                            continue;
-                        }
-                        std::string sha;
-                        std::string downloadError;
-                        if (DownloadFileHttps(entry.imageUrl.c_str(), cachePath, nullptr, sha, downloadError))
-                            entry.imagePath = cachePath;
+                        if (attempt == 0)
+                            Sleep(250);
                     }
+                    if (!fetched) {
+                        if (!stopped())
+                            noteFailure("page " + std::to_string(page) + " failed: " + pageError);
+                        continue;
+                    }
+                    if (stopped() || pageFailed.load())
+                        return;
+                    HubPageData data;
+                    std::string perr;
+                    if (!ParseHubPage(pageBody, page, data, perr)) {
+                        noteFailure("page " + std::to_string(page) + ": " + perr);
+                        continue;
+                    }
+                    if (data.scriptsArrayEmpty) {
+                        catalogEnded.store(true);
+                        return;
+                    }
+                    if (data.entries.empty()) {
+                        noteFailure("page " + std::to_string(page) + " returned no usable scripts");
+                        continue;
+                    }
+                    if (mergePage(std::move(data.entries), false) < 0)
+                        return;
                 }
-            }
+            };
+            const int workerCount = std::max(0, std::min(kHubScriptBloxWorkers, lastPage - 1));
+            std::vector<std::thread> workers;
+            workers.reserve(static_cast<size_t>(workerCount));
+            for (int i = 0; i < workerCount; ++i)
+                workers.emplace_back(worker);
+            for (std::thread& t : workers)
+                t.join();
             if (stopped()) {
-                hubLoading.store(false);
+                abortStale();
                 return;
             }
-            size_t scriptbloxCount = 0;
+
+            size_t total = 0;
             {
                 std::lock_guard<std::mutex> lock(hubMutex);
-                if (append) {
-                    std::unordered_set<std::string> seen;
-                    seen.reserve(hub.size());
-                    for (const HubScript& old : hub) {
-                        if (!old.id.empty())
-                            seen.insert(old.id);
-                    }
-                    for (auto& entry : fetched) {
-                        if (!entry.id.empty() && !seen.insert(entry.id).second)
-                            continue;
-                        hub.push_back(std::move(entry));
-                    }
-                } else {
-                    std::vector<HubScript> merged = fetched;
-                    for (const HubScript& old : hub) {
-                        if (old.source != L"ScriptBlox")
-                            merged.push_back(old);
-                    }
-                    hub.swap(merged);
-                }
                 for (const HubScript& s : hub) {
                     if (s.source == L"ScriptBlox")
-                        ++scriptbloxCount;
+                        ++total;
                 }
-                hubScriptBloxCount.store(static_cast<int>(scriptbloxCount));
             }
-            const size_t count = fetched.size();
-            hubNextPage.store(pageToFetch + 1);
-            hubExhausted.store(totalPages > 0 && pageToFetch >= totalPages);
-            finish(true,
-                   append ? ("Script Hub: loaded page " + std::to_string(pageToFetch) + " (+" + std::to_string(count) +
-                             " scripts)")
-                          : ("Script Hub: loaded " + std::to_string(count) + " scripts from ScriptBlox"),
-                   LogLevel::Info);
+            std::string failure;
+            {
+                std::lock_guard<std::mutex> lock(failMutex);
+                failure = failText;
+            }
+            if (failure.empty()) {
+                logTo(LogLevel::Info, "Script Hub: loaded " + std::to_string(total) +
+                                          " scripts from ScriptBlox");
+            } else {
+                logTo(LogLevel::Warn, "Script Hub: loaded " + std::to_string(total) +
+                                          " scripts from ScriptBlox (" +
+                                          std::to_string(failedCount.load()) + " page(s) failed; first: " +
+                                          failure + ")");
+            }
+            hubLoading.store(false);
+            Invalidate();
         } catch (const std::exception& ex) {
-            finish(false, std::string("Script Hub fetch failed: ") + ex.what(), LogLevel::Error);
+            if (stopped()) {
+                abortStale();
+            } else {
+                logTo(LogLevel::Error, std::string("Script Hub fetch failed: ") + ex.what());
+                hubLastFailTick.store(GetTickCount64());
+                hubLoading.store(false);
+                Invalidate();
+            }
         } catch (...) {
-            finish(false, "Script Hub fetch failed with an unknown error.", LogLevel::Error);
+            if (stopped()) {
+                abortStale();
+            } else {
+                logTo(LogLevel::Error, "Script Hub fetch failed with an unknown error.");
+                hubLastFailTick.store(GetTickCount64());
+                hubLoading.store(false);
+                Invalidate();
+            }
         }
     });
 }
 
 void App::StopHubFetch() {
     hubStop.store(true);
+    {
+        std::lock_guard<std::mutex> lock(hubThumbMutex);
+        hubThumbStop.store(true);
+        hubThumbQueue.clear();
+    }
+    hubThumbCv.notify_all();
     if (hubFetchThread.joinable())
         hubFetchThread.join();
+    if (hubThumbThread.joinable())
+        hubThumbThread.join();
+}
+
+void App::HubThumbWorker() {
+    for (;;) {
+        HubThumbJob job;
+        {
+            std::unique_lock<std::mutex> lock(hubThumbMutex);
+            hubThumbCv.wait(lock, [this]() {
+                return hubThumbStop.load() || !hubThumbQueue.empty();
+            });
+            if (hubThumbStop.load())
+                return;
+            job = std::move(hubThumbQueue.front());
+            hubThumbQueue.pop_front();
+        }
+        if (hubStop.load() || hubGeneration.load() != job.generation)
+            continue;
+        std::string sha;
+        std::string error;
+        if (!DownloadFileHttps(job.imageUrl.c_str(), job.cachePath, nullptr, sha, error))
+            continue;
+        if (hubStop.load() || hubGeneration.load() != job.generation)
+            continue;
+        bool changed = false;
+        {
+            std::lock_guard<std::mutex> lock(hubMutex);
+            if (hubStop.load() || hubGeneration.load() != job.generation)
+                continue;
+            for (HubScript& s : hub) {
+                if (s.source != L"ScriptBlox")
+                    continue;
+                if ((!job.id.empty() && s.id == job.id) ||
+                    (job.id.empty() && s.imageUrl == job.imageUrl)) {
+                    if (s.imagePath != job.cachePath) {
+                        s.imagePath = job.cachePath;
+                        changed = true;
+                    }
+                    break;
+                }
+            }
+        }
+        if (changed)
+            Invalidate();
+    }
+}
+
+void App::QueueHubThumbnails(const std::vector<int>& indices) {
+    if (indices.empty() || hubStop.load() || hubThumbStop.load())
+        return;
+    const int generation = hubGeneration.load();
+    const std::wstring cacheDir = HubThumbCacheDir();
+    std::vector<HubThumbJob> jobs;
+    bool hitCache = false;
+    {
+        std::lock_guard<std::mutex> lock(hubMutex);
+        for (int index : indices) {
+            if (index < 0 || index >= static_cast<int>(hub.size()))
+                continue;
+            HubScript& s = hub[static_cast<size_t>(index)];
+            if (s.source != L"ScriptBlox" || !s.imagePath.empty() || s.thumbRequested || s.imageUrl.empty())
+                continue;
+            std::wstring cachePath;
+            if (!HubThumbCachePath(cacheDir, s.imageUrl, cachePath))
+                continue;
+            if (IsRegularFilePath(cachePath)) {
+                s.imagePath = cachePath;
+                hitCache = true;
+                continue;
+            }
+            s.thumbRequested = true;
+            HubThumbJob job;
+            job.generation = generation;
+            job.id = s.id;
+            job.imageUrl = s.imageUrl;
+            job.cachePath = cachePath;
+            jobs.push_back(std::move(job));
+        }
+    }
+    if (hitCache)
+        Invalidate();
+    if (jobs.empty())
+        return;
+    if (!hubThumbThread.joinable())
+        hubThumbThread = std::thread([this]() { HubThumbWorker(); });
+    {
+        std::lock_guard<std::mutex> lock(hubThumbMutex);
+        for (HubThumbJob& job : jobs)
+            hubThumbQueue.push_back(std::move(job));
+    }
+    hubThumbCv.notify_one();
 }
 
 void App::StartExecute() {
@@ -2227,24 +2511,32 @@ void App::StartExecute() {
         Toast(L"No script tab open \u2014 create or open one first.");
         return;
     }
+    const Tab& tab = ActiveTab();
+    StartExecuteText(JoinLinesW(tab.lines, L"\n"), true);
+}
+
+bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
+    if (!shared) return false;
+    const std::string script = Narrow(text);
     if (shared->busy.load()) {
         Toast(L"Busy: " + BusyText());
-        return;
+        return false;
     }
-    const Tab& tab = ActiveTab();
-    const std::string script = Narrow(JoinLinesW(tab.lines, L"\n"));
     if (TrimCopy(script).empty()) {
-        shared->log.add(LogLevel::Warn, "Nothing to execute: the editor is empty.");
-        Toast(L"Nothing to execute: the editor is empty.");
+        shared->log.add(LogLevel::Warn,
+                        fromEditor ? "Nothing to execute: the editor is empty."
+                                   : "Nothing to execute: the script is empty.");
+        Toast(fromEditor ? L"Nothing to execute: the editor is empty."
+                         : L"Nothing to execute: the script is empty.");
         Invalidate();
-        return;
+        return false;
     }
     if (script.size() > kMaxScriptBytes) {
         shared->log.add(LogLevel::Error, "Script is " + std::to_string(script.size()) +
                                              " bytes; the instance protocol caps scripts at 8 MB.");
         Toast(L"Script is larger than the 8 MB instance limit.");
         Invalidate();
-        return;
+        return false;
     }
 
     std::vector<InstanceRecord> targets;
@@ -2256,15 +2548,24 @@ void App::StartExecute() {
         }
     }
 
+    if (targets.empty() && !fromEditor && !instances.empty()) {
+        // ScriptBlox one-click launch: if no instance is ticked, target the
+        // registered instances instead of bouncing back with a selection error.
+        targets = instances;
+        shared->log.add(LogLevel::Info, "No instance selected \u2014 targeting " +
+                                            std::to_string(targets.size()) +
+                                            (targets.size() == 1 ? " active instance." : " active instances."));
+    }
+
     if (targets.empty()) {
         if (!instances.empty()) {
             shared->log.add(LogLevel::Warn,
                             "No target instance selected \u2014 tick an instance on the left or switch the target mode to All.");
             Toast(L"No target instance selected.");
             Invalidate();
-            return;
+            return false;
         }
-        if (shared->busy.exchange(true)) return;
+        if (shared->busy.exchange(true)) return false;
         shared->busyKind.store(4);
         std::shared_ptr<LoaderShared> state = shared;
         state->log.add(LogLevel::Info, "No registered instance; trying legacy 127.0.0.1:6969...");
@@ -2279,10 +2580,10 @@ void App::StartExecute() {
             state->busy.store(false);
         }).detach();
         Invalidate();
-        return;
+        return true;
     }
 
-    if (shared->busy.exchange(true)) return;
+    if (shared->busy.exchange(true)) return false;
     shared->busyKind.store(2);
     std::shared_ptr<LoaderShared> state = shared;
     state->log.add(LogLevel::Info, "Executing " + std::to_string(script.size()) + " bytes on " +
@@ -2319,6 +2620,7 @@ void App::StartExecute() {
         state->busy.store(false);
     }).detach();
     Invalidate();
+    return true;
 }
 
 void App::StartPing() {

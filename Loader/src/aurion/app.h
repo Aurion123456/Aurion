@@ -10,6 +10,8 @@
 #include "roblox_console.hpp"
 #include <algorithm>
 #include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <memory>
 #include <mutex>
 #include <string>
@@ -113,12 +115,21 @@ struct HubScript {
     int likes = 0;
     bool key = false;
     bool verified = false;
+    bool patched = false;
     bool featured = false;
     int art = 0;
     int age = 0;
     std::wstring imageUrl;
     std::wstring imagePath;
+    bool thumbRequested = false;
     std::vector<std::wstring> lines;
+};
+
+struct HubThumbJob {
+    int generation = 0;
+    std::string id;
+    std::wstring imageUrl;
+    std::wstring cachePath;
 };
 
 struct MenuEntry {
@@ -257,11 +268,14 @@ struct App {
     std::atomic<bool> hubStop{false};
     std::thread hubFetchThread;
     std::wstring hubQuery;
-    std::atomic<int> hubNextPage{1};
-    std::atomic<bool> hubExhausted{false};
+    std::atomic<bool> hubReloadPending{false};
     std::atomic<unsigned long long> hubLastFailTick{0};
     std::atomic<int> hubGeneration{0};
-    std::atomic<int> hubScriptBloxCount{0}; // live ScriptBlox entries, bounds lazy pagination
+    std::thread hubThumbThread;
+    std::mutex hubThumbMutex;
+    std::condition_variable hubThumbCv;
+    std::deque<HubThumbJob> hubThumbQueue;
+    std::atomic<bool> hubThumbStop{false};
     int hubSource = 1;             // 0 Saved, 1 Rscripts, 2 ScriptBlox, 3 RobloxScripts, 4 HaxHell
     bool hubVerifiedOnly = false;
     bool hubNoKey = false;
@@ -400,6 +414,7 @@ struct App {
     bool IsPidInjected(uint32_t pid) const;
     void StartInject(uint32_t pid);
     void StartExecute();
+    bool StartExecuteText(const std::wstring& script, bool fromEditor);
     void StartRobloxDownload();
     void StartRobloxLaunch();
     void StartRobloxClose();
@@ -408,8 +423,10 @@ struct App {
     void StartDiscordRpc();
     void StopDiscordRpc();
     void DiscordRpcLoop(std::shared_ptr<LoaderShared> state);
-    void StartHubFetch(const std::wstring& query = {}, bool force = false, bool append = false);
+    void StartHubFetch(const std::wstring& query = {}, bool force = false);
     void StopHubFetch();
+    void HubThumbWorker();
+    void QueueHubThumbnails(const std::vector<int>& indices);
     std::wstring RobloxExePath() const;
     void StartPing();
     std::wstring BusyText() const;
