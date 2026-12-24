@@ -1266,7 +1266,7 @@ inline int module::core::environment::c_http::http_post(lua_State* L)
 
     return Yielding::YieldExecution(L,
                                     [url, body, headers, content_type]() -> std::function<int(lua_State*)>
-                                    {
+                                    { // http_post_cont must exist: resume_continue asserts C continuations are non-null.
                                         auto result = std::make_shared<http_result_t>(
                                             do_request(H_POST, url, headers, body, content_type));
 
@@ -1290,6 +1290,11 @@ inline int module::core::environment::c_http::http_post(lua_State* L)
                                             return 1;
                                         };
                                     });
+}
+
+int module::core::environment::c_http::http_post_cont(lua_State* L, int)
+{
+    return lua_gettop(L) >= 1 ? 1 : 0;
 }
 
 void module::core::environment::c_http::register_lib(lua_State* L)

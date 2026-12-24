@@ -1090,7 +1090,7 @@ void App::Do(int action, int arg) {
     case ActNavHub:
         GoPage(Page::Hub);
         if (hubSource == 2 && !hubLoaded.load())
-            StartHubFetch(hubSearch, false);
+            StartHubFetch(false);
         return;
     case ActNavVersions: GoPage(Page::Versions); return;
     case ActNavAccounts: GoPage(Page::Accounts); return;
@@ -1548,7 +1548,7 @@ void App::Do(int action, int arg) {
         // Entering ScriptBlox for the first time loads the live catalog;
         // previously the source only switched to the seeded placeholders.
         if (hubSource == 2 && !hubLoaded.load())
-            StartHubFetch(hubSearch, false);
+            StartHubFetch(false);
         break;
     case ActHubFilter:
         if (arg == 0) hubVerifiedOnly = !hubVerifiedOnly;
@@ -1563,7 +1563,7 @@ void App::Do(int action, int arg) {
     case ActHubSearch: SetFocus(Focus::HubSearch); break;
     case ActHubRefresh:
         hubScroll = 0;
-        StartHubFetch(hubSearch, true);
+        StartHubFetch(true);
         break;
     case ActVerTab: verTab = arg; verListScroll = 0; break;
     case ActVerFilter:
@@ -1736,7 +1736,7 @@ void App::Do(int action, int arg) {
         hubSource = 2; // ScriptBlox
         hubScroll = 0;
         GoPage(Page::Hub);
-        StartHubFetch(hubSearch, false);
+        StartHubFetch(false);
         return;
     case ActInstanceMenu:
         OpenMenu(10);
@@ -2376,7 +2376,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         return;
     }
     if (ctrl && vk == 0xBC /* VK_OEM_COMMA */) { GoPage(Page::Settings); return; }
-    if (ctrl && shift && vk == 'H') { hubSource = 2; hubScroll = 0; GoPage(Page::Hub); StartHubFetch(L"", false); return; }
+    if (ctrl && shift && vk == 'H') { hubSource = 2; hubScroll = 0; GoPage(Page::Hub); StartHubFetch(false); return; }
     if (vk == VK_OEM_2 && page == Page::Hub && focus == Focus::None) { SetFocus(Focus::HubSearch); Invalidate(); return; }
     if (vk == VK_F5) { RunActive(); return; }
     if (vk == VK_F11) { Do(ActFullScreen, 0); return; }
@@ -2433,8 +2433,9 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         if (vk == VK_RETURN) {
             if (focus == Focus::VersionsInput) Do(ActVerDownload, 0);
             else if (focus == Focus::HubSearch) {
+                // Catalog search is local over the fully prefetched ScriptBlox
+                // catalog; Enter just commits the filter and releases focus.
                 hubScroll = 0;
-                StartHubFetch(hubSearch, true);
                 focus = Focus::None;
                 Invalidate();
             } else {

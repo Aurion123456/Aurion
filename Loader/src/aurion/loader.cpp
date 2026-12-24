@@ -1972,13 +1972,35 @@ void App::StopDiscordRpc() {
 }
 
 namespace {
-// ScriptBlox caps every response at 20 entries regardless of max=, and rejects
-// page > 500 with "Too many results!" (10,000 accessible entries). The loader
-// prefetches that whole bounded catalog automatically so scrolling never waits
-// on another page.
+// ScriptBlox caps every response at max=20 and rejects page * max > 10,000
+// ("Too many results!"), so a single sorted query exposes only a 10k window.
+// The catalogue is larger than that, so the loader walks several sort windows
+// (newest/oldest updated, created, views and likes), dedupes by script id and
+// keeps going until the API-reported catalogue total is reached, bounded by
+// kHubScriptBloxMaxScripts.
 constexpr int kHubScriptBloxPageSize = 20;
-constexpr int kHubScriptBloxMaxPage = 500;
-constexpr int kHubScriptBloxWorkers = 8;
+constexpr int kHubScriptBloxWindowPages = 500;
+constexpr int kHubScriptBloxMaxScripts = 9999999;
+constexpr int kHubScriptBloxWorkers = 12;
+constexpr int kHubFailureStormThreshold = 24;
+
+struct HubSortWindow {
+    const wchar_t* sortBy; // nullptr -> default home listing
+    const wchar_t* order;
+};
+
+constexpr HubSortWindow kHubSortWindows[] = {
+    { nullptr, nullptr },           // newest updated (home listing)
+    { L"views", L"desc" },          // most viewed
+    { L"createdAt", L"desc" },      // newest created
+    { L"updatedAt", L"asc" },       // oldest updated
+    { L"createdAt", L"asc" },       // oldest created
+    { L"views", L"asc" },           // least viewed
+    { L"likeCount", L"desc" },      // most liked
+    { L"likeCount", L"asc" },       // least liked
+    { L"dislikeCount", L"desc" },
+    { L"dislikeCount", L"asc" },
+};
 
 struct HubPageData {
     std::vector<HubScript> entries;
@@ -1986,7 +2008,8 @@ struct HubPageData {
     bool scriptsArrayEmpty = false;
 };
 
-bool ParseHubPage(const std::string& body, int page, HubPageData& out, std::string& error) {
+bool ParseHubPage(const std::string& body, int page, HubPageData& out, std::string& error,
+                  bool markFeatured = false, int ageBase = 0) {
     nlohmann::json root;
     try {
         root = nlohmann::json::parse(body);
@@ -2072,9 +2095,9 @@ bool ParseHubPage(const std::string& body, int page, HubPageData& out, std::stri
         const long long likes = jsonInt(item, "likeCount");
         entry.views = static_cast<int>(std::clamp<long long>(views, 0, INT_MAX));
         entry.likes = static_cast<int>(std::clamp<long long>(likes, 0, INT_MAX));
-        entry.featured = page == 1 && index < 4;
+        entry.featured = markFeatured && page == 1 && index < 4;
         entry.art = index % 8;
-        entry.age = (page - 1) * kHubScriptBloxPageSize + index;
+        entry.age = ageBase + (page - 1) * kHubScriptBloxPageSize + index;
         const std::wstring wideCode = Widen(code);
         std::wstring current;
         for (wchar_t ch : wideCode) {
@@ -2135,25 +2158,24 @@ bool HubThumbCachePath(const std::wstring& cacheDir, const std::wstring& imageUr
 }
 } // namespace
 
-void App::StartHubFetch(const std::wstring& query, bool force) {
+void App::StartHubFetch(bool force) {
     if (hubLoaded.load() && !force)
         return;
     if (hubStop.load())
         return;
     if (hubLoading.exchange(true)) {
-        // A search/refresh landed while the current prefetch is still running:
-        // bump the generation so the in-flight response is discarded, and let
+        // A refresh landed while the current prefetch is still running: bump
+        // the generation so the in-flight responses are discarded, and let
         // RenderHub replay the request once hubLoading clears.
-        hubQuery = query;
         hubGeneration.fetch_add(1);
         hubReloadPending.store(true);
         Invalidate();
         return;
     }
-    hubQuery = query;
     const int generation = hubGeneration.fetch_add(1) + 1;
     hubReloadPending.store(false);
     hubLastFailTick.store(0);
+    hubTotalTarget.store(0);
     if (hubFetchThread.joinable())
         hubFetchThread.join();
     {
@@ -2163,7 +2185,7 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
     if (!hubThumbThread.joinable())
         hubThumbThread = std::thread([this]() { HubThumbWorker(); });
     std::shared_ptr<LoaderShared> state = shared;
-    hubFetchThread = std::thread([this, state, query, generation]() {
+    hubFetchThread = std::thread([this, state, generation]() {
         auto stopped = [this, generation]() {
             return hubStop.load() || hubGeneration.load() != generation;
         };
@@ -2176,20 +2198,20 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
                 state->log.add(level, line);
         };
         try {
-            const std::string narrowQuery = Narrow(query);
-            auto makeUrl = [&narrowQuery](int page) -> std::wstring {
-                std::wstring url;
-                if (narrowQuery.empty())
-                    url = L"https://scriptblox.com/api/script/fetch?page=";
-                else
-                    url = L"https://scriptblox.com/api/script/search?q=" +
-                          Widen(UrlEncodeUtf8(narrowQuery)) + L"&page=";
-                return url + std::to_wstring(page) + L"&max=" + std::to_wstring(kHubScriptBloxPageSize);
+            constexpr int kWindowCount = static_cast<int>(std::size(kHubSortWindows));
+            auto makeUrl = [](int window, int page) -> std::wstring {
+                std::wstring url = L"https://scriptblox.com/api/script/fetch?page=" + std::to_wstring(page) +
+                                   L"&max=" + std::to_wstring(kHubScriptBloxPageSize);
+                if (window >= 0 && window < kWindowCount && kHubSortWindows[window].sortBy) {
+                    url += L"&sortBy=" + std::wstring(kHubSortWindows[window].sortBy) + L"&order=" +
+                           kHubSortWindows[window].order;
+                }
+                return url;
             };
             const std::wstring cacheDir = HubThumbCacheDir();
 
             // Thumbnails are queued on demand for cards that enter the viewport,
-            // not for all 10k prefetched entries (that would be gigabytes of
+            // not for every prefetched entry (that would be gigabytes of
             // downloads); only already-cached files are attached here.
             auto mergePage = [&](std::vector<HubScript>&& entries, bool replace) -> int {
                 const int incoming = static_cast<int>(entries.size());
@@ -2236,7 +2258,7 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
 
             std::string body;
             std::string error;
-            if (!HttpGetTextHttps(makeUrl(1), body, error)) {
+            if (!HttpGetTextHttps(makeUrl(0, 1), body, error)) {
                 if (stopped()) {
                     abortStale();
                     return;
@@ -2253,7 +2275,7 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
             }
             HubPageData first;
             std::string parseError;
-            if (!ParseHubPage(body, 1, first, parseError)) {
+            if (!ParseHubPage(body, 1, first, parseError, true, 0)) {
                 logTo(LogLevel::Error, parseError + " (keeping current catalog)");
                 hubLastFailTick.store(GetTickCount64());
                 hubLoading.store(false);
@@ -2274,19 +2296,33 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
                 Invalidate();
                 return;
             }
-            const int totalPages =
-                first.totalPages > 0 ? std::min(first.totalPages, kHubScriptBloxMaxPage) : 1;
-            if (mergePage(std::move(first.entries), true) < 0) {
+            const long long catalogEstimate =
+                static_cast<long long>(std::max(1, first.totalPages)) * kHubScriptBloxPageSize;
+            const int targetCount = static_cast<int>(
+                std::clamp<long long>(catalogEstimate, 0, kHubScriptBloxMaxScripts));
+            hubTotalTarget.store(targetCount);
+            const int firstAdded = mergePage(std::move(first.entries), true);
+            if (firstAdded < 0) {
                 abortStale();
                 return;
             }
             hubLoaded.store(true);
 
-            const int lastPage = std::min(totalPages, kHubScriptBloxMaxPage);
-            std::atomic<int> nextPage{2};
+            const int lastPage = std::clamp(first.totalPages > 0 ? first.totalPages : 1, 1,
+                                            kHubScriptBloxWindowPages);
+            // Job 0 (window 0, page 1) was fetched above; the rest of the
+            // windows walk the same bounded page range in different sort
+            // orders, deduping by script id until the reported total is met.
+            const long long totalJobsLL = static_cast<long long>(lastPage) * kWindowCount;
+            const int totalJobs = static_cast<int>(std::min<long long>(totalJobsLL, INT_MAX));
+            std::atomic<int> nextJob{1};
             std::atomic<bool> pageFailed{false};
-            std::atomic<bool> catalogEnded{false};
             std::atomic<int> failedCount{0};
+            std::atomic<int> collected{firstAdded};
+            std::atomic<bool> targetReached{targetCount > 0 && firstAdded >= targetCount};
+            std::atomic<bool> windowEnded[kWindowCount];
+            for (int i = 0; i < kWindowCount; ++i)
+                windowEnded[i].store(false);
             std::mutex failMutex;
             std::string failText;
             auto noteFailure = [&](std::string message) {
@@ -2297,23 +2333,27 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
                 }
                 // A handful of page errors is survivable (the rest of the
                 // catalog still prefetches); a storm means the network is down.
-                if (failedCount.fetch_add(1) + 1 >= 5)
+                if (failedCount.fetch_add(1) + 1 >= kHubFailureStormThreshold)
                     pageFailed.store(true);
             };
             auto worker = [&]() {
                 for (;;) {
-                    if (stopped() || pageFailed.load() || catalogEnded.load())
+                    if (stopped() || pageFailed.load() || targetReached.load())
                         return;
-                    const int page = nextPage.fetch_add(1);
-                    if (page > lastPage)
+                    const int job = nextJob.fetch_add(1);
+                    if (job >= totalJobs)
                         return;
+                    const int window = job / lastPage;
+                    const int page = job % lastPage + 1;
+                    if (window >= kWindowCount || windowEnded[window].load())
+                        continue;
                     std::string pageBody;
                     std::string pageError;
                     bool fetched = false;
                     for (int attempt = 0; attempt < 2; ++attempt) {
-                        if (stopped() || pageFailed.load())
+                        if (stopped() || pageFailed.load() || targetReached.load())
                             return;
-                        if (HttpGetTextHttps(makeUrl(page), pageBody, pageError)) {
+                        if (HttpGetTextHttps(makeUrl(window, page), pageBody, pageError)) {
                             fetched = true;
                             break;
                         }
@@ -2322,30 +2362,40 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
                     }
                     if (!fetched) {
                         if (!stopped())
-                            noteFailure("page " + std::to_string(page) + " failed: " + pageError);
+                            noteFailure("window " + std::to_string(window) + " page " +
+                                        std::to_string(page) + " failed: " + pageError);
                         continue;
                     }
                     if (stopped() || pageFailed.load())
                         return;
                     HubPageData data;
                     std::string perr;
-                    if (!ParseHubPage(pageBody, page, data, perr)) {
-                        noteFailure("page " + std::to_string(page) + ": " + perr);
+                    const int ageBase = window * lastPage * kHubScriptBloxPageSize;
+                    if (!ParseHubPage(pageBody, page, data, perr, false, ageBase)) {
+                        noteFailure("window " + std::to_string(window) + " page " +
+                                    std::to_string(page) + ": " + perr);
                         continue;
                     }
                     if (data.scriptsArrayEmpty) {
-                        catalogEnded.store(true);
-                        return;
-                    }
-                    if (data.entries.empty()) {
-                        noteFailure("page " + std::to_string(page) + " returned no usable scripts");
+                        windowEnded[window].store(true);
                         continue;
                     }
-                    if (mergePage(std::move(data.entries), false) < 0)
+                    if (data.entries.empty()) {
+                        noteFailure("window " + std::to_string(window) + " page " +
+                                    std::to_string(page) + " returned no usable scripts");
+                        continue;
+                    }
+                    const int added = mergePage(std::move(data.entries), false);
+                    if (added < 0)
                         return;
+                    if (added > 0) {
+                        const int now = collected.fetch_add(added) + added;
+                        if (targetCount > 0 && now >= targetCount)
+                            targetReached.store(true);
+                    }
                 }
             };
-            const int workerCount = std::max(0, std::min(kHubScriptBloxWorkers, lastPage - 1));
+            const int workerCount = std::max(0, std::min(kHubScriptBloxWorkers, totalJobs - 1));
             std::vector<std::thread> workers;
             workers.reserve(static_cast<size_t>(workerCount));
             for (int i = 0; i < workerCount; ++i)
@@ -2372,7 +2422,8 @@ void App::StartHubFetch(const std::wstring& query, bool force) {
             }
             if (failure.empty()) {
                 logTo(LogLevel::Info, "Script Hub: loaded " + std::to_string(total) +
-                                          " scripts from ScriptBlox");
+                                          " scripts from ScriptBlox (API total ~" +
+                                          std::to_string(targetCount) + ")");
             } else {
                 logTo(LogLevel::Warn, "Script Hub: loaded " + std::to_string(total) +
                                           " scripts from ScriptBlox (" +

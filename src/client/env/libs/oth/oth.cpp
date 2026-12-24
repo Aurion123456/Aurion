@@ -58,6 +58,8 @@ struct TrampolineCallState
     bool changedTls = false;
     uint64_t oldTlsIdentity = 0;
     uint64_t oldTlsCaps = 0;
+    uint64_t newTlsIdentity = 0;
+    uint64_t newTlsCaps = 0;
     bool requestedGameThread = false;
     bool hasFakeFrames = false;
 };
@@ -79,6 +81,56 @@ bool TryGetFakeFrame(lua_State* L, int level, std::string& outName, int& outLine
     if (outFuncRef)
         *outFuncRef = it->second[idx].funcRef;
     return true;
+}
+
+// Plain helpers: MSVC forbids SEH in functions that own unwinding objects.
+static bool TryRestoreTrampolineTlsPair(uint64_t expectedId, uint64_t expectedCaps,
+                                        uint64_t restoreId, uint64_t restoreCaps)
+{
+    if (!Offsets::RobloxThread::IdentityPtr)
+        return false;
+    __try
+    {
+        const uintptr_t identityPtr =
+            Roblox::GetIdentityStruct(*reinterpret_cast<uintptr_t*>(Offsets::RobloxThread::IdentityPtr));
+        if (!identityPtr)
+            return false;
+        // Only undo our own write; a sticky executor guard may have raised the
+        // pair again since the trampoline set it.
+        const uint64_t curId = *reinterpret_cast<uint64_t*>(identityPtr);
+        const uint64_t curCaps = *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities);
+        if (curId != expectedId || curCaps != expectedCaps)
+            return false;
+        *reinterpret_cast<uint64_t*>(identityPtr) = restoreId;
+        *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) = restoreCaps;
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
+static bool TryWriteTrampolineTlsPair(uint64_t newId, uint64_t newCaps, uint64_t& oldId, uint64_t& oldCaps)
+{
+    if (!Offsets::RobloxThread::IdentityPtr)
+        return false;
+    __try
+    {
+        const uintptr_t identityPtr =
+            Roblox::GetIdentityStruct(*reinterpret_cast<uintptr_t*>(Offsets::RobloxThread::IdentityPtr));
+        if (!identityPtr)
+            return false;
+        oldId = *reinterpret_cast<uint64_t*>(identityPtr);
+        oldCaps = *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities);
+        *reinterpret_cast<uint64_t*>(identityPtr) = newId;
+        *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) = newCaps;
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
 }
 
 static void CleanupTrampolineCallState(lua_State* L, TrampolineCallState& st)
@@ -136,15 +188,7 @@ static void CleanupTrampolineCallState(lua_State* L, TrampolineCallState& st)
         st.identityThread->userdata->Capabilities = st.oldIdentityCaps;
     }
     if (st.changedTls)
-    {
-        const uintptr_t identityPtr =
-            Roblox::GetIdentityStruct(*reinterpret_cast<uintptr_t*>(Offsets::RobloxThread::IdentityPtr));
-        if (identityPtr)
-        {
-            *reinterpret_cast<uint64_t*>(identityPtr) = st.oldTlsIdentity;
-            *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) = st.oldTlsCaps;
-        }
-    }
+        TryRestoreTrampolineTlsPair(st.newTlsIdentity, st.newTlsCaps, st.oldTlsIdentity, st.oldTlsCaps);
 }
 
 static int tc_cont(lua_State* L, int status)
@@ -1357,17 +1401,10 @@ int tc(lua_State* L)
                                    : (0xFFFFFFFFFFFFFF00ULL | Roblox::GetCapabilities(&requestedIdentity));
         st.changedIdentity = true;
 
-        const uintptr_t identityPtr =
-            Roblox::GetIdentityStruct(*reinterpret_cast<uintptr_t*>(Offsets::RobloxThread::IdentityPtr));
-        if (identityPtr)
-        {
-            st.oldTlsIdentity = *reinterpret_cast<uint64_t*>(identityPtr);
-            st.oldTlsCaps = *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities);
-            *reinterpret_cast<uint64_t*>(identityPtr) = static_cast<uint64_t>(requestedIdentity);
-            *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) =
-                st.identityThread->userdata->Capabilities;
-            st.changedTls = true;
-        }
+        st.newTlsIdentity = static_cast<uint64_t>(requestedIdentity);
+        st.newTlsCaps = st.identityThread->userdata->Capabilities;
+        st.changedTls = TryWriteTrampolineTlsPair(st.newTlsIdentity, st.newTlsCaps, st.oldTlsIdentity,
+                                                  st.oldTlsCaps);
     }
 
     st.execThread = targetThread ? targetThread : L;

@@ -659,6 +659,7 @@ static bool PopBuiltinPcallFrameIfMatch(lua_State* L, int ciDepth)
 }
 
 inline int HookCDispatcher(lua_State* L);
+inline int NewCClosureDispatcher(lua_State* L);
 static const char* strip_error_location(const char* msg, size_t len, size_t& outLen);
 
 static void ThrowFormattedDispatcherError(lua_State* L)
@@ -683,7 +684,9 @@ static void ThrowFormattedDispatcherError(lua_State* L)
             std::shared_lock<std::shared_mutex> lk(NewCClosureMutex);
             isWrapped = WrappedClosures.contains(cur);
         }
-        const bool isNewCC = cur && cur->isC && !isHookedTarget && cur->c.f != HookCDispatcher && isWrapped;
+        const bool isNewCC = cur && cur->isC && !isHookedTarget &&
+                             (cur->c.f == NewCClosureDispatcher ||
+                              (isWrapped && cur->c.f != HookCDispatcher));
         if (isNewCC)
         {
             lua_pushlstring(L, stripped, strippedLen);
@@ -759,17 +762,8 @@ struct BuiltinPcallDepthGuard
     }
 };
 
-static inline int call_referenced_function(lua_State* L, int ref, bool allowBuiltinPcall = true)
+static inline int call_stack_function(lua_State* L, bool allowBuiltinPcall = true)
 {
-    lua_checkstack(L, 3);
-    lua_getref(L, ref);
-    if (!lua_isfunction(L, -1))
-    {
-        luaL_error(L, ("hookfunction: referenced value is not a function"));
-    }
-
-    lua_insert(L, 1);
-
     Closure* pcallCl = (allowBuiltinPcall && t_inBuiltinPcall == 0 && L->global) ? L->global->builtinPcall : nullptr;
     if (pcallCl)
     {
@@ -814,6 +808,19 @@ static inline int call_referenced_function(lua_State* L, int ref, bool allowBuil
 
     luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
     return finish_yieldable_call(L);
+}
+
+static inline int call_referenced_function(lua_State* L, int ref, bool allowBuiltinPcall = true)
+{
+    lua_checkstack(L, 3);
+    lua_getref(L, ref);
+    if (!lua_isfunction(L, -1))
+    {
+        luaL_error(L, ("hookfunction: referenced value is not a function"));
+    }
+
+    lua_insert(L, 1);
+    return call_stack_function(L, allowBuiltinPcall);
 }
 
 Closure* clone_closure(lua_State* L, Closure* source)
@@ -982,6 +989,17 @@ static inline int call_hook_body(lua_State* L, int reference, bool namecall)
     return result;
 }
 
+static inline int call_hook_body_on_stack(lua_State* L, bool namecall)
+{
+    Closure* current = curr_func(L);
+    if (namecall)
+        BeginNamecallFrame(L, current);
+    const int result = call_stack_function(L);
+    if (namecall && result != C_CALL_YIELD)
+        EndNamecallFrame(L);
+    return result;
+}
+
 void SetPreserveFrameIdentity(Closure* target, bool value)
 {
     if (!target)
@@ -1032,6 +1050,19 @@ inline int NewCClosureDispatcher(lua_State* L)
     }
     if (fnRef == LUA_NOREF)
     {
+        // A wrapper installed into a shared metatable survives environment
+        // resets that clear NewCClosureRefs; its upvalue 0 still holds the
+        // wrapped Lua closure strongly, so dispatch from there instead of
+        // killing every later namecall/property access through the wrapper.
+        if (current && current->isC && current->nupvalues > 0 && ttisfunction(&current->c.upvals[0]))
+        {
+            lua_checkstack(L, 3);
+            luaC_threadbarrier(L);
+            setobj2s(L, L->top, &current->c.upvals[0]);
+            incr_top(L);
+            lua_insert(L, 1);
+            return call_hook_body_on_stack(L, info.found && info.namecall);
+        }
         luaL_error(L, ("newcclosure: missing wrapped function"));
     }
 
@@ -2036,6 +2067,17 @@ int getwrappedoriginal(lua_State* L)
 
     if (ref == LUA_NOREF)
     {
+        // Registry resets clear NewCClosureRefs while wrapper closures stay
+        // reachable. Only a real dispatcher carries the wrapped closure in
+        // upvalue 0; arbitrary C closures must not leak their first upvalue.
+        if (closure->isC && closure->c.f == NewCClosureDispatcher && closure->nupvalues > 0 &&
+            ttisfunction(&closure->c.upvals[0]))
+        {
+            luaC_threadbarrier(L);
+            setobj2s(L, L->top, &closure->c.upvals[0]);
+            incr_top(L);
+            return 1;
+        }
         lua_pushnil(L);
         return 1;
     }

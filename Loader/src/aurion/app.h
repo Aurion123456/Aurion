@@ -267,7 +267,7 @@ struct App {
     std::atomic<bool> hubLoading{false};
     std::atomic<bool> hubStop{false};
     std::thread hubFetchThread;
-    std::wstring hubQuery;
+    std::atomic<int> hubTotalTarget{0};
     std::atomic<bool> hubReloadPending{false};
     std::atomic<unsigned long long> hubLastFailTick{0};
     std::atomic<int> hubGeneration{0};
@@ -437,7 +437,7 @@ struct App {
     void StartDiscordRpc();
     void StopDiscordRpc();
     void DiscordRpcLoop(std::shared_ptr<LoaderShared> state);
-    void StartHubFetch(const std::wstring& query = {}, bool force = false);
+    void StartHubFetch(bool force = false);
     void StopHubFetch();
     void HubThumbWorker();
     void QueueHubThumbnails(const std::vector<int>& indices);

@@ -360,6 +360,8 @@ namespace RobloxThread
 {
 const uintptr_t IdentityPtr = ClientOffsets::RobloxThread::IdentityPtr;
 const uintptr_t GetTlsPointer = ClientOffsets::RobloxThread::GetTlsPointer;
+const uintptr_t IdentityStructCapabilityResolver =
+    ClientOffsets::RobloxThread::IdentityStructCapabilityResolver;
 } // namespace RobloxThread
 
 namespace Scheduler

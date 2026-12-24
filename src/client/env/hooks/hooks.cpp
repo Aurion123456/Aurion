@@ -14,6 +14,7 @@
 #include <nlohmann/json.hpp>
 
 #include <atomic>
+#include <cstdarg>
 #include <cstdio>
 #include <cstring>
 #include <filesystem>
@@ -784,9 +785,11 @@ static bool push_executor_method(lua_State* L, std::string_view key)
     if (!lua_isfunction(L, -1))
     {
         lua_pop(L, 1);
-        lua_Continuation cont = (function == module::core::environment::c_http::http_get)
-                                    ? module::core::environment::c_http::http_get_cont
-                                    : nullptr;
+        lua_Continuation cont = nullptr;
+        if (function == module::core::environment::c_http::http_get)
+            cont = module::core::environment::c_http::http_get_cont;
+        else if (function == module::core::environment::c_http::http_post)
+            cont = module::core::environment::c_http::http_post_cont;
         lua_pushcclosurek(L, function, debugName, 0, cont);
         lua_pushvalue(L, -1);
         lua_rawsetfield(L, LUA_REGISTRYINDEX, registryKey);
@@ -870,6 +873,31 @@ static bool SafeReadIdentityPair(uintptr_t addr, uintptr_t& id, uintptr_t& caps)
     }
 }
 
+// Maximum capability word for identity 8. CoreGui/RobloxGui resolution also
+// reads bit 25; MaxCapabilities already carries every bit, but OR it
+// explicitly so a future narrowing of Max cannot silently drop CoreGui.
+static constexpr uint64_t kCoreGuiCapabilityBit = 0x02000000ULL;
+
+// One writer for the engine's per-thread identity struct. A nonzero resolver
+// at +0x30 recomputes capabilities on the next engine check and can replace
+// the word written here, so the raise clears it; caps become authoritative.
+static bool WriteExecutorIdentityPair(uintptr_t identityPtr, uint64_t identity, uint64_t caps)
+{
+    if (!identityPtr)
+        return false;
+    __try
+    {
+        *reinterpret_cast<uint64_t*>(identityPtr) = identity;
+        *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) = caps;
+        *reinterpret_cast<uint64_t*>(identityPtr + Offsets::RobloxThread::IdentityStructCapabilityResolver) = 0;
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+        return false;
+    }
+}
+
 struct TlsGuardFrameState
 {
     uintptr_t ptr = 0;
@@ -883,20 +911,9 @@ static thread_local uint64_t g_tlsGuardSeqCounter = 0;
 
 void ResetStaleTlsGuards()
 {
-    if (g_tlsGuardDepth <= 0)
-        return;
-    const TlsGuardFrameState bottom = g_tlsGuardStack[0];
-    __try
-    {
-        if (bottom.ptr)
-        {
-            *reinterpret_cast<uint64_t*>(bottom.ptr) = bottom.id;
-            *reinterpret_cast<uint64_t*>(bottom.ptr + Offsets::Capabilities::Capabilities) = bottom.caps;
-        }
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-    }
+    // Guards are sticky now: a skipped destructor (longjmp across the guard)
+    // leaves the executor pair in place instead of a lower one, so only the
+    // bookkeeping needs clearing at the frame boundary.
     g_tlsGuardDepth = 0;
 }
 
@@ -907,14 +924,17 @@ struct ScopedExecutorTlsCapabilities
     uint64_t oldTlsCaps = 0;
     uint64_t activeTlsId = 0;
     uint64_t activeTlsCaps = 0;
-    bool needsRestore = false;
+    bool raised = false;
+    bool frameRecorded = false;
     uint64_t frameSeq = 0;
 
-    explicit ScopedExecutorTlsCapabilities(lua_State* L)
+    explicit ScopedExecutorTlsCapabilities(lua_State* state) : L(state)
     {
-        // Inside a fired game handler we deliberately restored the game's TLS
+        if (!L)
+            return;
+        // Inside a fired game handler we deliberately lowered the game's TLS
         // identity; don't re-raise it until the handler returns/yields out.
-        if (Shared::SignalFireDepth > 0 || !L || !L->userdata)
+        if (Shared::SignalFireDepth > 0 || !L->userdata)
             return;
 
         auto* data = static_cast<RobloxExtraSpace*>(L->userdata);
@@ -932,38 +952,40 @@ struct ScopedExecutorTlsCapabilities
         oldTlsId = static_cast<uint64_t>(probeId);
         oldTlsCaps = static_cast<uint64_t>(probeCaps);
         const uint64_t targetId = static_cast<uint64_t>(data->Identity);
-        const uint64_t targetCaps = static_cast<uint64_t>(data->Capabilities);
+        const uint64_t targetCaps = static_cast<uint64_t>(data->Capabilities) | kCoreGuiCapabilityBit;
         activeTlsId = oldTlsId;
         activeTlsCaps = oldTlsCaps;
         if (oldTlsId != targetId || oldTlsCaps != targetCaps)
         {
-            *reinterpret_cast<uint64_t*>(identityPtr) = targetId;
-            *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) = targetCaps;
-            activeTlsId = targetId;
-            activeTlsCaps = targetCaps;
-            needsRestore = true;
-            if (g_tlsGuardDepth < 32)
+            if (WriteExecutorIdentityPair(identityPtr, targetId, targetCaps))
             {
-                frameSeq = ++g_tlsGuardSeqCounter;
-                g_tlsGuardStack[g_tlsGuardDepth++] = {identityPtr, oldTlsId, oldTlsCaps, frameSeq};
+                activeTlsId = targetId;
+                activeTlsCaps = targetCaps;
+                raised = true;
+                if (g_tlsGuardDepth < 32)
+                {
+                    frameSeq = ++g_tlsGuardSeqCounter;
+                    g_tlsGuardStack[g_tlsGuardDepth++] = {identityPtr, oldTlsId, oldTlsCaps, frameSeq};
+                    frameRecorded = true;
+                }
             }
         }
     }
 
     ~ScopedExecutorTlsCapabilities()
     {
+        // Sticky raise: the thread stays at executor identity for the rest of
+        // this engine time slice. Restoring the pre-hook pair here reopened a
+        // low-identity window between hooks where engine capability checks
+        // (Instance resolution, C API calls) failed on resumed threads.
+        // stepHook restores the game pair at the end of the drain instead.
         const bool onStack =
-            frameSeq != 0 && g_tlsGuardDepth > 0 && g_tlsGuardStack[g_tlsGuardDepth - 1].seq == frameSeq;
+            frameRecorded && g_tlsGuardDepth > 0 && g_tlsGuardStack[g_tlsGuardDepth - 1].seq == frameSeq;
         if (onStack)
             --g_tlsGuardDepth;
-        // Skip the direct restore when this frame was already reset by
-        // ResetStaleTlsGuards (its saved values were applied then).
-        if (needsRestore && identityPtr && (onStack || frameSeq == 0))
-        {
-            *reinterpret_cast<uint64_t*>(identityPtr) = oldTlsId;
-            *reinterpret_cast<uint64_t*>(identityPtr + Offsets::Capabilities::Capabilities) = oldTlsCaps;
-        }
+        (void)raised;
     }
+    lua_State* L = nullptr;
 };
 
 static bool SafeReadPtr(uintptr_t addr, uintptr_t& out)
@@ -2059,10 +2081,7 @@ static int newindex_hook_body(lua_State* L, ScopedExecutorTlsCapabilities& tlsGu
             auto* data = L->userdata ? static_cast<RobloxExtraSpace*>(L->userdata) : nullptr;
             const uint32_t savedExtraId = data ? data->Identity : 0;
             const uint64_t savedExtraCaps = data ? data->Capabilities : 0;
-
-            *reinterpret_cast<uint64_t*>(tlsGuard.identityPtr) = Shared::SavedTlsIdentity;
-            *reinterpret_cast<uint64_t*>(tlsGuard.identityPtr + Offsets::Capabilities::Capabilities) =
-                Shared::SavedTlsCaps;
+            WriteExecutorIdentityPair(tlsGuard.identityPtr, Shared::SavedTlsIdentity, Shared::SavedTlsCaps);
             if (data)
             {
                 data->Identity = static_cast<uint32_t>(Shared::SavedTlsIdentity);
@@ -2072,8 +2091,7 @@ static int newindex_hook_body(lua_State* L, ScopedExecutorTlsCapabilities& tlsGu
             std::string err;
             const bool ok = TryCallOriginalNewIndexProtected(L, 1, 2, 3, &err);
 
-            *reinterpret_cast<uint64_t*>(tlsGuard.identityPtr) = curId;
-            *reinterpret_cast<uint64_t*>(tlsGuard.identityPtr + Offsets::Capabilities::Capabilities) = curCaps;
+            WriteExecutorIdentityPair(tlsGuard.identityPtr, curId, curCaps);
             if (data)
             {
                 data->Identity = savedExtraId;
@@ -2187,6 +2205,30 @@ static int DispatchTrackedInvoke(lua_State* L, DeferredLuaError& error)
     for (int i = 0; i < argc + 1; ++i)
         lua_remove(L, 1);
     return nres;
+}
+
+// Direct namecall runs on the VM's yieldable path without pushing its own
+// C frame, so luaD_callint sees a Lua caller and cannot detect that the call
+// is yieldable. Mirror luaD_callint's continuation-bearing caller window
+// when the current thread is yieldable (and luaD_callint will not do it
+// itself); on yield the callee's own continuation stays on its CallInfo for
+// the VM to resume.
+static int call_namecall_closure(lua_State* L)
+{
+    const bool yieldable = lua_isyieldable(L);
+    bool outerHasCont = false;
+    if (L->ci != L->base_ci && L->ci->func && ttisfunction(L->ci->func))
+    {
+        Closure* ccl = clvalue(L->ci->func);
+        outerHasCont = ccl->isC && ccl->c.cont != nullptr;
+    }
+    const bool openedWindow = yieldable && !outerHasCont;
+    if (openedWindow)
+        ++L->baseCcalls;
+    luaD_callint(L, L->base, LUA_MULTRET, yieldable);
+    if (openedWindow)
+        --L->baseCcalls;
+    return Closures::finish_yieldable_call(L);
 }
 
 static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
@@ -2410,25 +2452,14 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
 
         if (push_executor_method(L, key))
         {
-            Closure* method = clvalue(luaA_toobject(L, -1));
-            bool isHooked = false;
-            {
-                std::shared_lock<std::shared_mutex> lk(Closures::HookRecordsMutex);
-                isHooked = Closures::HookRecords.contains(method);
-            }
-            if (isHooked)
-            {
-                lua_insert(L, 1);
-                luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-                return Closures::finish_yieldable_call(L);
-            }
-            lua_pop(L, 1);
+            // Always invoke the registered C closure, never the raw function
+            // pointer: a direct call loses the callinfo that carries
+            // http_get_cont, so after a resumed yield the engine's sentinel
+            // error pair leaks to the script instead of raising a Lua error.
+            lua_insert(L, 1);
+            return call_namecall_closure(L);
         }
-        if (key == "HttpGet" || key == "HttpGetAsync")
-            return module::core::environment::c_http::http_get(L);
-        else if (key == "HttpPost" || key == "HttpPostAsync")
-            return module::core::environment::c_http::http_post(L);
-        else if (key == "GetObjects" || key == "GetObjectsAsync")
+        if (key == "GetObjects" || key == "GetObjectsAsync")
             return Miscellaneous::GetObjects(L);
         else if (key == "BindToRenderStep")
         {
@@ -2469,8 +2500,7 @@ static int namecall_hook_body(lua_State* L, DeferredLuaError& error)
         if (isHooked)
         {
             lua_insert(L, 1);
-            luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-            return Closures::finish_yieldable_call(L);
+            return call_namecall_closure(L);
         }
     }
     lua_pop(L, 1);

@@ -124,6 +124,7 @@ struct c_http
     static void check_http_error(lua_State* L, int status);
     static int http_get_cont(lua_State* L, int status);
     static int http_post(lua_State* L);
+    static int http_post_cont(lua_State* L, int status);
     static int request(lua_State* L);
 
     static void register_lib(lua_State* L);

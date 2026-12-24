@@ -171,38 +171,24 @@ void DrawThumbArt(Gfx& g, const RectF& r, const HubScript& s) {
 }
 
 void DrawThumbBadges(Gfx& g, const RectF& thumb, const HubScript& s) {
-    const float by = thumb.top + 6.0f;
-    const float limit = thumb.right - 6.0f;
+    // Quiet corner chips for the two attributes that affect launching
+    // (verified / key). Featured is already communicated by its shelf and the
+    // provider name by the card's tag line, so neither is repeated here.
     float bx = thumb.left + 6.0f;
-    // Narrow cards could not fit Featured + Verified + Key + the provider
-    // pill on one line; drop pills that would cross into the provider pill or
-    // the card edge instead of drawing them on top of each other.
-    auto placePill = [&](Icon icon, const wchar_t* label, Color fg, Color bg, Color border) {
-        const float width = 8.0f + 10.0f + 4.0f + g.MeasureW(label, 10.5f, 600, false) + 9.0f;
-        if (bx + width > limit)
-            return;
-        DrawPillBadge(g, bx, by, icon, label, fg, bg, border);
-        bx += width + 5.0f;
+    const float by = thumb.top + 6.0f;
+    auto chip = [&](Icon icon, const wchar_t* label) {
+        const float tw = g.MeasureW(label, 10.0f, 600, false);
+        const float w = 28.0f + tw;
+        RectF r = R(bx, by, w, 18.0f);
+        g.FillRound(r, 5.0f, Color{ 0.04f, 0.04f, 0.04f, 0.72f });
+        g.StrokeRound(r, 5.0f, Color{ 1.0f, 1.0f, 1.0f, 0.10f }, 1.0f);
+        DrawIcon(g, icon, R(r.left + 7.0f, Cy(r) - 4.5f, 9.0f, 9.0f), Color{ 0.88f, 0.88f, 0.88f, 0.95f }, 1.5f);
+        g.Text(R(r.left + 20.0f, r.top, tw + 4.0f, H(r)), label, 10.0f, Color{ 0.88f, 0.88f, 0.88f, 0.95f }, 600,
+               false, Align::Near, Align::Center);
+        bx += w + 4.0f;
     };
-    if (s.featured)
-        placePill(Icon::Star, L"Featured", Hex(0xEDEDED), Color{ 0.05f, 0.05f, 0.05f, 0.74f }, Color{ 0.9f, 0.9f, 0.9f, 0.30f });
-    if (s.verified)
-        placePill(Icon::Check, L"Verified", Hex(0xD8D8D8), Color{ 0.05f, 0.05f, 0.05f, 0.74f }, Color{ 0.18f, 0.18f, 0.18f, 0.28f });
-    if (s.key && !s.featured)
-        placePill(Icon::Key, L"Key", Hex(0xBDBDBD), Color{ 0.05f, 0.05f, 0.05f, 0.78f }, Color{ 0.26f, 0.26f, 0.26f, 0.32f });
-    // ScriptBlox-backed entries carry a provider pill in the bottom-right
-    // corner so it never collides with the status pills top-left. Rscripts
-    // cards are not ScriptBlox and must not be mislabelled.
-    if (s.source == L"ScriptBlox") {
-        const std::wstring srcTag = L"ScriptBlox.com";
-        const float tw = g.MeasureW(srcTag, 9.0f, 500, false);
-        const float sw = tw + 26.0f;
-        RectF sr = R(thumb.right - sw - 6.0f, thumb.bottom - 22.0f, sw, 16.0f);
-        g.FillRound(sr, 8.0f, Color{ 0.03f, 0.03f, 0.03f, 0.72f });
-        g.StrokeRound(sr, 8.0f, Color{ 1.0f, 1.0f, 1.0f, 0.12f }, 1.0f);
-        DrawIcon(g, Icon::Bolt, R(sr.left + 6, Cy(sr) - 5, 10, 10), Color{ 0.92f, 0.92f, 0.92f, 0.95f }, 1.6f);
-        g.Text(R(sr.left + 18, sr.top, tw + 4, 16), srcTag, 9.0f, Color{ 0.92f, 0.92f, 0.92f, 0.86f }, 500, false, Align::Near, Align::Center);
-    }
+    if (s.verified) chip(Icon::Check, L"Verified");
+    if (s.key) chip(Icon::Key, L"Key");
 }
 
 std::wstring GroupDigits(int n) {
@@ -224,10 +210,10 @@ std::wstring GroupDigits(int n) {
 // =====================================================================
 
 void App::RenderHub(Gfx& g) {
-    // A search/refresh requested while a fetch was in flight is replayed
-    // here once the stale worker has cleared hubLoading.
+    // A refresh requested while a fetch is in flight is replayed once the
+    // stale worker has cleared hubLoading.
     if (!hubLoading.load() && hubReloadPending.exchange(false))
-        StartHubFetch(hubQuery, true);
+        StartHubFetch(true);
     std::unique_lock<std::mutex> hubLock(hubMutex);
     std::vector<int> thumbIndices;
     float left = AppLeft(*this);
@@ -237,21 +223,29 @@ void App::RenderHub(Gfx& g) {
     float sideX = winW - sideW; // catalogue sidebar docked on the right
     float contentR = sideX;
 
-    // Mirror the Home shell: flat canvas stage on the left, explorer-dark
-    // sidebar on the right, separated by a hairline.
+    const wchar_t* srcNames[5] = { L"Saved", L"Rscripts", L"ScriptBlox", L"RobloxScripts", L"HaxHell" };
+    const wchar_t* curSrc = srcNames[std::clamp(hubSource, 0, 4)];
+
+    // Flat Home-style canvas on the left, explorer-dark sidebar on the right.
     g.FillRect(R(left, top, contentR - left, bottom - top), Col::GlassCanvas);
     g.FillRect(R(sideX, top, sideW, bottom - top), Col::GlassSide);
     g.FillRect(R(sideX - 1.0f, top, 1.0f, bottom - top), Col::GlassLine);
 
     // ---------------- sidebar ----------------
-    // Quiet rail: sentence-case section labels, one-line rows, toggles for
-    // filters and a segmented sort control. No filler copy, no radio list.
-    const float sx = sideX + 20.0f;
+    // Same typography and row rhythm as the Home explorer: tracked uppercase
+    // section labels, 28px rows, active-row chip + accent bar, checkbox
+    // filters instead of generic switch toggles.
+    g.PushClip(R(sideX, top, sideW, bottom - top));
+    const float rowL = sideX + 6.0f;
+    const float rowW = sideW - 13.0f;
     auto sectionLabel = [&](float y, const wchar_t* label) {
-        g.Text(R(sx, y, sideW - 40.0f, 16.0f), label, 11.0f, Hex(0x767676), 600, false, Align::Near, Align::Center);
+        g.TextSpaced(R(sideX + 12.0f, y, sideW - 24.0f, 22.0f), label, 10.5f, Hex(0x8A8A8A), 600, 0.09f,
+                     Align::Near, Align::Center);
     };
-    auto divider = [&](float y) {
-        g.FillRect(R(sideX + 16.0f, y, sideW - 32.0f, 1.0f), Col::Line);
+    auto hairline = [&](float& y) {
+        y += 6.0f;
+        g.FillRect(R(sideX + 12.0f, y, sideW - 24.0f, 1.0f), Col::GlassLineSoft);
+        y += 10.0f;
     };
 
     struct SrcDef { const wchar_t* name; Icon icon; };
@@ -276,71 +270,77 @@ void App::RenderHub(Gfx& g) {
     }
     for (int i = 0; i < 5; ++i) srcCounts[i] = hubSourceCounts[i];
 
-    float sy = top + 18.0f;
-    sectionLabel(sy, L"Sources");
-    sy += 22.0f;
+    float sy = top + 14.0f;
+    sectionLabel(sy, L"SOURCES");
+    sy += 24.0f;
     for (int i = 0; i < 5; ++i) {
-        RectF r = R(sideX + 8.0f, sy, sideW - 16.0f, 31.0f);
+        RectF row = R(rowL, sy, rowW, 28.0f);
         bool active = hubSource == i;
-        bool hot = Hover(r);
+        bool hot = Hover(row);
         if (active) {
-            g.FillRound(r, 8.0f, Col::Chip);
-            g.StrokeRound(r, 8.0f, Col::GlassLineSoft, 1.0f);
+            g.FillRound(row, 6.0f, Col::ChipActive);
+            g.FillRound(R(row.left, row.top + 5.0f, 2.2f, H(row) - 10.0f), 1.1f, Col::Text);
         } else if (hot) {
-            g.FillRound(r, 8.0f, Color{ 1.0f, 1.0f, 1.0f, 0.035f });
+            g.FillRound(row, 6.0f, Col::Chip);
         }
-        Color ic = active ? Col::Text : (hot ? Hex(0xC8C8C8) : Hex(0x8A8A8A));
-        DrawIcon(g, sources[i].icon, R(r.left + 12, Cy(r) - 7, 14, 14), ic, 1.55f);
-        g.Text(R(r.left + 34, r.top, 130, H(r)), sources[i].name, 12.0f,
-               active ? Col::Text : (hot ? Hex(0xDCDCDC) : Hex(0xB4B4B4)), active ? 600 : 400, false, Align::Near, Align::Center);
-        g.Text(R(r.right - 64, r.top, 52, H(r)), std::to_wstring(srcCounts[i]), 11.0f,
-               active ? Hex(0x9A9A9A) : Hex(0x6C6C6C), 400, false, Align::Far, Align::Center);
-        AddHit(ActHubSource, i, r);
-        sy += 32.0f;
+        Color ic = active ? Col::Text : (hot ? Hex(0xDCDCDC) : Hex(0x848484));
+        DrawIcon(g, sources[i].icon, R(row.left + 10.0f, Cy(row) - 6.0f, 12.0f, 12.0f), ic, 1.5f);
+        g.Text(R(row.left + 28.0f, row.top, W(row) - 84.0f, H(row)), sources[i].name, 12.5f,
+               active ? Col::Text : (hot ? Hex(0xE2E2E2) : Hex(0xB8B8B8)), active ? 600 : 400, false,
+               Align::Near, Align::Center, true);
+        g.Text(R(row.right - 66.0f, row.top, 54.0f, H(row)), GroupDigits(srcCounts[i]), 11.0f,
+               active ? Hex(0xA8A8A8) : Hex(0x6E6E6E), 400, false, Align::Far, Align::Center);
+        AddHit(ActHubSource, i, row);
+        sy += 30.0f;
     }
 
-    sy += 8.0f;
-    divider(sy);
-    sy += 14.0f;
-    sectionLabel(sy, L"Filters");
-    sy += 22.0f;
+    hairline(sy);
+    sectionLabel(sy, L"FILTERS");
+    sy += 24.0f;
     const wchar_t* filterNames[3] = { L"Verified only", L"No key system", L"Not patched" };
     bool filterOn[3] = { hubVerifiedOnly, hubNoKey, hubNotPatched };
     for (int i = 0; i < 3; ++i) {
-        RectF r = R(sideX + 8.0f, sy, sideW - 16.0f, 30.0f);
-        bool hot = Hover(r);
-        if (hot) g.FillRound(r, 7.0f, Color{ 1.0f, 1.0f, 1.0f, 0.03f });
-        g.Text(R(r.left + 12, r.top, 140, H(r)), filterNames[i], 12.0f,
-               filterOn[i] ? Col::Text : Hex(0xB4B4B4), filterOn[i] ? 500 : 400, false, Align::Near, Align::Center);
-        DrawToggle(g, R(r.right - 12.0f - 28.0f, Cy(r) - 8.0f, 28.0f, 16.0f), filterOn[i]);
-        AddHit(ActHubFilter, i, r);
-        sy += 31.0f;
+        RectF row = R(rowL, sy, rowW, 28.0f);
+        bool hot = Hover(row);
+        if (hot) g.FillRound(row, 6.0f, Col::Chip);
+        RectF cb = R(row.left + 10.0f, Cy(row) - 7.0f, 14.0f, 14.0f);
+        if (filterOn[i]) {
+            g.FillRound(cb, 4.0f, Col::Text);
+            DrawIcon(g, Icon::Check, R(cb.left + 2.0f, cb.top + 2.0f, 10.0f, 10.0f), Hex(0x121212), 1.8f);
+        } else {
+            g.FillRound(cb, 4.0f, Color{ 0.0f, 0.0f, 0.0f, 0.10f });
+            g.StrokeRound(cb, 4.0f, Hex(0x4A4A4A), 1.2f);
+        }
+        g.Text(R(row.left + 31.0f, row.top, W(row) - 40.0f, H(row)), filterNames[i], 12.5f,
+               filterOn[i] ? Hex(0xDCDCDC) : (hot ? Hex(0xCFCFCF) : Hex(0xA8A8A8)), 400, false,
+               Align::Near, Align::Center, true);
+        AddHit(ActHubFilter, i, row);
+        sy += 30.0f;
     }
 
-    sy += 7.0f;
-    divider(sy);
-    sy += 14.0f;
-    sectionLabel(sy, L"Sort");
-    sy += 22.0f;
+    hairline(sy);
+    sectionLabel(sy, L"SORT");
+    sy += 24.0f;
     const wchar_t* sortNames[3] = { L"Latest", L"Views", L"Likes" };
-    RectF sortR = R(sideX + 16.0f, sy, sideW - 32.0f, 32.0f);
-    g.FillRound(sortR, 9.0f, Color{ 0.0f, 0.0f, 0.0f, 0.16f });
-    g.StrokeRound(sortR, 9.0f, Col::GlassLineSoft, 1.0f);
-    const float sortCellW = (W(sortR) - 6.0f) / 3.0f;
     for (int i = 0; i < 3; ++i) {
-        RectF cell = R(sortR.left + 3.0f + sortCellW * static_cast<float>(i), sortR.top + 3.0f, sortCellW, 26.0f);
+        RectF row = R(rowL, sy, rowW, 28.0f);
         bool active = hubSort == i;
-        bool hot = Hover(cell);
-        if (active) g.FillRound(cell, 6.5f, Col::Chip);
-        else if (hot) g.FillRound(cell, 6.5f, Color{ 1.0f, 1.0f, 1.0f, 0.035f });
-        g.Text(cell, sortNames[i], 11.0f, active ? Col::Text : (hot ? Hex(0xC8C8C8) : Hex(0x8A8A8A)),
-               active ? 600 : 400, false, Align::Center, Align::Center);
-        AddHit(ActHubSort, i, cell);
+        bool hot = Hover(row);
+        if (active) {
+            g.FillRound(row, 6.0f, Col::ChipActive);
+            g.FillRound(R(row.left, row.top + 5.0f, 2.2f, H(row) - 10.0f), 1.1f, Col::Text);
+        } else if (hot) {
+            g.FillRound(row, 6.0f, Col::Chip);
+        }
+        g.Text(R(row.left + 28.0f, row.top, W(row) - 36.0f, H(row)), sortNames[i], 12.5f,
+               active ? Col::Text : (hot ? Hex(0xE2E2E2) : Hex(0xB8B8B8)), active ? 600 : 400, false,
+               Align::Near, Align::Center);
+        AddHit(ActHubSort, i, row);
+        sy += 30.0f;
     }
+    g.PopClip();
 
     // ---------------- filter catalog ----------------
-    static const wchar_t* srcNames[5] = { L"Saved", L"Rscripts", L"ScriptBlox", L"RobloxScripts", L"HaxHell" };
-    const std::wstring& curSrc = srcNames[std::clamp(hubSource, 0, 4)];
     const int filterBits = (hubVerifiedOnly ? 1 : 0) | (hubNoKey ? 2 : 0) | (hubNotPatched ? 4 : 0);
     if (hubListVersion != hubCatalogVersion || hubListSource != hubSource || hubListSort != hubSort ||
         hubListFilterBits != filterBits || hubListSearchValue != hubSearch) {
@@ -360,12 +360,16 @@ void App::RenderHub(Gfx& g) {
             }
             list.push_back(static_cast<int>(i));
         }
-        std::stable_sort(list.begin(), list.end(), [&](int a, int b) {
+        std::sort(list.begin(), list.end(), [&](int a, int b) {
             const HubScript& x = hub[static_cast<size_t>(a)];
             const HubScript& y = hub[static_cast<size_t>(b)];
-            if (hubSort == 1) return x.views > y.views;
-            if (hubSort == 2) return x.likes > y.likes;
-            return x.age < y.age;
+            if (hubSort == 1) {
+                if (x.views != y.views) return x.views > y.views;
+            } else if (hubSort == 2) {
+                if (x.likes != y.likes) return x.likes > y.likes;
+            }
+            if (x.age != y.age) return x.age < y.age;
+            return a < b;
         });
         hubFeaturedCache.clear();
         hubRestCache.clear();
@@ -382,190 +386,169 @@ void App::RenderHub(Gfx& g) {
     }
     const std::vector<int>& list = hubListCache;
 
-    // ---------------- top bar (fixed) ----------------
-    float cx = left + 20.0f;
-    RectF backR = R(cx, top + 8, 80, 28);
+    // ---------------- top bar ----------------
+    const float barH = 52.0f;
+    float cx = left + 16.0f;
+    RectF backR = R(cx, top + 10.0f, 78.0f, 32.0f);
     bool backHot = Hover(backR);
-    if (backHot) g.FillRound(backR, 7.0f, Col::ChipHot);
-    g.Text(backR, L"\u2190 Editor", 12.0f, backHot ? Col::Text : Hex(0xC8C8C8), 500, false, Align::Center, Align::Center);
+    if (backHot) g.FillRound(backR, 7.0f, Col::Chip);
+    g.Text(backR, L"\u2190 Editor", 12.0f, backHot ? Col::Text : Hex(0xA8A8A8), 500, false, Align::Center, Align::Center);
     AddHit(ActNavEditor, 0, backR);
 
-    RectF refR = R(contentR - 58, top + 8, 28, 28);
-    bool refHot = Hover(refR);
-    if (refHot) g.FillRound(refR, 7.0f, Col::ChipHot);
-    DrawIcon(g, Icon::Refresh, R(Cx(refR) - 7, Cy(refR) - 7, 14, 14), refHot ? Col::Text : Hex(0x8A8A8A), 1.6f);
-    AddHit(ActHubRefresh, 0, refR);
-
-    const float searchLeft = cx + 88.0f;
-    RectF searchR = R(searchLeft, top + 8, std::max(120.0f, contentR - 180.0f - searchLeft), 28);
-    DrawSearchField(g, hubSearch, std::wstring(L"Search ") + curSrc + L"...", searchR, focus == Focus::HubSearch, 12.5f, true, caretResetTick, true);
+    const float searchLeft = left + 104.0f;
+    RectF searchR = R(searchLeft, top + 10.0f, std::max(140.0f, contentR - 204.0f - searchLeft), 32.0f);
+    DrawSearchField(g, hubSearch, std::wstring(L"Search ") + curSrc + L"...", searchR,
+                    focus == Focus::HubSearch, 12.5f, true, caretResetTick, true);
     AddHit(ActHubSearch, 0, searchR);
     iBeamRects.push_back(searchR);
 
     const bool hubBusy = hubLoading.load();
+    const int hubTarget = hubTotalTarget.load();
     std::wstring countText;
-    if (list.empty() && hubBusy)
+    if (list.empty() && hubBusy) {
         countText = L"Loading\u2026";
-    else
-        countText = std::to_wstring(list.size()) + (list.size() == 1 ? L" result" : L" results");
-    g.Text(R(contentR - 180, top + 8, 112, 28), countText, 11.0f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
+    } else {
+        countText = GroupDigits(static_cast<int>(list.size()));
+        if (hubBusy && hubTarget > 0) countText += L" / " + GroupDigits(hubTarget);
+        else countText += (list.size() == 1 ? L" result" : L" results");
+    }
+    g.Text(R(contentR - 194.0f, top + 10.0f, 140.0f, 32.0f), countText, 11.0f, Hex(0x8A8A8A), 400, false,
+           Align::Far, Align::Center);
+
+    RectF refR = R(contentR - 42.0f, top + 12.0f, 28.0f, 28.0f);
+    bool refHot = Hover(refR);
+    if (refHot) g.FillRound(refR, 7.0f, Col::ChipHot);
+    DrawIcon(g, Icon::Refresh, R(Cx(refR) - 7.0f, Cy(refR) - 7.0f, 14.0f, 14.0f), refHot ? Col::Text : Hex(0x8A8A8A), 1.6f);
+    AddHit(ActHubRefresh, 0, refR);
+    g.FillRect(R(left, top + barH - 1.0f, contentR - left, 1.0f), Col::GlassLineSoft);
 
     // ---------------- scrollable content ----------------
-    RectF view = R(left, top + 48, contentR - left, bottom - top - 48);
+    RectF view = R(left, top + barH, contentR - left, bottom - top - barH);
     g.PushClip(view);
 
-    float panelX = left + 20.0f;
-    float panelW = contentR - panelX - 20.0f;
+    const float panelX = left + 20.0f;
+    const float panelW = contentR - panelX - 20.0f;
+    const float gap = 12.0f;
+    const float cellW = (panelW - gap * 3.0f) / 4.0f;
+    const float thumbH = 140.0f;
+    const float cardH = thumbH + 64.0f;
+    const float rowStep = cardH + 12.0f;
+    const float baseTop = top + barH + 14.0f - hubScroll;
     const std::vector<int>& featured = hubFeaturedCache;
     const std::vector<int>& rest = hubRestCache;
+    const bool hasFeatured = !featured.empty();
 
-    const float baseTop = top + 54.0f - hubScroll;
-    const bool showFeatured = !featured.empty();
-    float panelH = 0.0f;
-    float gridTop = baseTop;
+    auto drawCard = [&](const HubScript& s, int hi, float x, float cardTop) {
+        RectF thumb = R(x, cardTop, cellW, thumbH);
+        DrawThumbArt(g, thumb, s);
+        g.StrokeRound(thumb, 10.0f, Col::GlassLineSoft, 1.0f);
+        DrawThumbBadges(g, thumb, s);
+        RectF card = R(x, cardTop, cellW, cardH);
+        bool over = InRect(ClipTo(card, view), mx, my);
+        float tagY = cardTop + thumbH + 8.0f;
+        g.Text(R(x, tagY, cellW, 15.0f), s.sourceTag, 10.5f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center, true);
+        RectF titleR = R(x, tagY + 16.0f, cellW, 18.0f);
+        g.Text(titleR, s.title, 12.5f, over ? Hex(0xFFFFFF) : Col::Text, 600, false, Align::Near, Align::Center, true);
+        float statY = tagY + 38.0f;
+        DrawIcon(g, Icon::Eye, R(x, statY + 2.0f, 12.0f, 12.0f), Hex(0x8A8A8A), 1.4f);
+        std::wstring views = std::to_wstring(s.views);
+        g.Text(R(x + 16.0f, statY, 64.0f, 16.0f), views, 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center, true);
+        float vw = g.MeasureW(views, 11.0f, 400, false);
+        DrawIcon(g, Icon::Heart, R(x + 22.0f + vw, statY + 2.0f, 12.0f, 12.0f), Hex(0x8A8A8A), 1.4f);
+        g.Text(R(x + 38.0f + vw, statY, 64.0f, 16.0f), std::to_wstring(s.likes), 11.0f, Hex(0x8A8A8A), 400, false,
+               Align::Near, Align::Center, true);
+        RectF copyR = R(x + cellW - 16.0f, statY - 1.0f, 16.0f, 18.0f);
+        RectF playR = R(x + cellW - 38.0f, statY - 1.0f, 16.0f, 18.0f);
+        if (over) {
+            DrawIcon(g, Icon::Play, R(playR.left + 3.0f, statY + 3.0f, 11.0f, 11.0f), Col::Text, 1.4f);
+            DrawIcon(g, Icon::Copy, R(copyR.left + 2.0f, statY + 3.0f, 11.0f, 11.0f), Hex(0xCFCFCF), 1.4f);
+        }
+        AddHit(ActHubPlay, hi, ClipTo(R(x, cardTop, cellW, thumbH), view));
+        AddHit(ActHubPlay, hi, ClipTo(titleR, view));
+        AddHit(ActHubCopy, hi, ClipTo(copyR, view));
+        AddHit(ActHubPlay, hi, ClipTo(playR, view));
+    };
 
-    // The featured shelf only exists when there is something in it: an empty
-    // banner plus placeholder copy was pure filler.
-    if (showFeatured) {
-        panelH = hubFeaturedOpen ? 256.0f : 42.0f;
-        gridTop = baseTop + panelH + 14.0f;
-        RectF panel = R(panelX, baseTop, panelW, panelH);
-        g.FillRound(panel, 12.0f, Col::ChipHot);
-        g.StrokeRound(panel, 12.0f, Col::GlassLine, 1.0f);
-
-        RectF chev = R(panelX + panelW - 34.0f, baseTop + 8.0f, 26.0f, 26.0f);
-        bool chHot = InRect(ClipTo(chev, view), mx, my);
-        if (chHot) g.FillRound(chev, 6.0f, Col::BgActive);
-        g.Text(R(panelX + 16, baseTop + 8, 120, 26), L"Featured", 12.5f, Col::Text, 600, false, Align::Near, Align::Center);
-        float ftw = g.MeasureW(L"Featured", 12.5f, 600, false);
-        g.Text(R(panelX + 24 + ftw, baseTop + 8, 60, 26), std::to_wstring(featured.size()), 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center);
-        DrawIcon(g, hubFeaturedOpen ? Icon::ChevronDown : Icon::ChevronRight, R(Cx(chev) - 6, Cy(chev) - 6, 12, 12),
-                 chHot ? Col::Text : Hex(0x8A8A8A), 1.6f);
-        AddHit(ActHubFeaturedToggle, 0, ClipTo(R(panelX, baseTop, panelW, 42), view));
-
+    float y = baseTop;
+    if (hasFeatured) {
+        RectF fhead = R(panelX, y, panelW, 28.0f);
+        g.TextSpaced(R(panelX, y, 120.0f, 28.0f), L"FEATURED", 10.5f, Hex(0x8A8A8A), 600, 0.09f,
+                     Align::Near, Align::Center);
+        float flw = g.MeasureW(L"FEATURED", 10.5f, 600, false) + 8.0f;
+        g.Text(R(panelX + flw + 10.0f, y, 60.0f, 28.0f), std::to_wstring(featured.size()), 11.0f,
+               Hex(0x6E6E6E), 400, false, Align::Near, Align::Center);
+        RectF chev = R(panelX + panelW - 24.0f, y + 2.0f, 24.0f, 24.0f);
+        bool chHot = InRect(ClipTo(fhead, view), mx, my);
+        if (chHot) g.FillRound(chev, 6.0f, Col::Chip);
+        DrawIcon(g, hubFeaturedOpen ? Icon::ChevronDown : Icon::ChevronRight,
+                 R(Cx(chev) - 6.0f, Cy(chev) - 6.0f, 12.0f, 12.0f), chHot ? Col::Text : Hex(0x8A8A8A), 1.6f);
+        AddHit(ActHubFeaturedToggle, 0, ClipTo(fhead, view));
+        g.FillRect(R(panelX, y + 28.0f, panelW, 1.0f), Col::GlassLineSoft);
+        y += 30.0f;
         if (hubFeaturedOpen) {
-            const float pad = 16.0f, gap = 12.0f;
-            const float fw = (panelW - pad * 2 - gap * 3) / 4.0f;
-            const float fthumbH = 126.0f;
-            const float fy = baseTop + 46.0f;
+            float cardY = y + 12.0f;
             for (size_t i = 0; i < featured.size() && i < 4; ++i) {
                 const int hi = featured[i];
                 thumbIndices.push_back(hi);
-                const HubScript& s = hub[static_cast<size_t>(hi)];
-                const float fx = panelX + pad + static_cast<float>(i) * (fw + gap);
-                RectF thumb = R(fx, fy, fw, fthumbH);
-                DrawThumbArt(g, thumb, s);
-                DrawThumbBadges(g, thumb, s);
-
-                RectF cardHit = ClipTo(R(fx, fy, fw, fthumbH + 68.0f), view);
-                bool over = InRect(cardHit, mx, my);
-
-                float tagY = fy + fthumbH + 8.0f;
-                g.Text(R(fx, tagY, fw, 16), s.sourceTag, 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center, true);
-                g.Text(R(fx, tagY + 17, fw, 18), s.title, 12.0f, over ? Hex(0xFFFFFF) : Col::Text, 600, false, Align::Near, Align::Center, true);
-
-                float statY = tagY + 39.0f;
-                DrawIcon(g, Icon::Eye, R(fx, statY + 2, 12, 12), Hex(0x8A8A8A), 1.4f);
-                std::wstring views = std::to_wstring(s.views);
-                g.Text(R(fx + 16, statY, 70, 16), views, 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center);
-                float vw = g.MeasureW(views, 11.0f, 400, false);
-                DrawIcon(g, Icon::Heart, R(fx + 23 + vw, statY + 2, 12, 12), Hex(0x8A8A8A), 1.4f);
-                g.Text(R(fx + 39 + vw, statY, 70, 16), std::to_wstring(s.likes), 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center);
-
-                RectF copyR = R(fx + fw - 18, statY - 2, 18, 20);
-                RectF playR = R(fx + fw - 42, statY - 2, 18, 20);
-                bool ph = InRect(ClipTo(playR, view), mx, my);
-                bool ch = InRect(ClipTo(copyR, view), mx, my);
-                DrawIcon(g, Icon::Play, R(playR.left + 3, statY + 3, 11, 11), ph ? Col::Text : Hex(0xBDBDBD), 1.4f);
-                DrawIcon(g, Icon::Copy, R(copyR.left + 2, statY + 3, 11, 11), ch ? Col::Text : Hex(0x9A9A9A), 1.4f);
-                AddHit(ActHubPlay, hi, ClipTo(R(fx, fy, fw, fthumbH), view));
-                AddHit(ActHubPlay, hi, ClipTo(R(fx, tagY + 15, fw - 50, 22), view));
-                AddHit(ActHubCopy, hi, ClipTo(copyR, view));
-                AddHit(ActHubPlay, hi, ClipTo(playR, view));
+                drawCard(hub[static_cast<size_t>(hi)], hi, panelX + static_cast<float>(i) * (cellW + gap), cardY);
             }
+            y = cardY + cardH + 10.0f;
+        } else {
+            y += 8.0f;
         }
+        y += 6.0f;
     }
 
-    // ---------------- lower grid ----------------
-    const float cellGap = 12.0f;
-    const float cellW = (panelW - cellGap * 3.0f) / 4.0f;
-    const float thumbH = 150.0f;
-    const float cellH = 236.0f;
-    int rowCount = static_cast<int>((rest.size() + 3) / 4);
-
-    if (list.empty()) {
-        g.Text(R(panelX, gridTop + 8, panelW, 24),
+    float gridTop = y;
+    if (!list.empty()) {
+        g.TextSpaced(R(panelX, y, 160.0f, 28.0f), L"ALL SCRIPTS", 10.5f, Hex(0x8A8A8A), 600, 0.09f,
+                     Align::Near, Align::Center);
+        float alw = g.MeasureW(L"ALL SCRIPTS", 10.5f, 600, false) + 10.0f;
+        g.Text(R(panelX + alw + 10.0f, y, 80.0f, 28.0f), std::to_wstring(rest.size()), 11.0f,
+               Hex(0x6E6E6E), 400, false, Align::Near, Align::Center);
+        g.FillRect(R(panelX, y + 28.0f, panelW, 1.0f), Col::GlassLineSoft);
+        gridTop = y + 40.0f;
+    } else {
+        float ey = y + 46.0f;
+        g.Text(R(panelX, ey, panelW, 24.0f),
                hubBusy ? L"Loading scripts\u2026" : L"No scripts match your search or filters.",
                12.0f, Hex(0x8A8A8A), 400, false, Align::Center, Align::Center);
     }
 
-    // Only materialize cards intersecting the viewport (plus one row of
-    // overscan). Drawing offscreen cards would decode every cached thumbnail
-    // into a D2D bitmap and balloon memory on large ScriptBlox catalogs.
+    const int rowCount = static_cast<int>((rest.size() + 3) / 4);
     if (!rest.empty()) {
         const int firstRow =
-            std::clamp(static_cast<int>(std::floor((view.top - gridTop) / cellH)) - 1, 0, std::max(0, rowCount - 1));
+            std::clamp(static_cast<int>(std::floor((view.top - gridTop) / rowStep)) - 1, 0, std::max(0, rowCount - 1));
         const int lastRow =
-            std::clamp(static_cast<int>(std::floor((view.bottom - gridTop) / cellH)) + 1, 0, std::max(0, rowCount - 1));
+            std::clamp(static_cast<int>(std::floor((view.bottom - gridTop) / rowStep)) + 1, 0, std::max(0, rowCount - 1));
         const size_t kBegin = static_cast<size_t>(firstRow) * 4;
         const size_t kEnd = std::min(rest.size(), static_cast<size_t>(lastRow + 1) * 4);
         for (size_t k = kBegin; k < kEnd; ++k) {
-        const int hi = rest[k];
-        thumbIndices.push_back(hi);
-        const HubScript& s = hub[static_cast<size_t>(hi)];
-        int row = static_cast<int>(k) / 4;
-        int col = static_cast<int>(k) % 4;
-        float x = panelX + col * (cellW + cellGap);
-        float cellTop = gridTop + row * cellH;
-        RectF thumb = R(x, cellTop, cellW, thumbH);
-        DrawThumbArt(g, thumb, s);
-        DrawThumbBadges(g, thumb, s);
-
-        float tagY = cellTop + thumbH + 7.0f;
-        float titleY = tagY + 17.0f;
-        float statY = titleY + 22.0f;
-        RectF titleR = R(x, titleY, cellW, 18);
-        bool over = InRect(ClipTo(R(x, cellTop, cellW, cellH - 14), view), mx, my);
-        g.Text(R(x, tagY, cellW, 16), s.sourceTag, 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center, true);
-        g.Text(titleR, s.title, 12.0f, over ? Hex(0xFFFFFF) : Col::Text, 600, false, Align::Near, Align::Center, true);
-
-        DrawIcon(g, Icon::Eye, R(x, statY + 2, 12, 12), Hex(0x8A8A8A), 1.4f);
-        std::wstring views = std::to_wstring(s.views);
-        g.Text(R(x + 16, statY, 60, 16), views, 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center, true);
-        float vw = g.MeasureW(views, 11.0f, 400, false);
-        DrawIcon(g, Icon::Heart, R(x + 23 + vw, statY + 2, 12, 12), Hex(0x8A8A8A), 1.4f);
-        g.Text(R(x + 39 + vw, statY, 60, 16), std::to_wstring(s.likes), 11.0f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center);
-
-        RectF copyR = R(x + cellW - 18, statY - 2, 18, 20);
-        RectF playR = R(x + cellW - 42, statY - 2, 18, 20);
-        bool ph = InRect(ClipTo(playR, view), mx, my);
-        bool ch = InRect(ClipTo(copyR, view), mx, my);
-        DrawIcon(g, Icon::Play, R(playR.left + 3, statY + 3, 11, 11), ph ? Col::Text : Hex(0xBDBDBD), 1.4f);
-        DrawIcon(g, Icon::Copy, R(copyR.left + 2, statY + 3, 11, 11), ch ? Col::Text : Hex(0x9A9A9A), 1.4f);
-
-        AddHit(ActHubPlay, hi, ClipTo(R(x, cellTop, cellW, thumbH), view));
-        AddHit(ActHubPlay, hi, ClipTo(titleR, view));
-        AddHit(ActHubCopy, hi, ClipTo(copyR, view));
-        AddHit(ActHubPlay, hi, ClipTo(playR, view));
+            const int hi = rest[k];
+            thumbIndices.push_back(hi);
+            const int row = static_cast<int>(k) / 4;
+            const int col = static_cast<int>(k) % 4;
+            drawCard(hub[static_cast<size_t>(hi)], hi, panelX + static_cast<float>(col) * (cellW + gap),
+                     gridTop + static_cast<float>(row) * rowStep);
         }
     }
 
     g.PopClip();
 
     // scroll range + thumb
-    const float featuredBlock = showFeatured ? panelH + 14.0f : 0.0f;
-    float contentH = featuredBlock + (rest.empty() ? 36.0f : rowCount * cellH) + 18.0f;
-    hubMaxScroll = std::max(0.0f, contentH + 6.0f - H(view));
+    const float rowsH = rest.empty() ? 0.0f : static_cast<float>(rowCount) * rowStep - 12.0f;
+    const float contentH = 14.0f + (gridTop - baseTop) + rowsH + 18.0f;
+    hubMaxScroll = std::max(0.0f, contentH - H(view));
     hubScroll = std::clamp(hubScroll, 0.0f, hubMaxScroll);
     if (hubMaxScroll > 1.0f) {
-        float trackH = H(view) - 16.0f;
-        float thumbSize = std::max(36.0f, trackH * (H(view) / (contentH + 6.0f)));
-        float ty = view.top + 8.0f + (trackH - thumbSize) * (hubScroll / hubMaxScroll);
-        g.FillRound(R(contentR - 12, ty, 4.0f, thumbSize), 2.0f, Color{ 0.0f, 0.0f, 0.0f, 0.12f });
+        const float trackH = H(view) - 16.0f;
+        const float thumbSize = std::max(36.0f, trackH * (H(view) / contentH));
+        const float ty = view.top + 8.0f + (trackH - thumbSize) * (hubScroll / hubMaxScroll);
+        g.FillRound(R(contentR - 12.0f, ty, 4.0f, thumbSize), 2.0f, Color{ 0.0f, 0.0f, 0.0f, 0.12f });
     }
 
     // The catalog is prefetched in the background from the first ScriptBlox
-    // fetch, so scrolling never blocks on a 20-at-a-time page request.
+    // fetch, so scrolling never blocks on a page request.
     hubLock.unlock();
     if (!thumbIndices.empty())
         QueueHubThumbnails(thumbIndices);
