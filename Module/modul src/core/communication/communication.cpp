@@ -190,7 +190,7 @@ void TcpServer()
     // per-instance control channel registered by Instances::Initialize().
     g_token = GenerateToken();
     WriteTokenFile(g_token);
-    Health::SetComponent("Communication", true, "listening on localhost:9999");
+    Health::SetComponent("Communication", true, "listening on 127.0.0.1:7799");
     LOGF("Communication", "Listening on %s:%s", ModuleInfo::CommHost, ModuleInfo::CommPort);
 
     while (true)
@@ -227,7 +227,7 @@ void TcpServer()
                 Health::SetComponent("Communication", false, "listener recreate failed: " + error);
                 continue;
             }
-            Health::SetComponent("Communication", true, "listening on localhost:9999");
+            Health::SetComponent("Communication", true, "listening on 127.0.0.1:7799");
             LOGF("Communication", "Listener recreated on %s:%s", ModuleInfo::CommHost, ModuleInfo::CommPort);
             continue;
         }
