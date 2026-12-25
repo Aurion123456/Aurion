@@ -2283,19 +2283,19 @@ void App::OnMouseDown(float x, float y) {
         return;
     }
 
-    if (updateOverlayShown) {
+    if (startupPopup) {
         if (hi >= 0) {
             const Hit& h = hits[static_cast<size_t>(hi)];
-            if (h.action == ActUpdateInstall || h.action == ActUpdateLater || h.action == ActUpdateCopyUrl)
+            if (h.action == ActStartupOk || h.action == ActStartupJoin || h.action == ActStartupCopy)
                 Do(h.action, h.arg);
         }
         return;
     }
 
-    if (startupPopup) {
+    if (updateOverlayShown) {
         if (hi >= 0) {
             const Hit& h = hits[static_cast<size_t>(hi)];
-            if (h.action == ActStartupOk || h.action == ActStartupJoin || h.action == ActStartupCopy)
+            if (h.action == ActUpdateInstall || h.action == ActUpdateLater || h.action == ActUpdateCopyUrl)
                 Do(h.action, h.arg);
         }
         return;

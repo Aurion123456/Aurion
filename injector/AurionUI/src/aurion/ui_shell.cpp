@@ -1675,54 +1675,58 @@ void App::RenderUpdateOverlay(Gfx& g) {
     if (!shared || !shared->updateAvailable.load(std::memory_order_acquire))
         return;
     std::wstring ver;
-    std::wstring url;
     {
         std::lock_guard<std::mutex> lock(shared->updateMutex);
         ver = shared->updateVersion;
-        url = shared->updateUrl;
     }
     const bool ready = shared->updateDownloaded.load(std::memory_order_acquire);
     const bool downloading = shared->updateDownloadRunning.load(std::memory_order_acquire);
 
-    g.FillRect(R(0, 0, winW, winH), Color{ 0.0f, 0.0f, 0.0f, 0.45f });
+    g.FillRect(R(0, 0, winW, winH), Color{ 0.0f, 0.0f, 0.0f, 0.42f });
 
-    const float dlgW = 520.0f;
-    const float dlgH = 236.0f;
+    const float dlgW = 478.0f;
+    const float dlgH = 192.0f;
     float dx = std::round((winW - dlgW) * 0.5f);
     float dy = std::round((winH - dlgH) * 0.5f);
     dy = std::clamp(dy, Metrics::TitleH + 20.0f, std::max(Metrics::TitleH + 20.0f, winH - dlgH - 30.0f));
     RectF dlg = R(dx, dy, dlgW, dlgH);
-    DrawGlassSheet(g, dlg, 14.0f);
+    DrawGlassSheet(g, dlg, 12.0f);
 
-    RectF tile = R(dlg.left + 20, dlg.top + 20, 44, 44);
-    g.FillRound(tile, 11.0f, Col::Accent);
-    DrawIcon(g, Icon::Download, R(tile.left + 9, tile.top + 9, 26, 26), Col::AccentFg, 1.7f);
-    g.Text(R(tile.right + 12, dlg.top + 20, dlgW - 84, 22),
-           ready ? L"Update ready" : L"Update available", 15.5f, Col::Text, 600, false, Align::Near, Align::Center);
-    g.Text(R(tile.right + 12, dlg.top + 42, dlgW - 84, 18),
-           ready ? L"Downloaded — install and relaunch to finish." : L"New version on GitHub — download and relaunch, or later.",
-           12.0f, Hex(0x8E8E8E), 400, false, Align::Near, Align::Center, true);
+    DrawIcon(g, Icon::Download, R(dlg.left + 22, dlg.top + 21, 16, 16), Hex(0xDADADA), 1.6f);
+    g.Text(R(dlg.left + 46, dlg.top + 14, dlgW - 68, 30),
+           ready ? L"Update ready" : L"Update available", 15.0f, Col::Text, 600, false, Align::Near, Align::Center);
 
-    const std::wstring fieldText = downloading
-        ? L"Downloading Aurion v" + ver + L" ..."
-        : (ready ? L"Aurion v" + ver + L" — ready to install" : L"Aurion v" + ver + L" — GitHub release");
-    RectF field = R(dlg.left + 20, dlg.top + 84, dlgW - 40, 44);
-    g.FillRound(field, 9.0f, Color{ 1.0f, 1.0f, 1.0f, 0.035f });
-    g.StrokeRound(field, 9.0f, Col::GlassLine, 1.0f);
-    g.Text(R(field.left + 14, field.top, dlgW - 150, 44), fieldText, 12.5f, Col::Text, 400, false, Align::Near, Align::Center, true);
+    const std::wstring message = downloading
+        ? L"Downloading Aurion v" + ver + L" from GitHub. This will only take a moment."
+        : (ready ? L"Aurion v" + ver + L" has been downloaded. Install it now and Aurion will relaunch on the new version."
+                 : L"A newer version of Aurion (v" + ver + L") is available on GitHub. Download it now, or choose Later.");
     {
-        RectF copyBtn = R(field.right - 78, field.top + 8, 68, 28);
-        bool hot = Hover(copyBtn);
-        g.FillRound(copyBtn, 7.0f, hot ? Hex(0x2A2A2A) : Hex(0x1C1C1C));
-        g.StrokeRound(copyBtn, 7.0f, hot ? Hex(0x4A4A4A) : Hex(0x333333), 1.0f);
-        g.Text(copyBtn, L"Copy", 11.5f, hot ? Col::Text : Hex(0xD0D0D0), 500, false, Align::Center, Align::Center);
-        AddHit(ActUpdateCopyUrl, 0, copyBtn);
+        const float bodyW = dlgW - 46.0f;
+        const float lineH = 19.0f;
+        float ly = dlg.top + 54.0f;
+        std::wstring line;
+        size_t i = 0;
+        while (i < message.size()) {
+            size_t next = message.find(L' ', i);
+            std::wstring word = message.substr(i, next == std::wstring::npos ? std::wstring::npos : next - i);
+            std::wstring candidate = line.empty() ? word : line + L" " + word;
+            if (!line.empty() && g.MeasureW(candidate, 12.5f, 400, false) > bodyW) {
+                g.Text(R(dlg.left + 23, ly, bodyW + 4.0f, lineH + 2.0f), line, 12.5f, Hex(0xBEBEBE), 400, false, Align::Near, Align::Center);
+                ly += lineH;
+                line = word;
+            } else {
+                line = std::move(candidate);
+            }
+            i = next == std::wstring::npos ? message.size() : next + 1;
+        }
+        if (!line.empty())
+            g.Text(R(dlg.left + 23, ly, bodyW + 4.0f, lineH + 2.0f), line, 12.5f, Hex(0xBEBEBE), 400, false, Align::Near, Align::Center);
     }
 
-    const float btnH = 36.0f;
+    const float btnH = 32.0f;
     const float by = dlg.bottom - btnH - 18.0f;
-    RectF download = R(dlg.right - 20 - 132, by, 132, btnH);
-    RectF later = R(download.left - 8 - 96, by, 96, btnH);
+    RectF later = R(dlg.left + 22, by, 86, btnH);
+    RectF download = R(dlg.right - 22 - 104, by, 104, btnH);
     {
         bool hot = Hover(later);
         g.FillRound(later, 8.0f, hot ? Hex(0x2A2A2A) : Hex(0x202020));

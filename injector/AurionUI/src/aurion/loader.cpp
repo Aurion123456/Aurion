@@ -1214,7 +1214,7 @@ void App::PollLoader() {
                     return;
                 }
                 shared->log.add(LogLevel::Warn, "Downloaded update file is missing; staying on this version.");
-            } else if (!updateOverlayShown && !ver.empty() && ver != updateDismissedVersion &&
+            } else if (!updateOverlayShown && !startupPopup && !ver.empty() && ver != updateDismissedVersion &&
                        ver != updateAutoShownFor) {
                 updateOverlayShown = true;
                 updateAutoShownFor = ver;
