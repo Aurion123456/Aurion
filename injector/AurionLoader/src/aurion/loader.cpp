@@ -35,7 +35,7 @@ namespace {
 constexpr const wchar_t* kLoaderVersion = L"1.1.0";
 constexpr DWORD kRefreshIntervalMs = 1500;
 constexpr DWORD kConsolePollIntervalMs = 250;
-constexpr size_t kMaxScriptBytes = 8u * 1024u * 1024u;
+constexpr size_t kMaxScriptBytes = 64u * 1024u * 1024u; // matches module instance cap and the 64 MB file-read cap
 constexpr DWORD kDecompilerLaunchWaitMs = 3000;
 constexpr DWORD kDecompilerPollMs = 50;
 constexpr int kProcessOpenAttempts = 100;
@@ -2719,8 +2719,8 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
     }
     if (script.size() > kMaxScriptBytes) {
         shared->log.add(LogLevel::Error, "Script is " + std::to_string(script.size()) +
-                                             " bytes; the instance protocol caps scripts at 8 MB.");
-        Toast(L"Script is larger than the 8 MB instance limit.");
+                                             " bytes; the instance protocol caps scripts at 64 MB.");
+        Toast(L"Script is larger than the 64 MB instance limit.");
         Invalidate();
         return false;
     }
@@ -2879,7 +2879,7 @@ bool App::OpenScriptFromDialog() {
     SaveConfig(config);
     shared->log.add(LogLevel::Info, "Opened " + Narrow(path) + " (" + std::to_string(text.size()) + " bytes)");
     if (text.size() > kMaxScriptBytes)
-        shared->log.add(LogLevel::Warn, "This script is larger than the 8 MB instance limit and cannot be executed.");
+        shared->log.add(LogLevel::Warn, "This script is larger than the 64 MB instance limit and cannot be executed.");
     Toast(L"Opened " + title);
     Invalidate();
     return true;

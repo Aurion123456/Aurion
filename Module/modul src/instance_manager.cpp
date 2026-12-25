@@ -47,7 +47,7 @@ constexpr uint32_t kRequestMagic = 0x50445831u;  // "PDX1"
 constexpr uint32_t kResponseMagic = 0x50445832u; // "PDR1"
 constexpr uint32_t kCommandExecute = 1u;
 constexpr uint32_t kCommandPing = 2u;
-constexpr uint32_t kMaxPayloadBytes = 8u * 1024u * 1024u;
+constexpr uint32_t kMaxPayloadBytes = 64u * 1024u * 1024u; // matches loader/file-read cap: large pasted scripts (14 MB+) must be sendable
 constexpr uint32_t kMaxMessageBytes = 16u * 1024u;
 constexpr uint32_t kMaxResponseMessageBytes = 64u * 1024u;
 constexpr DWORD kServerRequestTimeoutMs = 5000;
@@ -771,7 +771,7 @@ bool SendExecuteToInstance(const Instances::InstanceInfo& target, const std::str
     if (script.size() > kMaxPayloadBytes)
     {
         outStatus = kStatusFailed;
-        outMessage = "Script exceeds 8 MB limit";
+        outMessage = "Script exceeds 64 MB limit";
         return false;
     }
 
@@ -1006,7 +1006,7 @@ void HandleControlConnectionImpl(ManagerState* state, SOCKET client)
     }
     if (payloadLength > kMaxPayloadBytes)
     {
-        SendControlResponse(client, requestId, kStatusFailed, "Script exceeds 8 MB limit");
+        SendControlResponse(client, requestId, kStatusFailed, "Script exceeds 64 MB limit");
         return;
     }
 

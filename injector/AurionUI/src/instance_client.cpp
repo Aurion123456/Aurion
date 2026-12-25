@@ -24,7 +24,7 @@ constexpr uint32_t kRequestMagic = 0x50445831u;  // "PDX1"
 constexpr uint32_t kResponseMagic = 0x50445832u; // "PDR1"
 constexpr uint32_t kCommandExecute = 1u;
 constexpr uint32_t kCommandPing = 2u;
-constexpr size_t kMaxPayloadBytes = 8u * 1024u * 1024u;
+constexpr size_t kMaxPayloadBytes = 64u * 1024u * 1024u; // matches module cap + 64 MB script file-read cap
 constexpr size_t kMaxResponseMessageBytes = 64u * 1024u;
 constexpr size_t kMaxRegistryFileBytes = 64u * 1024u;
 constexpr size_t kMaxRegistryFiles = 1024;
@@ -607,7 +607,7 @@ ControlResult ExecuteOnInstance(const InstanceRecord& instance, const std::strin
     if (script.size() > kMaxPayloadBytes)
     {
         result.outcome = ControlOutcome::Failed;
-        result.message = "Script exceeds the 8 MB instance limit";
+        result.message = "Script exceeds the 64 MB instance limit";
         return result;
     }
 
@@ -652,7 +652,7 @@ bool SendLegacyScript(const std::string& script, std::string& error)
     }
     if (script.size() > kMaxPayloadBytes)
     {
-        error = "Script exceeds the 8 MB limit";
+        error = "Script exceeds the 64 MB limit";
         return false;
     }
 

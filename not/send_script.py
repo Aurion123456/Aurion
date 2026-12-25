@@ -42,8 +42,8 @@ def send(script: str, host: str = "127.0.0.1", port: int = 7799, timeout: float 
     data = script.encode("utf-8")
     if not data:
         raise SystemExit("script is empty")
-    if len(data) > 8 * 1024 * 1024:
-        raise SystemExit("script too large (>8MB)")
+    if len(data) > 64 * 1024 * 1024:
+        raise SystemExit("script too large (>64MB)")
     if token is None:
         token = read_token()
 

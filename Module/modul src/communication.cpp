@@ -18,7 +18,7 @@ namespace
 // 32 hex characters, written next to the crash logs so only this user's tools
 // can find it. The console/libcurl path is deliberately not used.
 constexpr size_t kTokenBytes = 32;
-constexpr uint32_t kMaxPayloadBytes = 8u * 1024u * 1024u;
+constexpr uint32_t kMaxPayloadBytes = 64u * 1024u * 1024u; // matches loader/file-read cap
 constexpr DWORD kClientTimeoutMs = 3000;
 constexpr int kMaxConcurrentConnections = 16;
 
