@@ -1478,8 +1478,9 @@ bool FindReleaseAsset(const std::string& body, const std::string& exeName, std::
     const size_t assets = body.find("\"assets\"");
     if (assets == std::string::npos)
         return false;
-    const std::string nameKey = "\"name\": \"" + exeName + "\"";
-    const size_t m = body.find(nameKey, assets);
+    size_t m = body.find("\"name\":\"" + exeName + "\"", assets);
+    if (m == std::string::npos)
+        m = body.find("\"name\": \"" + exeName + "\"", assets);
     if (m == std::string::npos)
         return false;
     const size_t windowEnd = std::min(body.size(), m + 6000);
@@ -1572,8 +1573,12 @@ void App::KickUpdateCheckWorker() {
                 state->updateSha256 = assetSha;
                 state->updateAvailable.store(true, std::memory_order_release);
             }
-            if (!hasAsset)
+            if (!hasAsset) {
+                state->log.add(LogLevel::Warn,
+                               "Update v" + Narrow(version) + " found but no " + Narrow(exeName) +
+                                   " asset in the GitHub release; cannot auto-download.");
                 return;
+            }
 
             WIN32_FILE_ATTRIBUTE_DATA attrs{};
             if (assetSize > 0 && GetFileAttributesExW(dest.c_str(), GetFileExInfoStandard, &attrs) &&
@@ -1600,6 +1605,8 @@ void App::KickUpdateCheckWorker() {
                 state->log.add(LogLevel::Warn, "Update download discarded: SHA-256 mismatch.");
                 return;
             }
+            state->log.add(LogLevel::Success,
+                           "Update downloaded: Aurion v" + Narrow(version) + " ready to install.");
             state->updateDownloaded.store(true, std::memory_order_release);
         }).detach();
     } catch (...) {
