@@ -1126,6 +1126,14 @@ void App::Do(int action, int arg) {
         updateOverlayShown = true;
         Invalidate();
         return;
+    case ActVerifyUpdate:
+        updateVerifyPending = true;
+        updateToastShown = false;
+        nextUpdateCheckTick = 0;
+        Toast(L"Checking for updates...");
+        KickUpdateCheckWorker();
+        Invalidate();
+        return;
     case ActUpdateCopyUrl: {
         std::wstring url;
         {

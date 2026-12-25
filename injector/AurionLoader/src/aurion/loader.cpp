@@ -1182,6 +1182,13 @@ void App::PollLoader() {
         nextUpdateCheckTick = now + kUpdateCheckIntervalMs;
         KickUpdateCheckWorker();
     }
+    if (updateVerifyPending && !shared->updateCheckRunning.load(std::memory_order_acquire)) {
+        updateVerifyPending = false;
+        if (!shared->updateAvailable.load(std::memory_order_acquire)) {
+            Toast(L"You're up to date (v" + std::wstring(kLoaderVersion) + L")");
+            changed = true;
+        }
+    }
     if (shared->updateAvailable.load(std::memory_order_acquire)) {
         std::wstring ver;
         std::wstring filePath;

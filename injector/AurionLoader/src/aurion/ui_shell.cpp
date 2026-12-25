@@ -714,6 +714,37 @@ void App::RenderExplorerSidebar(Gfx& g) {
             hitIn(installed ? ActRobloxDelete : ActRobloxDownload, 0, robloxR);
         }
         y += btnH + gap;
+
+        {
+            const bool checking = shared && shared->updateCheckRunning.load(std::memory_order_acquire);
+            const bool downloading = shared && shared->updateDownloadRunning.load(std::memory_order_acquire);
+            std::wstring ver;
+            if (shared) {
+                std::lock_guard<std::mutex> lock(shared->updateMutex);
+                ver = shared->updateVersion;
+            }
+            const bool hasUpdate = shared && shared->updateAvailable.load(std::memory_order_acquire) && !ver.empty();
+            RectF updR = R(left + padX, y, contentW, btnH);
+            const bool busy = checking || downloading;
+            const bool hot = !busy && hoverIn(updR);
+            if (hasUpdate && !busy) {
+                g.FillRound(updR, 7.0f, hot ? Col::Accent : Alpha(Col::Accent, 0.85f));
+                DrawIcon(g, Icon::Download, R(updR.left + 11, Cy(updR) - 6, 12, 12), Col::AccentFg, 1.5f);
+                const std::wstring label = L"Download update v" + ver;
+                g.Text(R(updR.left + 30, updR.top, contentW - 40, H(updR)), label, 11.5f, Col::AccentFg, 600, false, Align::Near, Align::Center);
+                hitIn(ActUpdateInstall, 0, updR);
+            } else {
+                g.FillRound(updR, 7.0f, hot ? Col::ChipHot : Col::Chip);
+                g.StrokeRound(updR, 7.0f, Col::GlassLineSoft, 1.0f);
+                Color c = busy ? Hex(0x5E5E5E) : (hot ? Col::Text : Hex(0xC8C8C8));
+                DrawIcon(g, Icon::History, R(updR.left + 11, Cy(updR) - 6, 12, 12), c, 1.5f);
+                const wchar_t* label = checking ? L"Checking update..." : (downloading ? L"Downloading update..." : L"Verify update");
+                g.Text(R(updR.left + 30, updR.top, contentW - 40, H(updR)), label, 11.5f, c, 500, false, Align::Near, Align::Center);
+                if (!busy)
+                    hitIn(ActVerifyUpdate, 0, updR);
+            }
+        }
+        y += btnH + gap;
     }
 
     g.PopClip();

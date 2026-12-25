@@ -50,7 +50,7 @@ enum Act {
     ActInstanceMenu, ActConsoleSearch, ActAutoToggle,
     ActConfirmCancel, ActConfirmDiscard, ActConfirmSave, ActStartupOk, ActStartupJoin, ActStartupCopy,
     ActExcludeAv, ActExplorerFile, ActExplorerFolder,
-    ActWinPortrait, ActWinLandscape, ActUpdateDownload, ActUpdateInstall, ActUpdateLater, ActUpdateCopyUrl
+    ActWinPortrait, ActWinLandscape, ActUpdateDownload, ActUpdateInstall, ActUpdateLater, ActUpdateCopyUrl, ActVerifyUpdate
 };
 
 struct Hit {
@@ -391,6 +391,7 @@ struct App {
     uint64_t nextRefreshTick = 0;
     uint64_t nextUpdateCheckTick = 0;
     bool updateToastShown = false;
+    bool updateVerifyPending = false;
     bool updateOverlayShown = false;
     bool updateInstallOnReady = false;
     std::wstring updateDismissedVersion;
