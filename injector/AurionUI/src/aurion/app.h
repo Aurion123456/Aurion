@@ -359,6 +359,8 @@ struct App {
         // process/instance/install snapshots here; the UI thread applies
         // them in PollLoader instead of scanning on the message loop.
         std::atomic<bool> refreshRunning{false};
+        std::atomic<uint64_t> refreshGeneration{0};
+        std::atomic<ULONGLONG> refreshStartedTick{0};
         std::mutex refreshMutex;
         std::vector<RobloxProcess> refreshedProcesses;
         std::vector<InstanceRecord> refreshedInstances;
@@ -382,6 +384,7 @@ struct App {
     size_t logRevision = 0;
     bool autoScrollLog = true;
     bool loaderBusyShown = false;
+    int lastInjectStateShown = -1;
     std::atomic<bool> discordRpcStop{false};
     std::thread discordRpcThread;
     HANDLE discordPipe = nullptr;

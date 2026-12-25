@@ -711,6 +711,7 @@ void EnvironmentAPI::initalizeEnvironment(lua_State* L)
     LuaStateProxy::ResetLibraryState();
     Oth::ResetLibrary();
     Websocket::teardown();
+    LOGF("Environment", "initalizeEnvironment: library resets done");
     if (Shared::RobloxPcallRef > LUA_REFNIL && L)
         lua_unref(L, Shared::RobloxPcallRef);
     Shared::RobloxPcallRef = LUA_NOREF;
@@ -718,17 +719,22 @@ void EnvironmentAPI::initalizeEnvironment(lua_State* L)
     if (lua_isfunction(L, -1))
         Shared::RobloxPcallRef = lua_ref(L, -1);
     lua_pop(L, 1);
+    LOGF("Environment", "initalizeEnvironment: pcall ref done");
     ResetState();
+    LOGF("Environment", "initalizeEnvironment: state reset done");
     module::core::environment::c_http::register_lib(LuaState);
     module::core::environment::Crypt::register_lib(LuaState);
     module::core::environment::Input::register_lib(LuaState);
+    LOGF("Environment", "initalizeEnvironment: http/crypt/input done");
     module::core::environment::Debug::register_lib(LuaState);
     module::core::environment::Cache::register_lib(LuaState);
     module::core::environment::Signals::register_lib(LuaState);
     module::core::environment::Script::register_lib(LuaState);
+    LOGF("Environment", "initalizeEnvironment: debug/cache/signals/script done");
     module::core::environment::Drawing::register_lib(LuaState);
     module::core::environment::Closures::register_lib(LuaState);
     module::core::environment::Instance::register_lib(LuaState);
+    LOGF("Environment", "initalizeEnvironment: drawing/closures/instance done");
     module::core::environment::Metatable::register_lib(LuaState);
     module::core::environment::Filesystem::register_lib(LuaState);
     module::core::environment::Miscellaneous::register_lib(LuaState);

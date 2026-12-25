@@ -137,7 +137,7 @@ struct BuiltinPcallFrameItem
 static std::unordered_map<lua_State*, std::vector<BuiltinPcallFrameItem>> g_builtinPcallFrames;
 static std::mutex g_builtinPcallMutex;
 
-void ResetLibraryState()
+void ResetLibraryState(bool releaseRefs)
 {
     {
         std::lock_guard<std::mutex> lk(g_builtinPcallMutex);
@@ -181,6 +181,11 @@ void ResetLibraryState()
             collectRef(entry.second);
         LuaHookDispatcherRefs.clear();
     }
+    // The collections below are mutated by hook dispatch on other threads
+    // (game thread is paused by g_StepHookMutex during Reset, but yield
+    // workers and the render thread are not): hold the hook-write lock for
+    // the whole collect-and-clear sequence.
+    std::lock_guard<std::recursive_mutex> writeLk(g_hookWriteMutex);
     for (const auto& entry : HookedProtos)
     {
         collectRef(entry.second.HookRef);
@@ -234,11 +239,18 @@ void ResetLibraryState()
     HardenedErrorFrames.clear();
     ProtectedClosures.clear();
 
-    lua_State* L = Shared::ExploitThread ? Shared::ExploitThread : Shared::RobloxState;
-    if (L)
+    // releaseRefs=false when the owning global_State is being torn down
+    // (scheduler Reset after a DataModel change): the refs die with that
+    // registry, and lua_unref against a possibly-freed state faults the
+    // whole client. Same rationale as Signals::ResetLibraryState.
+    if (releaseRefs)
     {
-        for (int ref : registryRefs)
-            lua_unref(L, ref);
+        lua_State* L = Shared::ExploitThread ? Shared::ExploitThread : Shared::RobloxState;
+        if (L)
+        {
+            for (int ref : registryRefs)
+                lua_unref(L, ref);
+        }
     }
 }
 

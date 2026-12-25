@@ -109,19 +109,31 @@ std::wstring JoinPath(const std::wstring& base, const std::wstring& leaf)
     return path;
 }
 
-std::wstring SystemTempDirectory() { return JoinPath(WindowsDirectory(), L"Temp"); }
+// Per-user temp (%TEMP%): %WINDIR%\Temp requires elevation, which made
+// staging fail outright for standard-user loaders (inject never reached,
+// no instance ever registered).
+std::wstring SystemTempDirectory()
+{
+    wchar_t buffer[MAX_PATH]{};
+    const DWORD len = GetTempPathW(static_cast<DWORD>(std::size(buffer)), buffer);
+    if (len > 0 && len < std::size(buffer))
+        return std::wstring(buffer, len);
+    return JoinPath(WindowsDirectory(), L"Temp");
+}
 
 // Verified payload cache: auto-downloaded at loader startup, consumed at
 // inject time only when size + SHA-256 match the pins exactly.
-std::wstring CacheDirectory()
+std::wstring LocalAppDataAurionDirectory()
 {
     wchar_t localAppData[MAX_PATH]{};
     const DWORD len =
         GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
     const std::wstring base =
         (len > 0 && len < std::size(localAppData)) ? std::wstring(localAppData, len) : std::wstring(L".");
-    return JoinPath(JoinPath(base, L"Aurion"), L"payloads");
+    return JoinPath(base, L"Aurion");
 }
+
+std::wstring CacheDirectory() { return JoinPath(LocalAppDataAurionDirectory(), L"payloads"); }
 
 std::wstring CachePathFor(const wchar_t* fileName) { return JoinPath(CacheDirectory(), fileName); }
 
@@ -1209,7 +1221,9 @@ void RemoveRuntimeOwnerMarker(const std::wstring& directory)
 }
 } // namespace
 
-std::wstring StagingDirectory() { return JoinPath(WindowsDirectory(), L"System"); }
+// Per-user staging next to the payload cache: %WINDIR%\System needs
+// elevation, so standard-user loaders failed staging before any inject.
+std::wstring StagingDirectory() { return JoinPath(LocalAppDataAurionDirectory(), L"staging"); }
 
 std::wstring StagedPath(const wchar_t* fileName) { return JoinPath(StagingDirectory(), fileName); }
 

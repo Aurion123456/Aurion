@@ -1181,6 +1181,19 @@ void App::PollLoader() {
         // Enumeration (process snapshot, instance registry scan, installed
         // client FS scan) runs on a worker; apply the last completed result
         // here so the UI thread never blocks on it.
+        if (shared->refreshRunning.load(std::memory_order_acquire))
+        {
+            const ULONGLONG startedTick = shared->refreshStartedTick.load(std::memory_order_acquire);
+            if (startedTick != 0 && now - startedTick > 15000)
+            {
+                // Wedged enumeration (e.g. a hung cross-process query):
+                // invalidate its generation and allow a fresh kick.
+                shared->refreshGeneration.fetch_add(1, std::memory_order_acq_rel);
+                shared->refreshRunning.store(false, std::memory_order_release);
+                shared->log.add(LogLevel::Warn, "Instance refresh timed out; restarting enumeration.");
+                changed = true;
+            }
+        }
         KickRefreshWorker();
         ApplyRefreshResults();
         // Only repaint when the visible target lists actually changed; the
@@ -1225,10 +1238,25 @@ void App::PollLoader() {
         }
         nextRefreshTick = now + kRefreshIntervalMs;
     }
-    if (shared->lastInjectState.load() == 0 && (pendingSelectPid != 0 || pendingSelectUntil != 0)) {
-        pendingSelectPid = 0;
-        pendingSelectUntil = 0;
-        changed = true;
+    {
+        const int injectState = shared->lastInjectState.load(std::memory_order_acquire);
+        if (injectState == 0 && lastInjectStateShown != 0)
+        {
+            lastInjectStateShown = 0;
+            const std::string message = LastInjectMessage();
+            if (!message.empty())
+                Toast(Widen(message));
+            changed = true;
+        }
+        else if (injectState != 0)
+        {
+            lastInjectStateShown = injectState;
+        }
+        if (injectState == 0 && (pendingSelectPid != 0 || pendingSelectUntil != 0)) {
+            pendingSelectPid = 0;
+            pendingSelectUntil = 0;
+            changed = true;
+        }
     }
     if (pendingSelectPid != 0 && pendingSelectUntil != 0 && now >= pendingSelectUntil) {
         pendingSelectPid = 0;
@@ -1347,18 +1375,25 @@ void App::ApplyProcessSnapshot(std::vector<RobloxProcess> fresh, std::wstring ro
 void App::KickRefreshWorker() {
     if (!shared || shared->refreshRunning.exchange(true, std::memory_order_acq_rel))
         return;
+    const uint64_t gen = shared->refreshGeneration.load(std::memory_order_acquire);
+    shared->refreshStartedTick.store(GetTickCount64(), std::memory_order_release);
     std::shared_ptr<LoaderShared> state = shared;
     try {
-        std::thread([state]() {
+        std::thread([state, gen]() {
             try {
                 std::vector<RobloxProcess> procs = EnumerateRobloxProcesses();
                 std::vector<InstanceRecord> insts = EnumerateInstances();
                 std::wstring exe = FindInstalledRobloxExe();
                 std::lock_guard<std::mutex> lock(state->refreshMutex);
-                state->refreshedProcesses = std::move(procs);
-                state->refreshedInstances = std::move(insts);
-                state->refreshedRobloxExe = std::move(exe);
-                state->refreshReady = true;
+                // Discard if a synchronous refresh or the watchdog
+                // superseded this enumeration while it was running.
+                if (gen == state->refreshGeneration.load(std::memory_order_acquire))
+                {
+                    state->refreshedProcesses = std::move(procs);
+                    state->refreshedInstances = std::move(insts);
+                    state->refreshedRobloxExe = std::move(exe);
+                    state->refreshReady = true;
+                }
             } catch (...) {
             }
             state->refreshRunning.store(false, std::memory_order_release);
@@ -1391,12 +1426,18 @@ void App::RefreshProcesses() {
         return;
     // Explicit action callers (delete/close guards, manual refresh) need a
     // fresh answer now; enumerate synchronously off the periodic path.
+    // Bump the generation so an older in-flight worker result cannot
+    // overwrite this fresher snapshot when it completes.
+    if (shared)
+        shared->refreshGeneration.fetch_add(1, std::memory_order_acq_rel);
     ApplyProcessSnapshot(EnumerateRobloxProcesses(), FindInstalledRobloxExe());
 }
 
 void App::RefreshInstances() {
     if (ApplyRefreshResults())
         return;
+    if (shared)
+        shared->refreshGeneration.fetch_add(1, std::memory_order_acq_rel);
     ApplyInstanceSnapshot(EnumerateInstances());
 }
 
@@ -1478,6 +1519,12 @@ void App::StartInject(uint32_t pid) {
         Toast(L"PID " + std::to_wstring(pid) + L" is already injected.");
         return;
     }
+    if (!IsProcessElevated()) {
+        shared->log.add(LogLevel::Warn,
+                        "Loader is not elevated: injecting into an elevated (administrator) Roblox process will "
+                        "fail with access denied. Restart the loader as administrator if injection errors.");
+        Toast(L"Not elevated: run the loader as administrator if Roblox is elevated.");
+    }
     if (shared->busy.exchange(true)) return;
     shared->busyKind.store(5);
     shared->lastInjectState.store(-1);
@@ -1519,9 +1566,38 @@ void App::StartInject(uint32_t pid) {
 
             if (result.moduleLoaded)
             {
-                // Cache is single-use: once the module is loaded in the target,
-                // drop %LOCALAPPDATA%\Aurion\payloads so nothing stays on disk.
-                AurionPayload::PurgePayloadCache(progress);
+                // Verify registration before declaring success: attach
+                // returning does not prove the module finished initializing
+                // (its instance registration happens near the end of its
+                // init thread). Poll the registry for this PID.
+                bool registrationVerified = false;
+                for (int attempt = 0; attempt < 60 && !registrationVerified; ++attempt)
+                {
+                    for (const InstanceRecord& inst : EnumerateInstances())
+                    {
+                        if (inst.pid == pid)
+                        {
+                            registrationVerified = true;
+                            break;
+                        }
+                    }
+                    if (!registrationVerified)
+                        Sleep(500);
+                }
+                if (registrationVerified)
+                {
+                    state->log.add(LogLevel::Success, "Instance registered for PID " + std::to_string(pid) + ".");
+                    // Cache is single-use: once the module is loaded in the target,
+                    // drop %LOCALAPPDATA%\Aurion\payloads so nothing stays on disk.
+                    AurionPayload::PurgePayloadCache(progress);
+                }
+                else
+                {
+                    state->log.add(LogLevel::Error,
+                                   "Module loaded into PID " + std::to_string(pid) +
+                                       " but its instance never registered within 30s. Execution will fall back to "
+                                       "the legacy channel; check Logs.log next to Module.dll.");
+                }
             }
 
             bool keepDecompilerForModule = false;
@@ -2686,7 +2762,11 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
                 state->log.add(LogLevel::Success, "Sent " + std::to_string(script.size()) +
                                                       " bytes over the legacy channel (fire-and-forget, no result).");
             else
+            {
                 state->log.add(LogLevel::Error, "Legacy send failed: " + error);
+                state->log.add(LogLevel::Warn,
+                               "Hint: no Module is listening yet - launch Roblox, click Inject (as administrator if needed), then execute again.");
+            }
             state->busyKind.store(0);
             state->busy.store(false);
         }).detach();
@@ -2713,7 +2793,8 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
                     state->log.add(LogLevel::Success, prefix + result.message);
                     break;
                 case ControlOutcome::Queued:
-                    state->log.add(LogLevel::Info, prefix + result.message);
+                    state->log.add(LogLevel::Warn,
+                                   prefix + result.message + " (may still run later; re-sending would duplicate it)");
                     break;
                 case ControlOutcome::Rejected:
                     state->log.add(LogLevel::Warn, prefix + result.message);

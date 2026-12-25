@@ -347,12 +347,11 @@ int Input::messagebox(lua_State* L)
 int Input::isrbxactive(lua_State* L)
 {
     HWND fg = GetForegroundWindow();
-    HWND rbx = FindWindowA(nullptr, ("Roblox"));
-
-    if (!rbx)
-    {
-        rbx = FindWindowA(("WINDOWSCLIENT"), nullptr);
-    }
+    // RobloxWindow picks the largest visible client window; the old
+    // FindWindowA("Roblox") first-match hits small hidden helper windows
+    // titled "Roblox" (see RobloxWindow comment), so isgameactive() read
+    // false even while the game was focused.
+    HWND rbx = RobloxWindow();
 
     bool active = (fg == rbx);
     lua_pushboolean(L, active ? 1 : 0);

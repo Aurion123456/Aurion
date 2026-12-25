@@ -104,7 +104,7 @@ inline const std::unordered_map<std::string, std::unordered_set<std::string>>& R
         add({"LogService"}, {"ExecuteScript"});
         add({"VirtualFileSystem"}, {"ReadAsync", "WriteAsync", "ListAsync"});
         add({"DataModel"}, {"OpenScreenshotsFolder", "OpenVideosFolder", "Load", "PromptAgeCheck"});
-        add({"InsertService"}, {"GetLocalFileContents", "LoadLocalAsset"});
+        add({"InsertService"}, {"GetLocalFileContents"});
         add({"ScriptContext"}, {"AddCoreScriptLocal"});
         add({"AccountService"}, {"GetCredentialsHeaders", "GetDeviceAccessToken", "GetDeviceIntegrityToken",
                                  "GetDeviceIntegrityTokenYield", "MagicLogin"});

@@ -274,8 +274,9 @@ static const std::vector<const char*> blocked_func_names = {
     "WriteAsync",
     "ReadAsync",
     "ListAsync",
-    "LoadLocalAsset",
-    "Load",
+    // LoadLocalAsset intentionally not blocked: scripts fetch it directly
+    // at startup and GetObjects delegates to it; blocking the fetch
+    // hard-failed such scripts where other executors return nil/asset.
     "ReportChatAbuse",
     "ReportAvatarAbuse",
     "SetPermissions",
@@ -1572,24 +1573,52 @@ int namecall_hook(lua_State* L)
 
 static int namecall_cont(lua_State* L, int status)
 {
+    // Mirror the entry sync: resumes driven by executor workers otherwise
+    // run the rest of the call under the resumer's TLS identity.
+    sync_executor_tls_capabilities(L);
+    bool matched = false;
+    bool strip = false;
     int savedNargs = 0;
     {
         std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
         const uint64_t key = MakeNamecallYieldKey(L);
         auto it = g_namecallYieldNargs.find(key);
+        if (it == g_namecallYieldNargs.end())
+        {
+            // Depth diverged between entry and resume (nested wrapper
+            // frames, e.g. a hub-installed Lua __namecall around this hook):
+            // fall back to this thread's only pending entry instead of
+            // abandoning the strip. A thread can only be suspended at one
+            // yield at a time, so the thread-only match is unambiguous.
+            constexpr uint64_t kThreadMask = (1ULL << 48) - 1;
+            const uint64_t threadPart = key & kThreadMask;
+            for (auto itr = g_namecallYieldNargs.begin(); itr != g_namecallYieldNargs.end(); ++itr)
+            {
+                if ((itr->first & kThreadMask) == threadPart)
+                {
+                    it = itr;
+                    break;
+                }
+            }
+        }
         if (it != g_namecallYieldNargs.end())
         {
             // Entries from a previous state generation are stale (their
             // thread died yielded and a new thread reused the address):
             // discard instead of inheriting a wrong nargs.
-            if (it->second.generation == Shared::StateGeneration.load(std::memory_order_acquire) &&
-                it->second.stripArgs)
+            if (it->second.generation == Shared::StateGeneration.load(std::memory_order_acquire))
+            {
+                matched = true;
+                strip = it->second.stripArgs;
                 savedNargs = it->second.nargs;
+            }
             g_namecallYieldNargs.erase(it);
         }
     }
     module::core::environment::c_http::check_http_error(L, status);
     const int top = lua_gettop(L);
+    if (!matched || !strip)
+        return top;
     return (top > savedNargs) ? (top - savedNargs) : 0;
 }
 
@@ -1732,8 +1761,12 @@ void initialize_hooks(lua_State* L)
         if (original_namecall == nullptr)
             original_namecall = namecall_closure->c.f;
         namecall_closure->c.f = namecall_hook;
-        if (namecall_closure->c.cont == nullptr)
-            namecall_closure->c.cont = namecall_cont;
+        // Always pair our entry hook with our continuation: keeping a
+        // pre-existing native cont resumes yields through native layout
+        // assumptions and shifts yielded returns (self+args leak into the
+        // results), which corrupts return-value-dependent calls such as
+        // seed InvokeServer in combat remotes.
+        namecall_closure->c.cont = namecall_cont;
     }
     lua_pop(L, 1);
 

@@ -19,6 +19,8 @@ std::string CompileScriptTracked(std::string Source, int optimizationLevel, Comp
 void ExecuteBytecode(lua_State* L, const std::string& Bytecode, const CompileInfo& compile = {});
 Result ExecuteBytecodeDetailed(lua_State* L, const std::string& Bytecode, const CompileInfo& compile = {});
 void ExecuteScript(lua_State* L, std::string Script);
+void ExecuteBytecodeDetailedInto(lua_State* L, const std::string& Bytecode, const CompileInfo& compile, Result* out);
+void ExecuteScriptMove(lua_State* L, std::string* Script);
 void RecordYield(lua_State* L);
 void ResetPerfState();
 int LuaGetPerf(lua_State* L);

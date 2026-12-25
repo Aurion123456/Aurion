@@ -608,6 +608,19 @@ void Execution::ExecuteScript(lua_State* L, std::string Script)
     ExecuteBytecode(L, Bytecode, info);
 }
 
+void Execution::ExecuteBytecodeDetailedInto(lua_State* L, const std::string& Bytecode, const CompileInfo& compile,
+                                            Result* out)
+{
+    if (out)
+        *out = ExecuteBytecodeDetailed(L, Bytecode, compile);
+}
+
+void Execution::ExecuteScriptMove(lua_State* L, std::string* Script)
+{
+    if (Script)
+        ExecuteScript(L, std::move(*Script));
+}
+
 void Execution::RecordYield(lua_State* L)
 {
     std::lock_guard<std::mutex> lock(g_perfMutex);

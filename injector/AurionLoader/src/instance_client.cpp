@@ -27,7 +27,7 @@ constexpr uint32_t kCommandPing = 2u;
 constexpr size_t kMaxPayloadBytes = 8u * 1024u * 1024u;
 constexpr size_t kMaxResponseMessageBytes = 64u * 1024u;
 constexpr size_t kMaxRegistryFileBytes = 64u * 1024u;
-constexpr size_t kMaxRegistryFiles = 256;
+constexpr size_t kMaxRegistryFiles = 1024;
 constexpr DWORD kConnectTimeoutMs = 2500;
 constexpr DWORD kIoTimeoutMs = 14000;
 constexpr DWORD kSendTimeoutMs = 5000;
@@ -244,14 +244,25 @@ bool ParseRegistration(const std::string& content, InstanceRecord& out)
     info.port = static_cast<uint16_t>(port);
     info.token = JsonText(json, "token");
     info.createdMs = ParseDecimalU64(JsonText(json, "created_ms"));
-    info.processStart = ParseHexU64(JsonText(json, "process_start"));
+    if (json.contains("process_start"))
+    {
+        const auto& psJson = json["process_start"];
+        if (psJson.is_number_unsigned())
+            info.processStart = psJson.get<uint64_t>();
+        else if (psJson.is_number_integer())
+            info.processStart = static_cast<uint64_t>(psJson.get<int64_t>());
+        else
+            info.processStart = ParseHexU64(JsonText(json, "process_start"));
+    }
     info.username = JsonText(json, "username");
     info.placeId = JsonText(json, "place_id");
     info.jobId = JsonText(json, "job_id");
     info.version = JsonText(json, "version");
 
-    if (info.id.empty() || info.id.size() > 128 || info.pid == 0 || info.token.size() != kTokenLength ||
-        info.createdMs == 0 || info.processStart == 0)
+    // createdMs/processStart may legitimately be 0 ("unknown"): the alive
+    // check already skips the PID-reuse comparison for a 0 stamp, so don't
+    // silently drop otherwise-valid registrations over them.
+    if (info.id.empty() || info.id.size() > 128 || info.pid == 0 || info.token.size() != kTokenLength)
         return false;
     out = std::move(info);
     return true;

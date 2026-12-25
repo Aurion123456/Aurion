@@ -387,6 +387,56 @@ static void InvokeExecutionCallback(const Execution::ResultCallback& Callback, c
     }
 }
 
+// Per-request SEH wrappers (POD frames only): one faulting script must
+// not lose the rest of the drained batch or strand its callback.
+static bool SafeExecuteBytecode(lua_State* L, const std::string* bytecode, const Execution::CompileInfo* compile)
+{
+    __try
+    {
+        Execution::ExecuteBytecode(L, *bytecode, *compile);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    return false;
+}
+
+static bool SafeExecuteBytecodeDetailed(lua_State* L, const std::string* bytecode,
+                                        const Execution::CompileInfo* compile, Execution::Result* out)
+{
+    __try
+    {
+        Execution::ExecuteBytecodeDetailedInto(L, *bytecode, *compile, out);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    return false;
+}
+
+static bool SafeExecuteScript(lua_State* L, std::string* script)
+{
+    __try
+    {
+        Execution::ExecuteScriptMove(L, script);
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    return false;
+}
+
+static Execution::Result MakeFailedResult(const char* message)
+{
+    Execution::Result result;
+    result.code = Execution::ResultCode::RuntimeFailed;
+    result.error = message;
+    return result;
+}
+
 // Whole queue per tick: handing out one script per step made a batch of N
 // scripts cost N frames before the last one even loaded.
 static void DrainExecutionQueue(lua_State* L)
@@ -410,21 +460,28 @@ static void DrainExecutionQueue(lua_State* L)
     for (auto& Request : PendingBytecode)
     {
         if (Request.Bytecode.empty())
+        {
+            if (Request.Callback)
+                Completions.emplace_back(std::move(Request.Callback), MakeFailedResult("empty bytecode"));
             continue;
+        }
         if (!Request.Callback)
         {
-            Execution::ExecuteBytecode(L, Request.Bytecode, Request.Compile);
+            if (!SafeExecuteBytecode(L, &Request.Bytecode, &Request.Compile))
+                ReportSchedulerError("Execution faulted (isolated)");
         }
         else
         {
-            Execution::Result Result = Execution::ExecuteBytecodeDetailed(L, Request.Bytecode, Request.Compile);
+            Execution::Result Result{};
+            if (!SafeExecuteBytecodeDetailed(L, &Request.Bytecode, &Request.Compile, &Result))
+                Result = MakeFailedResult("exception during execution");
             Completions.emplace_back(std::move(Request.Callback), std::move(Result));
         }
     }
     for (std::string& Script : PendingSource)
     {
-        if (!Script.empty())
-            Execution::ExecuteScript(L, std::move(Script));
+        if (!Script.empty() && !SafeExecuteScript(L, &Script))
+            ReportSchedulerError("Script execution faulted (isolated)");
     }
     for (auto& Completion : Completions)
         InvokeExecutionCallback(Completion.first, Completion.second);
@@ -904,7 +961,7 @@ void Reset(const char* Reason = "unknown")
     Websocket::teardown();
     Drawing::ResetLibraryState();
     Luaui::ResetLibraryState(Shared::ExploitThread);
-    Closures::ResetLibraryState();
+    Closures::ResetLibraryState(false);
     Signals::ResetLibraryState();
     Reflection::ResetLibraryState();
     LuaStateProxy::ResetLibraryState();
@@ -918,6 +975,11 @@ void Reset(const char* Reason = "unknown")
     Shared::RobloxState = nullptr;
     Shared::ScriptContext = 0;
     g_RequireScriptContext = 0;
+    // The pcall ref belonged to the dying state's registry: drop it without
+    // lua_unref. initalizeEnvironment re-creates it on the new thread;
+    // unref'ing the stale ref number against the new registry faults there
+    // and locked the whole step hook after a teleport.
+    Shared::RobloxPcallRef = LUA_NOREF;
 
     {
         std::lock_guard<std::mutex> lock(Shared::YieldQueueMutex);
@@ -1251,28 +1313,55 @@ static bool InitializeGame()
     }
 }
 
-static bool ExecuteGameImpl()
+// Per-phase SEH isolation: a recurring fault in an early phase must not
+// starve later phases (notably Yielding::RunYield, which resumes yielded
+// scripts) for every subsequent step.
+static bool RunPhaseGuarded(void (*fn)())
 {
-    g_StepPhase.store("DrainExecutionQueue", std::memory_order_release);
-    DrainExecutionQueue(Shared::ExploitThread);
+    __try
+    {
+        fn();
+        return true;
+    }
+    __except (EXCEPTION_EXECUTE_HANDLER)
+    {
+    }
+    return false;
+}
 
+static void PhaseDrainExecutionQueue()
+{
+    DrainExecutionQueue(Shared::ExploitThread);
+}
+
+static void PhaseDelayedFires()
+{
     // Burst-paced delayed signal fires (internal queue, one drain/frame).
     // Also resets the per-step immediate-fire counter in Signals; without
     // this drain the delayed queue grows unbounded and no fire dispatches.
-    g_StepPhase.store("DelayedFires", std::memory_order_release);
     Signals::ProcessDelayedFires(Shared::ExploitThread);
+}
 
+static void PhaseRunPendingCallbacks()
+{
     // UI callbacks are queued by the render thread and run here, on the thread
     // that owns the Lua state.
-    g_StepPhase.store("RunPendingCallbacks", std::memory_order_release);
     module::core::graphics::ui::c_ui::run_pending_callbacks(Shared::ExploitThread);
+}
 
+static void PhaseLuauiRender()
+{
     // Immediate-mode ImGui: the Lua callback rebuilds this frame's widgets.
     Luaui::run_on_render(Shared::ExploitThread);
+}
 
-    g_StepPhase.store("DrawingImmediate::Render", std::memory_order_release);
+static void PhaseDrawingImmediateRender()
+{
     DrawingImmediate::Render(Shared::ExploitThread);
-    g_StepPhase.store("Raknet", std::memory_order_release);
+}
+
+static void PhaseRaknet()
+{
     if (FeatureGates::RaknetEnabled() || FeatureGates::NetEnabled())
     {
         if (!Raknet::hooked)
@@ -1285,24 +1374,39 @@ static bool ExecuteGameImpl()
                              task_scheduler::GetJobByTypeName(ClientOffsets::RakNet::JobNameRecv, 0));
         Raknet::ProcessCallbacks(Shared::ExploitThread);
     }
+}
+
+static void PhaseRemoteSpyTick()
+{
     RemoteSpy::Tick(Shared::ExploitThread);
-    g_StepPhase.store("Yielding::RunYield", std::memory_order_release);
+}
+
+static void PhaseRunYield()
+{
     Yielding::RunYield();
-    g_StepPhase.store("ExecuteGameImpl_done", std::memory_order_release);
-    return true;
 }
 
 static bool ExecuteGame()
 {
-    __try
-    {
-        return ExecuteGameImpl();
-    }
-    __except (EXCEPTION_EXECUTE_HANDLER)
-    {
-        ReportSchedulerError("Script dispatch raised a memory exception");
-        return false;
-    }
+    bool ok = true;
+    g_StepPhase.store("DrainExecutionQueue", std::memory_order_release);
+    ok &= RunPhaseGuarded(&PhaseDrainExecutionQueue);
+    g_StepPhase.store("DelayedFires", std::memory_order_release);
+    ok &= RunPhaseGuarded(&PhaseDelayedFires);
+    g_StepPhase.store("RunPendingCallbacks", std::memory_order_release);
+    ok &= RunPhaseGuarded(&PhaseRunPendingCallbacks);
+    ok &= RunPhaseGuarded(&PhaseLuauiRender);
+    g_StepPhase.store("DrawingImmediate::Render", std::memory_order_release);
+    ok &= RunPhaseGuarded(&PhaseDrawingImmediateRender);
+    g_StepPhase.store("Raknet", std::memory_order_release);
+    ok &= RunPhaseGuarded(&PhaseRaknet);
+    ok &= RunPhaseGuarded(&PhaseRemoteSpyTick);
+    g_StepPhase.store("Yielding::RunYield", std::memory_order_release);
+    ok &= RunPhaseGuarded(&PhaseRunYield);
+    g_StepPhase.store("ExecuteGameImpl_done", std::memory_order_release);
+    if (!ok)
+        ReportSchedulerError("Script dispatch phase faulted; remaining phases continued");
+    return ok;
 }
 
 static uintptr_t stepHook(uintptr_t Job, uintptr_t Stats)

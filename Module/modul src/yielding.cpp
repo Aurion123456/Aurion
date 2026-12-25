@@ -175,6 +175,7 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
                 // State was reset while the worker ran. Reset cleared the queue
                 // and the old lua_State/registry no longer exists; never hand a
                 // stale L to lua_unref, just let the old state die with it.
+                g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
                 return;
             }
             if (Shared::ExploitThread != ExpectedOwner)
@@ -189,7 +190,10 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
                     [=]() -> void
                     {
                         if (Generation != Shared::StateGeneration.load(std::memory_order_acquire))
+                        {
+                            g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
                             return;
+                        }
                         if (Shared::ExploitThread != ExpectedOwner)
                         {
                             g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);

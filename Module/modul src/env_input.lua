@@ -141,19 +141,29 @@ pcall(task.defer, function()
     end
 
     local function keyEvent(code, down)
-        if __client_focused and __client_focused() then
-            local fn = down and orig.keypress or orig.keyrelease
-            if fn then return fn(code) end
-        end
+        -- VIM first, focused or not (same rationale as pressButton): the
+        -- OS fallback interprets `code` as a Win32 VK while callers pass
+        -- Enum.KeyCode values (E=101 here vs 69 there), so focused skill
+        -- keys fired the wrong key. The fallback still returns true so
+        -- wrappers do not immediately retry it (double press, and for
+        -- keyclick a lost frame gap).
         local v = getVim()
-        if not v then return false end
-        local enum = keyEnum(code)
-        if not enum then
-            return false
+        if v then
+            local enum = keyEnum(code)
+            if enum then
+                local ok = pcall(v.SendKeyEvent, v, down, enum, false, game)
+                if ok then
+                    unlock()
+                    return true
+                end
+            end
         end
-        local ok = pcall(v.SendKeyEvent, v, down, enum, false, game)
-        unlock()
-        return ok
+        local fn = down and orig.keypress or orig.keyrelease
+        if fn then
+            fn(code)
+            return true
+        end
+        return false
     end
 
     local releaseStale = function() end
@@ -175,6 +185,26 @@ pcall(task.defer, function()
     -- a MouseButton2 event, which every detection harness flags as foreign input
     -- and then skips the test with "the mouse was being used".
     local function pressButton(index, down)
+        -- VirtualInputManager first, focused or not: it feeds Roblox's own
+        -- input stack, so the held state (IsMouseButtonPressed) and tool
+        -- Activated fire deterministically. The focused OS path below
+        -- (orig.* -> SendInput) depends on the real cursor position and
+        -- foreground window at call time and intermittently loses the
+        -- held-button state that autofarm swing loops poll every frame --
+        -- teleports and quest clicks still worked there because they only
+        -- need a transient InputBegan, which PostMessage alone produces.
+        -- Current clients reject the Enum button form ("Unable to cast
+        -- UserInputType to int"); the numeric form with the game parent
+        -- is the one that lands.
+        local v = getVim()
+        if v then
+            local x, y = cursor()
+            local ok = pcall(v.SendMouseButtonEvent, v, x, y, index - 1, down, game, 1)
+            if ok then
+                unlock()
+                return ok
+            end
+        end
         if __client_focused and __client_focused() then
             local map = {
                 [1] = down and orig.mouse1press or orig.mouse1release,
@@ -184,22 +214,7 @@ pcall(task.defer, function()
                 return map[index]()
             end
         end
-        local v = getVim()
-        if not v then return false end
-        local x, y = cursor()
-        -- VirtualInputManager expects a UserInputType enum; a bare 0/1/2 is
-        -- silently dropped by current clients, so pass the real enum items
-        -- first and keep the numeric form as a fallback.
-        local btnEnum = ({ [1] = Enum.UserInputType.MouseButton1, [2] = Enum.UserInputType.MouseButton2, [3] = Enum.UserInputType.MouseButton3 })[index]
-        local ok = pcall(v.SendMouseButtonEvent, v, x, y, btnEnum or (index - 1), down, game, 0)
-        if not ok then
-            ok = pcall(v.SendMouseButtonEvent, v, x, y, btnEnum or (index - 1), down, game, 1)
-        end
-        if not ok then
-            ok = pcall(v.SendMouseButtonEvent, v, x, y, index - 1, down, game, 0)
-        end
-        unlock()
-        return ok
+        return false
     end
 
     genv.mouse1press = function() pressButton(1, true) end
@@ -300,4 +315,120 @@ pcall(task.defer, function()
         task.wait()
         keyEvent(code, false)
     end
+
+    -- RegisterSnakeCaseAliases ran before this chunk and copied the raw C
+    -- input functions under snake_case names; re-export the Lua overrides
+    -- so mouse1_click/key_click/etc. don't stay frozen to the C++ semantics.
+    for snake, camel in pairs({
+        key_click = "keyclick",
+        key_press = "keypress",
+        key_release = "keyrelease",
+        mouse1_click = "mouse1click",
+        mouse1_press = "mouse1press",
+        mouse1_release = "mouse1release",
+        mouse2_click = "mouse2click",
+        mouse2_press = "mouse2press",
+        mouse2_release = "mouse2release",
+        mouse_move_abs = "mousemoveabs",
+        mouse_move_rel = "mousemoverel",
+        mouse_scroll = "mousescroll",
+    }) do
+        if genv[camel] then
+            genv[snake] = genv[camel]
+        end
+    end
+
+    -- Blox Fruits quest UI shim: current clients render the active quest
+    -- under PlayerGui.HUDRoot...QuestWindow, but autofarm hubs (Banana Hub
+    -- and similar) detect the taken quest through the legacy paths
+    -- PlayerGui.Main.Quest and PlayerGui.TrackedQuestFrame, which no
+    -- longer exist. Their farm loops therefore never leave the quest NPC.
+    -- Recreate those legacy objects (only when the current BF quest
+    -- window structure is present) and mirror its visibility/title into
+    -- them. Client-local GUI only; no-op in every other game.
+    pcall(task.spawn, function()
+        -- Self-healing loop: re-resolve PlayerGui every tick and (re)install
+        -- the legacy objects whenever the current BF HUD structure is
+        -- present but they are missing. Env init can run before the player
+        -- or GUI replicates, and teleports recreate PlayerGui, so a
+        -- one-shot install at init silently misses its window (live tests:
+        -- TrackedQuestFrame never appeared). Guarded by the HUDRoot
+        -- signature so other games are
+        -- untouched; QuestWindow itself may only appear once a quest is
+        -- taken, so its absence just mirrors "not visible".
+        local PlayersSvc = game:GetService("Players")
+        local function ensureChild(parent, className, name)
+            local child = parent:FindFirstChild(name)
+            if child then
+                return child
+            end
+            child = Instance.new(className)
+            child.Name = name
+            child.Parent = parent
+            return child
+        end
+        local function findTitle(win)
+            local direct = win:FindFirstChild("Title_1")
+            if direct and direct:IsA("TextLabel") then
+                return direct
+            end
+            for _, d in ipairs(win:GetDescendants()) do
+                if d:IsA("TextLabel") and (d.Text:find("Defeat") or d.Text:find("%(%d+/%d+%)")) then
+                    return d
+                end
+            end
+            return nil
+        end
+        while true do
+            local player = PlayersSvc.LocalPlayer
+            local pg = player and player.PlayerGui
+            if pg then
+                -- Gate on HUDRoot alone: CoreSafeArea/QuestWindow may only
+                -- be created once a quest is taken, which is exactly when
+                -- the hub starts reading the legacy paths. Sync below
+                -- tolerates a missing QuestWindow (mirrors "no quest").
+                local hud = pg:FindFirstChild("HUDRoot")
+                if hud then
+                    local mainGui = pg:FindFirstChild("Main")
+                    if not mainGui then
+                        mainGui = Instance.new("ScreenGui")
+                        mainGui.Name = "Main"
+                        mainGui.Parent = pg
+                    end
+                    local quest = ensureChild(mainGui, "Frame", "Quest")
+                    local container = ensureChild(quest, "Frame", "Container")
+                    local questTitle = ensureChild(container, "Frame", "QuestTitle")
+                    local titleLabel = ensureChild(questTitle, "TextLabel", "Title")
+                    local tracked = pg:FindFirstChild("TrackedQuestFrame")
+                    if not tracked then
+                        tracked = Instance.new("ScreenGui")
+                        tracked.Name = "TrackedQuestFrame"
+                        tracked.Parent = pg
+                    end
+                    local trackedFrame = ensureChild(tracked, "Frame", "Frame")
+                    local header = ensureChild(trackedFrame, "Frame", "header")
+                    local headerText = ensureChild(header, "TextLabel", "textLabel")
+                    local win = hud
+                    for _, name in ipairs({ "Root", "HUD", "CoreSafeArea", "QuestWindow" }) do
+                        win = win and win:FindFirstChild(name)
+                    end
+                    local vis = false
+                    local titleText = ""
+                    if win then
+                        vis = win.Visible == true
+                        local t = findTitle(win)
+                        if t then
+                            titleText = t.Text
+                        end
+                    end
+                    quest.Visible = vis
+                    titleLabel.Text = titleText
+                    tracked.Enabled = vis
+                    trackedFrame.Visible = vis
+                    headerText.Text = titleText
+                end
+            end
+            task.wait(0.1)
+        end
+    end)
 end)

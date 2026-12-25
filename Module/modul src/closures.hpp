@@ -124,7 +124,7 @@ extern std::unordered_set<Closure*> ProtectedClosures;
 std::string MakeHookGuid();
 bool LayerHasHandle(lua_State* L, const HookLayer& layer, int handleIndex);
 
-void ResetLibraryState();
+void ResetLibraryState(bool releaseRefs = true);
 void HideClosure(lua_State* L, Closure* cl);
 void HideClosure(lua_State* L, Closure* hidden, Closure*);
 void UnhideClosure(lua_State* L, Closure* cl);

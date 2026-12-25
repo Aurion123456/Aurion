@@ -287,7 +287,13 @@ BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM param)
     if ((ex_style & WS_EX_TOOLWINDOW) != 0)
         return TRUE;
     wchar_t buffer[256]{};
-    const int length = GetWindowTextW(hwnd, buffer, static_cast<int>(std::size(buffer)));
+    // Bounded query: a plain GetWindowTextW synchronously sends WM_GETTEXT
+    // to the target thread and blocks forever if that UI thread is busy.
+    DWORD_PTR lengthResult = 0;
+    const LRESULT copied = SendMessageTimeoutW(hwnd, WM_GETTEXT, static_cast<WPARAM>(std::size(buffer)),
+                                                reinterpret_cast<LPARAM>(buffer),
+                                                SMTO_ABORTIFHUNG | SMTO_NORMAL, 50, &lengthResult);
+    const int length = copied ? static_cast<int>(lengthResult) : 0;
     if (length <= 0)
         return TRUE;
     query->title.assign(buffer, static_cast<size_t>(length));

@@ -47,8 +47,9 @@ std::unique_ptr<httplib::Client> AcquireHttpClient(const std::string& scheme_hos
     cli->set_address_family(AF_INET);
     cli->set_tcp_nodelay(true);
     cli->set_keep_alive(true);
-    // Do not auto-follow redirects: a blocked host could redirect to a second hop
-    // that the request-time guard never saw. The 3xx is returned to the caller.
+    // Do not auto-follow redirects in httplib: do_request follows them
+    // manually and re-runs the URL guard on every hop, so a blocked host
+    // cannot bounce the request to an unguarded second hop.
     cli->set_follow_location(false);
     cli->set_connection_timeout(3, 0);
     cli->set_read_timeout(15, 0);
@@ -234,20 +235,29 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
 {
     http_result_t result{};
 
-    parsed_url_t p = parse_url(url);
-    if (p.host.empty())
-    {
-        result.error = ("invalid url");
-        return result;
-    }
-
-    std::string scheme_host = p.scheme + ("://") + p.host + (":") + std::to_string(p.port);
-    std::string ct = content_type.empty() ? ("application/octet-stream") : content_type;
-
     const auto startTime = std::chrono::steady_clock::now();
     try
     {
+        // Follow redirects manually (up to 5 hops), re-running the URL
+        // guard on every hop: httplib auto-follow would bypass
+        // is_url_blocked for later hops. Refusing redirects outright broke
+        // every loadstring whose host answers 302 (e.g. github.com raw
+        // links redirecting to raw.githubusercontent.com).
+        std::string currentUrl = url;
+        request_method_t currentMethod = method;
+        std::string currentBody = body;
         httplib::Headers reqHeaders = headers;
+        for (int hop = 0; hop <= 5; ++hop)
+        {
+        parsed_url_t p = parse_url(currentUrl);
+        if (p.host.empty())
+        {
+            result.error = ("invalid url");
+            return result;
+        }
+
+        std::string scheme_host = p.scheme + ("://") + p.host + (":") + std::to_string(p.port);
+        std::string ct = content_type.empty() ? ("application/octet-stream") : content_type;
         bool hasAcceptEncoding = false;
         for (const auto& h : reqHeaders)
         {
@@ -263,22 +273,22 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
         const bool isHttps = (p.scheme == ("https"));
         auto sendOnce = [&](httplib::Client& cli) -> httplib::Result
         {
-            switch (method)
+            switch (currentMethod)
             {
             case H_GET:
                 return cli.Get(p.path, reqHeaders);
             case H_HEAD:
                 return cli.Head(p.path, reqHeaders);
             case H_POST:
-                return cli.Post(p.path, reqHeaders, body, ct.c_str());
+                return cli.Post(p.path, reqHeaders, currentBody, ct.c_str());
             case H_PUT:
-                return cli.Put(p.path, reqHeaders, body, ct.c_str());
+                return cli.Put(p.path, reqHeaders, currentBody, ct.c_str());
             case H_DELETE:
-                return cli.Delete(p.path, reqHeaders, body, ct.c_str());
+                return cli.Delete(p.path, reqHeaders, currentBody, ct.c_str());
             case H_OPTIONS:
                 return cli.Options(p.path, reqHeaders);
             case H_PATCH:
-                return cli.Patch(p.path, reqHeaders, body, ct.c_str());
+                return cli.Patch(p.path, reqHeaders, currentBody, ct.c_str());
             default:
                 return httplib::Result{};
             }
@@ -310,8 +320,80 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
 
         ReleaseHttpClient(scheme_host, std::move(cli));
 
+        const bool isRedirect = result.status_code == 301 || result.status_code == 302 || result.status_code == 303 ||
+                                result.status_code == 307 || result.status_code == 308;
+        if (!isRedirect)
+            break;
+        const std::string location = res->get_header_value("Location");
+        if (location.empty())
+            break;
+        if (hop >= 5)
+        {
+            result.success = false;
+            result.error = ("too many redirects");
+            return result;
+        }
+        std::string nextUrl;
+        if (location.rfind(("http://"), 0) == 0 || location.rfind(("https://"), 0) == 0)
+            nextUrl = location;
+        else if (!location.empty() && location[0] == '/')
+            nextUrl = p.scheme + ("://") + p.host + (":") + std::to_string(p.port) + location;
+        else
+        {
+            const size_t slash = p.path.rfind('/');
+            const std::string dir = slash == std::string::npos ? ("/") : p.path.substr(0, slash + 1);
+            nextUrl = p.scheme + ("://") + p.host + (":") + std::to_string(p.port) + dir + location;
+        }
+        if (is_url_blocked(nextUrl))
+        {
+            result.success = false;
+            result.error = ("redirect to blocked url");
+            return result;
+        }
+        parsed_url_t np = parse_url(nextUrl);
+        if (np.host.empty() || (np.scheme != ("http") && np.scheme != ("https")))
+        {
+            result.success = false;
+            result.error = ("invalid redirect url");
+            return result;
+        }
+        if (_stricmp(np.host.c_str(), p.host.c_str()) != 0)
+        {
+            // Cross-host hop: don't leak session/HWID headers to the new host.
+            httplib::Headers filtered;
+            for (const auto& h : reqHeaders)
+            {
+                if (_stricmp(h.first.c_str(), "Roblox-Session-Id") == 0 ||
+                    _stricmp(h.first.c_str(), "Exploit-Guid") == 0 ||
+                    _stricmp(h.first.c_str(), "Fingerprint") == 0 ||
+                    _stricmp(h.first.c_str(), "Seliware-Fingerprint") == 0 ||
+                    _stricmp(h.first.c_str(), "Seliware-User-Identifier") == 0 ||
+                    _stricmp(h.first.c_str(), "Cookie") == 0 || _stricmp(h.first.c_str(), "Authorization") == 0)
+                    continue;
+                filtered.insert(h);
+            }
+            reqHeaders = std::move(filtered);
+        }
+        if (currentMethod != H_HEAD &&
+            (result.status_code == 303 ||
+             ((result.status_code == 301 || result.status_code == 302) && currentMethod == H_POST)))
+        {
+            currentMethod = H_GET;
+            currentBody.clear();
+        }
+        currentUrl = std::move(nextUrl);
+        } // redirect hop loop
+
         // Servers may gzip the body; decode it so scripts see plain text.
-        const bool gzipEncoded = res->get_header_value("Content-Encoding") == "gzip";
+        bool gzipEncoded = false;
+        for (const auto& h : result.headers)
+        {
+            if (_stricmp(h.first.c_str(), "Content-Encoding") == 0 && h.second == "gzip")
+            {
+                gzipEncoded = true;
+                break;
+            }
+        }
         if (gzipEncoded || Gzip::LooksGzipped(result.body))
         {
             std::string decoded;
