@@ -39,8 +39,8 @@ when the payloads are present.
 ## Repository layout
 
 ```text
-Aurion Module/
-├─ Module/                       Module.dll source (client, core, renderer)
+Aurion Module/modul src/
+├─ Module/modul src/                       Module.dll source (client, core, renderer)
 │  ├─ client/env/                Environment bootstrap and library registration
 │  ├─ core/                      Scheduler, bridge, instances, roblox offsets, trust
 │  └─ renderer/                  ImGui renderer, internal UI and overlay

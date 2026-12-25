@@ -1,7 +1,7 @@
 // decompiler.exe - standalone Luau bytecode -> source CLI.
 // Same Tovek V3 FFI (not/third_party/tovek/tovek_ffi.lib) and the same retry
 // logic as Miscellaneous::Tovek::Request inside Module.dll
-// (Module/core/decompiler/tovek.cpp), so output matches the in-game decompile().
+// (Module/modul src/core/decompiler/tovek.cpp), so output matches the in-game decompile().
 //
 // Usage:
 //   decompiler.exe <input.bin> [output.lua]

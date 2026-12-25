@@ -44,7 +44,7 @@
     <Import Project="not\third_party\third_party.props" />
   </ImportGroup>
   <PropertyGroup Label="UserMacros">
-    <ModuleInfoHeader>$(MSBuildProjectDirectory)\Module\core\module_info.hpp</ModuleInfoHeader>
+    <ModuleInfoHeader>$(MSBuildProjectDirectory)\Module\modul src\core\module_info.hpp</ModuleInfoHeader>
     <OrionVersion Condition="'$(OrionVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(ModuleInfoHeader)')), '#define ORION_VERSION &quot;([^&quot;]+)&quot;').Groups[1].Value)</OrionVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Platform)'=='x64'">
@@ -67,7 +67,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExceptionHandling>Async</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir)Module;$(ProjectDir)not\third_party\webview2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Module\modul src;$(ProjectDir)not\third_party\webview2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
       <BufferSecurityCheck>false</BufferSecurityCheck>
     </ClCompile>
@@ -89,7 +89,7 @@
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>
       <ExceptionHandling>Async</ExceptionHandling>
-      <AdditionalIncludeDirectories>$(ProjectDir)Module;$(ProjectDir)not\third_party\webview2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <AdditionalIncludeDirectories>$(ProjectDir)Module\modul src;$(ProjectDir)not\third_party\webview2\include;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
     </ClCompile>
     <Link>
@@ -100,68 +100,68 @@
     </Link>
   </ItemDefinitionGroup>
   <ItemGroup>
-    <ClCompile Include="Module\client\env\env.cpp" />
-    <ClCompile Include="Module\client\env\hooks\hooks.cpp" />
-    <ClCompile Include="Module\client\env\libs\actor\actor.cpp" />
-    <ClCompile Include="Module\client\env\libs\bit\bit.cpp" />
-    <ClCompile Include="Module\client\env\libs\cache\cache.cpp" />
-    <ClCompile Include="Module\client\env\libs\closures\closures.cpp" />
-    <ClCompile Include="Module\client\env\libs\closures\helpers\hook_engine.cpp" />
-    <ClCompile Include="Module\client\env\libs\crypt\crypt.cpp" />
-    <ClCompile Include="Module\client\env\libs\debug\debug.cpp" />
-    <ClCompile Include="Module\client\env\libs\drawing\drawing.cpp" />
-    <ClCompile Include="Module\client\env\libs\drawing\streamproof.cpp" />
-    <ClCompile Include="Module\client\env\libs\drawing\helpers\drawfont.cpp" />
-    <ClCompile Include="Module\client\env\libs\drawing\helpers\immediate.cpp" />
-    <ClCompile Include="Module\client\env\libs\emu\emu.cpp" />
-    <ClCompile Include="Module\client\env\libs\file_dialog\file_dialog.cpp" />
-    <ClCompile Include="Module\client\env\libs\filesystem\filesystem.cpp" />
-    <ClCompile Include="Module\client\env\libs\http\helpers\gzip.cpp" />
-    <ClCompile Include="Module\client\env\libs\http\http.cpp" />
-    <ClCompile Include="Module\client\env\libs\input\input.cpp" />
-    <ClCompile Include="Module\client\env\libs\instance\instance.cpp" />
-    <ClCompile Include="Module\client\env\libs\lua_state_proxy\lua_state_proxy.cpp" />
-    <ClCompile Include="Module\client\env\libs\metatable\metatable.cpp" />
-    <ClCompile Include="Module\client\env\libs\misc\misc.cpp" />
-    <ClCompile Include="Module\client\env\libs\net\net.cpp" />
-    <ClCompile Include="Module\client\env\libs\luaui\luaui.cpp" />
-    <ClCompile Include="Module\client\env\libs\oth\oth.cpp" />
-    <ClCompile Include="Module\client\env\libs\raknet\raknet.cpp" />
-    <ClCompile Include="Module\client\env\libs\rconsole\rconsole.cpp" />
-    <ClCompile Include="Module\client\env\libs\reflection\reflection.cpp" />
-    <ClCompile Include="Module\client\env\libs\regex\regex.cpp" />
-    <ClCompile Include="Module\client\env\libs\script\disasm.cpp" />
-    <ClCompile Include="Module\client\env\libs\script\helpers\core_anchors.cpp" />
-    <ClCompile Include="Module\client\env\libs\script\script.cpp" />
-    <ClCompile Include="Module\client\env\libs\signals\signals.cpp" />
-    <ClCompile Include="Module\client\env\libs\websocket\websocket.cpp" />
-    <ClCompile Include="Module\client\env\yielding\yielding.cpp" />
-    <ClCompile Include="Module\core\autoexec\autoexec.cpp" />
-    <ClCompile Include="Module\core\communication\communication.cpp" />
-    <ClCompile Include="Module\core\diagnostics\crash_handler.cpp" />
-    <ClCompile Include="Module\core\diagnostics\health.cpp" />
-    <ClCompile Include="Module\core\embed\embedded_scripts.cpp" />
-    <ClCompile Include="Module\core\trust\build_identity.cpp" />
-    <ClCompile Include="Module\core\trust\pe_marker.cpp" />
-    <ClCompile Include="Module\core\trust\signature.cpp" />
-    <ClCompile Include="Module\core\decompiler\tovek.cpp" />
-    <ClCompile Include="Module\core\diagnostics\log.cpp" />
-    <ClCompile Include="Module\core\diagnostics\secure_file.cpp" />
-    <ClCompile Include="Module\core\roblox\version_guard.cpp" />
-    <ClCompile Include="Module\core\emulator\emu_bridge.cpp" />
-    <ClCompile Include="Module\core\execution\execution.cpp" />
-    <ClCompile Include="Module\core\features\feature_gates.cpp" />
-    <ClCompile Include="Module\core\instances\instance_manager.cpp" />
-    <ClCompile Include="Module\core\bridge\bridge.cpp" />
-    <ClCompile Include="Module\core\mcp\mcp_server.cpp" />
-    <ClCompile Include="Module\core\scheduler\scheduler.cpp" />
-    <ClCompile Include="Module/core/remotespy/remotespy.cpp" />
-    <ClCompile Include="Module\core\updater\updater.cpp" />
-    <ClCompile Include="Module\entry.cpp" />
-    <ClCompile Include="Module\renderer\graphics.cpp" />
-    <ClCompile Include="Module\renderer\ui\ui.cpp" />
-    <ClCompile Include="Module\renderer\ui\explorer_scan.cpp" />
-    <ClCompile Include="Module\renderer\ui\monaco_host.cpp" />
+    <ClCompile Include="Module\modul src\client\env\env.cpp" />
+    <ClCompile Include="Module\modul src\client\env\hooks\hooks.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\actor\actor.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\bit\bit.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\cache\cache.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\closures\closures.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\closures\helpers\hook_engine.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\crypt\crypt.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\debug\debug.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\drawing\drawing.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\drawing\streamproof.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\drawing\helpers\drawfont.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\drawing\helpers\immediate.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\emu\emu.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\file_dialog\file_dialog.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\filesystem\filesystem.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\http\helpers\gzip.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\http\http.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\input\input.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\instance\instance.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\lua_state_proxy\lua_state_proxy.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\metatable\metatable.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\misc\misc.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\net\net.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\luaui\luaui.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\oth\oth.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\raknet\raknet.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\rconsole\rconsole.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\reflection\reflection.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\regex\regex.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\script\disasm.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\script\helpers\core_anchors.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\script\script.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\signals\signals.cpp" />
+    <ClCompile Include="Module\modul src\client\env\libs\websocket\websocket.cpp" />
+    <ClCompile Include="Module\modul src\client\env\yielding\yielding.cpp" />
+    <ClCompile Include="Module\modul src\core\autoexec\autoexec.cpp" />
+    <ClCompile Include="Module\modul src\core\communication\communication.cpp" />
+    <ClCompile Include="Module\modul src\core\diagnostics\crash_handler.cpp" />
+    <ClCompile Include="Module\modul src\core\diagnostics\health.cpp" />
+    <ClCompile Include="Module\modul src\core\embed\embedded_scripts.cpp" />
+    <ClCompile Include="Module\modul src\core\trust\build_identity.cpp" />
+    <ClCompile Include="Module\modul src\core\trust\pe_marker.cpp" />
+    <ClCompile Include="Module\modul src\core\trust\signature.cpp" />
+    <ClCompile Include="Module\modul src\core\decompiler\tovek.cpp" />
+    <ClCompile Include="Module\modul src\core\diagnostics\log.cpp" />
+    <ClCompile Include="Module\modul src\core\diagnostics\secure_file.cpp" />
+    <ClCompile Include="Module\modul src\core\roblox\version_guard.cpp" />
+    <ClCompile Include="Module\modul src\core\emulator\emu_bridge.cpp" />
+    <ClCompile Include="Module\modul src\core\execution\execution.cpp" />
+    <ClCompile Include="Module\modul src\core\features\feature_gates.cpp" />
+    <ClCompile Include="Module\modul src\core\instances\instance_manager.cpp" />
+    <ClCompile Include="Module\modul src\core\bridge\bridge.cpp" />
+    <ClCompile Include="Module\modul src\core\mcp\mcp_server.cpp" />
+    <ClCompile Include="Module\modul src\core\scheduler\scheduler.cpp" />
+    <ClCompile Include="Module/modul src/core/remotespy/remotespy.cpp" />
+    <ClCompile Include="Module\modul src\core\updater\updater.cpp" />
+    <ClCompile Include="Module\modul src\entry.cpp" />
+    <ClCompile Include="Module\modul src\renderer\graphics.cpp" />
+    <ClCompile Include="Module\modul src\renderer\ui\ui.cpp" />
+    <ClCompile Include="Module\modul src\renderer\ui\explorer_scan.cpp" />
+    <ClCompile Include="Module\modul src\renderer\ui\monaco_host.cpp" />
     <ClCompile Include="not\third_party\cpr\src\*.cpp" />
     <ClCompile Include="not\third_party\imgui\addons\TextEditor.cpp" />
     <ClCompile Include="not\third_party\imgui\backends\imgui_impl_dx11.cpp" />
@@ -177,80 +177,80 @@
     <ClCompile Include="not\third_party\luau\VM\src\*.cpp" />
   </ItemGroup>
   <ItemGroup>
-    <ClInclude Include="Module\client\env\env.hpp" />
-    <ClInclude Include="Module\client\env\hooks\hooks.hpp" />
-    <ClInclude Include="Module\client\env\hooks\blocklist_targets.hpp" />
-    <ClInclude Include="Module\client\env\libs\actor\actor.hpp" />
-    <ClInclude Include="Module\client\env\libs\bit\bit.hpp" />
-    <ClInclude Include="Module\client\env\libs\cache\cache.hpp" />
-    <ClInclude Include="Module\client\env\libs\closures\closures.hpp" />
-    <ClInclude Include="Module\client\env\libs\crypt\crypt.hpp" />
-    <ClInclude Include="Module\client\env\libs\crypt\helpers\sha3.hpp" />
-    <ClInclude Include="Module\client\env\libs\debug\debug.hpp" />
-    <ClInclude Include="Module\client\env\libs\drawing\drawing.hpp" />
-    <ClInclude Include="Module\client\env\libs\drawing\streamproof.hpp" />
-    <ClInclude Include="Module\client\env\libs\drawing\helpers\drawfont.hpp" />
-    <ClInclude Include="Module\client\env\libs\drawing\helpers\immediate.hpp" />
-    <ClInclude Include="Module\client\env\libs\file_dialog\file_dialog.hpp" />
-    <ClInclude Include="Module\client\env\libs\filesystem\filesystem.hpp" />
-    <ClInclude Include="Module\client\env\libs\http\helpers\gzip.hpp" />
-    <ClInclude Include="Module\client\env\libs\http\http.hpp" />
-    <ClInclude Include="Module\client\env\libs\input\input.hpp" />
-    <ClInclude Include="Module\client\env\libs\instance\instance.hpp" />
-    <ClInclude Include="Module\client\env\libs\lua_state_proxy\lua_state_proxy.hpp" />
-    <ClInclude Include="Module\core\module_info.hpp" />
-    <ClInclude Include="Module\core\embed\embedded_scripts.hpp" />
-    <ClInclude Include="Module\core\trust\build_identity.hpp" />
-    <ClInclude Include="Module\core\trust\orion_pubkey.hpp" />
-    <ClInclude Include="Module\core\trust\pe_marker.hpp" />
-    <ClInclude Include="Module\core\trust\signature.hpp" />
-    <ClInclude Include="Module\core\updater\updater.hpp" />
-    <ClInclude Include="Module\client\env\libs\metatable\metatable.hpp" />
-    <ClInclude Include="Module\client\env\libs\misc\misc.hpp" />
-    <ClInclude Include="Module\client\env\libs\misc\decompiler_options.hpp" />
-    <ClInclude Include="Module\client\env\libs\luaui\luaui.hpp" />
-    <ClInclude Include="Module\client\env\libs\oth\oth.hpp" />
-    <ClInclude Include="Module\client\env\libs\raknet\raknet.hpp" />
-    <ClInclude Include="Module\client\env\libs\rconsole\rconsole.hpp" />
-    <ClInclude Include="Module\client\env\libs\reflection\reflection.hpp" />
-    <ClInclude Include="Module\client\env\libs\regex\regex.hpp" />
-    <ClInclude Include="Module\client\env\libs\script\disasm.hpp" />
-    <ClInclude Include="Module\client\env\libs\script\helpers\core_anchors.hpp" />
-    <ClInclude Include="Module\client\env\libs\script\script.hpp" />
-    <ClInclude Include="Module\client\env\libs\signals\signals.hpp" />
-    <ClInclude Include="Module\client\env\libs\websocket\websocket.hpp" />
-    <ClInclude Include="Module\client\env\yielding\yielding.hpp" />
-    <ClInclude Include="Module\core\autoexec\autoexec.hpp" />
-    <ClInclude Include="Module\core\communication\communication.hpp" />
-    <ClInclude Include="Module\core\diagnostics\crash_handler.hpp" />
-    <ClInclude Include="Module\core\diagnostics\health.hpp" />
-    <ClInclude Include="Module\core\decompiler\tovek.hpp" />
-    <ClInclude Include="Module\core\diagnostics\log.hpp" />
-    <ClInclude Include="Module\core\diagnostics\secure_file.hpp" />
-    <ClInclude Include="Module\core\roblox\version_guard.hpp" />
-    <ClInclude Include="Module\core\emulator\emu_api.hpp" />
-    <ClInclude Include="Module\core\emulator\emu_bridge.hpp" />
-    <ClInclude Include="Module\core\execution\execution.hpp" />
-    <ClInclude Include="Module\core\execution\execution_types.hpp" />
-    <ClInclude Include="Module\core\features\feature_gates.hpp" />
-    <ClInclude Include="Module\core\globals.hpp" />
-    <ClInclude Include="Module\core\instances\instance_manager.hpp" />
-    <ClInclude Include="Module\core\bridge\bridge.hpp" />
-    <ClInclude Include="Module\core\mcp\mcp_server.hpp" />
-    <ClInclude Include="Module\core\roblox\offsets\client.hpp" />
-    <ClInclude Include="Module\core\roblox\offsets\fflags.hpp" />
-    <ClInclude Include="Module\core\roblox\offsets\update.hpp" />
-    <ClInclude Include="Module\core\roblox\security\xorstr.hpp" />
-    <ClInclude Include="Module\core\scheduler\scheduler.hpp" />
-    <ClInclude Include="Module\handler\tp_handler.hpp" />
-    <ClInclude Include="Module\renderer\anti_afk.hpp" />
-    <ClInclude Include="Module\renderer\graphics.hpp" />
-    <ClInclude Include="Module\renderer\render_chain.hpp" />
-    <ClInclude Include="Module\renderer\ui\solar_icons.hpp" />
-    <ClInclude Include="Module\renderer\ui\explorer_scan.hpp" />
-    <ClInclude Include="Module\renderer\ui\monaco_host.hpp" />
-    <ClInclude Include="Module\renderer\ui\ui.hpp" />
-    <ClInclude Include="Module\utils\utils.hpp" />
+    <ClInclude Include="Module\modul src\client\env\env.hpp" />
+    <ClInclude Include="Module\modul src\client\env\hooks\hooks.hpp" />
+    <ClInclude Include="Module\modul src\client\env\hooks\blocklist_targets.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\actor\actor.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\bit\bit.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\cache\cache.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\closures\closures.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\crypt\crypt.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\crypt\helpers\sha3.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\debug\debug.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\drawing\drawing.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\drawing\streamproof.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\drawing\helpers\drawfont.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\drawing\helpers\immediate.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\file_dialog\file_dialog.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\filesystem\filesystem.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\http\helpers\gzip.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\http\http.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\input\input.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\instance\instance.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\lua_state_proxy\lua_state_proxy.hpp" />
+    <ClInclude Include="Module\modul src\core\module_info.hpp" />
+    <ClInclude Include="Module\modul src\core\embed\embedded_scripts.hpp" />
+    <ClInclude Include="Module\modul src\core\trust\build_identity.hpp" />
+    <ClInclude Include="Module\modul src\core\trust\orion_pubkey.hpp" />
+    <ClInclude Include="Module\modul src\core\trust\pe_marker.hpp" />
+    <ClInclude Include="Module\modul src\core\trust\signature.hpp" />
+    <ClInclude Include="Module\modul src\core\updater\updater.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\metatable\metatable.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\misc\misc.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\misc\decompiler_options.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\luaui\luaui.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\oth\oth.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\raknet\raknet.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\rconsole\rconsole.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\reflection\reflection.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\regex\regex.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\script\disasm.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\script\helpers\core_anchors.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\script\script.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\signals\signals.hpp" />
+    <ClInclude Include="Module\modul src\client\env\libs\websocket\websocket.hpp" />
+    <ClInclude Include="Module\modul src\client\env\yielding\yielding.hpp" />
+    <ClInclude Include="Module\modul src\core\autoexec\autoexec.hpp" />
+    <ClInclude Include="Module\modul src\core\communication\communication.hpp" />
+    <ClInclude Include="Module\modul src\core\diagnostics\crash_handler.hpp" />
+    <ClInclude Include="Module\modul src\core\diagnostics\health.hpp" />
+    <ClInclude Include="Module\modul src\core\decompiler\tovek.hpp" />
+    <ClInclude Include="Module\modul src\core\diagnostics\log.hpp" />
+    <ClInclude Include="Module\modul src\core\diagnostics\secure_file.hpp" />
+    <ClInclude Include="Module\modul src\core\roblox\version_guard.hpp" />
+    <ClInclude Include="Module\modul src\core\emulator\emu_api.hpp" />
+    <ClInclude Include="Module\modul src\core\emulator\emu_bridge.hpp" />
+    <ClInclude Include="Module\modul src\core\execution\execution.hpp" />
+    <ClInclude Include="Module\modul src\core\execution\execution_types.hpp" />
+    <ClInclude Include="Module\modul src\core\features\feature_gates.hpp" />
+    <ClInclude Include="Module\modul src\core\globals.hpp" />
+    <ClInclude Include="Module\modul src\core\instances\instance_manager.hpp" />
+    <ClInclude Include="Module\modul src\core\bridge\bridge.hpp" />
+    <ClInclude Include="Module\modul src\core\mcp\mcp_server.hpp" />
+    <ClInclude Include="Module\modul src\core\roblox\offsets\client.hpp" />
+    <ClInclude Include="Module\modul src\core\roblox\offsets\fflags.hpp" />
+    <ClInclude Include="Module\modul src\core\roblox\offsets\update.hpp" />
+    <ClInclude Include="Module\modul src\core\roblox\security\xorstr.hpp" />
+    <ClInclude Include="Module\modul src\core\scheduler\scheduler.hpp" />
+    <ClInclude Include="Module\modul src\handler\tp_handler.hpp" />
+    <ClInclude Include="Module\modul src\renderer\anti_afk.hpp" />
+    <ClInclude Include="Module\modul src\renderer\graphics.hpp" />
+    <ClInclude Include="Module\modul src\renderer\render_chain.hpp" />
+    <ClInclude Include="Module\modul src\renderer\ui\solar_icons.hpp" />
+    <ClInclude Include="Module\modul src\renderer\ui\explorer_scan.hpp" />
+    <ClInclude Include="Module\modul src\renderer\ui\monaco_host.hpp" />
+    <ClInclude Include="Module\modul src\renderer\ui\ui.hpp" />
+    <ClInclude Include="Module\modul src\utils\utils.hpp" />
     <ClInclude Include="not\third_party\cpp-httplib\httplib.h" />
     <ClInclude Include="not\third_party\imgui\addons\TextEditor.h" />
     <ClInclude Include="not\third_party\imgui\imgui.h" />
@@ -269,7 +269,7 @@
     <Library Include="not\third_party\tovek\tovek_ffi.lib" />
   </ItemGroup>
   <ItemGroup>
-    <ResourceCompile Include="Module\renderer\monaco_bundle.rc" />
+    <ResourceCompile Include="Module\modul src\renderer\monaco_bundle.rc" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
   <Target Name="GenerateBuildWatermark" BeforeTargets="ClCompile">

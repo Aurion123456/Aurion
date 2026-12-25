@@ -29,7 +29,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-SRC = ROOT / "Module"
+SRC = ROOT / "Module" / "modul src"
 VCXPROJ = ROOT / "Aurion.vcxproj"
 RELEASE_YML = ROOT / ".github" / "workflows" / "release.yml"
 README = ROOT / "README.md"

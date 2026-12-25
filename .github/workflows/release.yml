@@ -84,12 +84,12 @@ jobs:
           else {
             # Single source of truth for the default version is module_info.hpp;
             # Orion.vcxproj derives its OrionVersion default from the same header.
-            $header = Get-Content "Module/core/module_info.hpp" -Raw
+            $header = Get-Content "Module/modul src/core/module_info.hpp" -Raw
             if ($header -match '#define\s+ORION_VERSION\s+"([^"]+)"') {
               $ver = $Matches[1].Trim()
             }
             else {
-              throw "Could not find ORION_VERSION in Module/core/module_info.hpp"
+              throw "Could not find ORION_VERSION in Module/modul src/core/module_info.hpp"
             }
           }
 

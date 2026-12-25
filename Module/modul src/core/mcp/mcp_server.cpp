@@ -291,7 +291,7 @@ bool CallLua(const std::string& driver, const std::vector<LuaArg>& args, std::st
     return call->ok;
 }
 
-// Embedded Lua drivers live in Module/core/embed/scripts and are decrypted at
+// Embedded Lua drivers live in Module/modul src/core/embed/scripts and are decrypted at
 // runtime from the per-build watermark-keyed blob table.
 
 using NativeFn = bool (*)(const json&, std::string&);
