@@ -205,7 +205,7 @@ def main() -> int:
 
     tmp_cpp = CPP_ROOT / "build" / "_profile_preview.cpp"
     tmp_cpp.parent.mkdir(exist_ok=True)
-    emit_cpp(data, CPP_ROOT / "src" / "profile.hpp", tmp_cpp, CPP_ROOT / "res" / "version.rc")
+    emit_cpp(data, CPP_ROOT / "src" / "profile.hpp", tmp_cpp, CPP_ROOT / "src" / "version.rc")
 
     print(f"hpp: {S['client_build']}  imports={len(imports)} rules={len(rules)}")
     print(f"live: IMAGE_SIZE={hx(U['image_size'])} ENTRY={hx(U['original_entry'])} "

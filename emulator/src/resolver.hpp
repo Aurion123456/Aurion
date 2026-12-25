@@ -11,8 +11,8 @@ inline constexpr size_t MAX_RULES = 32;
 inline constexpr size_t TLS_SLOTS = 4;
 inline constexpr size_t MAX_IMPORT_SITES = 2048;
 
-// Source bits: set when a field was recovered from the live image instead of
-// keeping the verified profile fallback.
+
+
 namespace src {
 inline constexpr uint32_t IMAGE = 1u << 0;
 inline constexpr uint32_t PAYLOAD = 1u << 1;
@@ -38,11 +38,11 @@ inline constexpr uint32_t S_HB_INTERVAL = 1u << 5;
 inline constexpr uint32_t S_HB_CTX_SEQ = 1u << 6;
 inline constexpr uint32_t S_SSID = 1u << 7;
 inline constexpr uint32_t S_ARBITER = 1u << 8;
-} // namespace src
+}
 
-// Structural offsets inside the live client. Defaults are the known-good
-// fallback hints; discover_structure() verifies them against live memory and
-// replaces them when the layout moved.
+
+
+
 struct Structure {
     bool discovered = false;
     uint32_t discovered_mask = 0;
@@ -109,31 +109,31 @@ struct ImportSite {
     uint32_t slot_rva = 0;
 };
 
-// Snapshot of the currently published layout. Stages below publish a new
-// snapshot atomically, so callers never observe a partially updated layout.
+
+
 Layout layout();
 
-// Stage 1: parse the live PE headers, sections and unwind target from memory.
+
 bool boot(uint8_t* base, const char*& reason);
 
-// Stage 2: derive the payload split from the PE unwind section and scan the
-// decrypted text for every code/data site and the service rules.
+
+
 bool resolve_payload(const uint8_t* payload_data, size_t payload_len);
 
-// Stage 3: resolve strings, code cross-references, imports, proxy flag and
-// challenge constants in the restored image.
+
+
 bool resolve_runtime(uint8_t* base);
 
-// Stage 4: verify or rediscover the live scheduler / ScriptContext layout.
+
 bool discover_structure(uintptr_t base);
 bool discover_ssid(uintptr_t base);
-// Verifies or rediscovers the arbiter -> DataModel -> ScriptContext chain
-// against a live ScriptContext pointer whose parent job is already known.
+
+
 bool resolve_arbiter(uintptr_t base, uintptr_t ctx);
 
-// Copies the discovered import sites into `out` (up to `cap`). Returns 0 when
-// discovery has not produced a complete table, so callers fall back to the
-// profile manifest.
+
+
+
 size_t import_sites(ImportSite* out, size_t cap);
 
 Structure structure();
@@ -141,4 +141,4 @@ void set_structure(const Structure& s);
 void reset_structure();
 void reset_all();
 
-} // namespace resolver
+}

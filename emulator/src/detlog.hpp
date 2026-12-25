@@ -5,7 +5,7 @@
 
 namespace detlog {
 
-inline constexpr uint32_t K_MAGIC = 0x31544544u; // 'DET1'
+inline constexpr uint32_t K_MAGIC = 0x31544544u;
 inline constexpr uint32_t K_VERSION = 3;
 inline constexpr uint32_t K_CAPACITY = 65536;
 
@@ -87,7 +87,7 @@ static_assert(sizeof(DetHeader) == 56);
 inline constexpr size_t K_SECTION_SIZE = sizeof(DetHeader) + static_cast<size_t>(K_CAPACITY) * sizeof(DetEvent);
 
 bool enabled();
-// True when the in-memory diagnostics ring is active (debug console/log/observe).
+
 bool active();
 void det_init();
 void det_close();
@@ -103,20 +103,20 @@ void fatal_fmt(const char* fmt, ...);
 
 void set_module_status(const char* status, uint32_t err);
 void write_status(const char* stage, uint32_t code, const char* detail);
-// Same body write_status() puts on disk, without touching the disk. Returns the
-// number of bytes written, or -1 when the caller's buffer is too small.
+
+
 int status_text(char* out, size_t cap);
 const char* module_status();
 
-// Opens the status console at boot when debug_console is on. The window is
-// always hidden until console_request(1) asks for it, so a shipped launch never
-// shows it.
+
+
+
 void start_debug_console();
-// open: 1 show, 0 hide, -1 query. Returns 1 open, 0 closed, -2 unavailable.
-// Every call is serialised; nothing here blocks the calling script thread for
-// longer than AllocConsole.
+
+
+
 int console_request(int open);
-// Hides the window, stops the render thread and waits for it. Called on detach.
+
 void stop_debug_console();
 bool extract_json_field(const char* json, size_t len, const char* key, char* out, size_t out_cap);
 
@@ -150,4 +150,4 @@ const char* kind_name(DetKind kind);
 const char* source_name(DetSource source);
 const char* verdict_name(DetVerdict verdict);
 
-} // namespace detlog
+}

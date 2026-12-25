@@ -11,8 +11,8 @@ namespace emu_control {
 
 namespace {
 
-// The console flag is the only one whose bit has a side effect that has to follow
-// the value immediately; every other live flag is read where it is used.
+
+
 constexpr const char* K_CONSOLE_FLAG = "debug_console";
 
 const aurion::emu_api::FlagInfo* find_flag(const char* name) {
@@ -82,7 +82,7 @@ aurion::emu_api::Api build_api() {
     return table;
 }
 
-} // namespace
+}
 
 const aurion::emu_api::Api* api() {
     static const aurion::emu_api::Api kApi = build_api();
@@ -98,4 +98,4 @@ bool attach(void* module) {
     return true;
 }
 
-} // namespace emu_control
+}

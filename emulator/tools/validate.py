@@ -107,7 +107,7 @@ def main() -> int:
     cpp_path = cpp_root / "src" / "profile.cpp"
     hpp_cpp_path = cpp_root / "src" / "profile.hpp"
     zst_path = cpp_root / "assets" / "payload.zst"
-    rc_path = cpp_root / "res" / "version.rc"
+    rc_path = cpp_root / "src" / "version.rc"
     dll_path = cpp_root / "build" / "RobloxPlayerBeta.dll"
     ini_path = cpp_root / "emu.ini"
 
@@ -143,7 +143,7 @@ def main() -> int:
         else:
             fail(f"version.rc missing CLIENT_BUILD {prof['CLIENT_BUILD']}")
     else:
-        fail("res/version.rc missing")
+        fail("src/version.rc missing")
 
     if ini_path.is_file() and ini_path.stat().st_size > 0:
         ok(f"emu.ini present ({ini_path.stat().st_size:,} B)")

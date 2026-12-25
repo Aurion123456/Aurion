@@ -135,7 +135,7 @@ void test_hwid() {
 }
 
 void test_hwid_surfaces() {
-    // Machine name: same value for W/A/Ex, 15 chars DESKTOP-XXXXXXX.
+
     wchar_t n1[32]{}, n2[32]{}, n3[32]{};
     hwid::machine_name(0x12345678u, n1, 32);
     hwid::machine_name(0x12345678u, n2, 32);
@@ -154,7 +154,7 @@ void test_hwid_surfaces() {
     hwid::machine_name(1, one, 1);
     CHECK(one[0] == L'\0');
 
-    // Volume serial normalisation across path spellings.
+
     const uint32_t v1 = hwid::volume_serial_for(0x12345678u, L"C:\\");
     CHECK(v1 == hwid::volume_serial_for(0x12345678u, L"c:\\"));
     CHECK(v1 == hwid::volume_serial_for(0x12345678u, L"c:"));
@@ -164,7 +164,7 @@ void test_hwid_surfaces() {
     CHECK(hwid::volume_serial_for(0x12345678u, L"\\\\server\\share") ==
           hwid::volume_serial_for(0x12345678u, L"\\\\?\\UNC\\SERVER\\SHARE\\deep"));
 
-    // MAC: deterministic per IfIndex, locally administered, unicast.
+
     uint8_t m1[6]{}, m2[6]{}, m3[6]{};
     hwid::adapter_mac(0x12345678u, 7, m1, sizeof(m1));
     hwid::adapter_mac(0x12345678u, 7, m2, sizeof(m2));
@@ -173,12 +173,12 @@ void test_hwid_surfaces() {
     CHECK(std::memcmp(m1, m3, 6) != 0);
     CHECK((m1[0] & 3u) == 2u);
 
-    // MachineGuid and HwProfileGuid get distinct salts.
+
     CHECK(hwid::guid_salt_w(L"MachineGuid") != hwid::guid_salt_w(L"HWPROFILEGUID"));
     CHECK(hwid::guid_salt_w(L"OtherValue") == hwid::guid_salt_w(L"MachineGuid"));
     CHECK(hwid::guid_salt_w(L"MachineGuid") != 0);
 
-    // SMBIOS: type 1 UUID + serial, type 2 serial.
+
     uint8_t buf[128]{};
     std::memcpy(buf, "RSMB", 4);
     uint32_t tlen = 63;
@@ -189,7 +189,7 @@ void test_hwid_surfaces() {
     e1[7] = 1;
     for (size_t i = 8; i < 24; ++i) e1[i] = 0xAA;
     std::memcpy(e1 + 27, "SERIAL123", 10);
-    uint8_t* e2 = e1 + 27 + 11; // double NUL terminates the type 1 string table
+    uint8_t* e2 = e1 + 27 + 11;
     e2[0] = 2;
     e2[1] = 15;
     e2[7] = 1;
@@ -235,8 +235,8 @@ void test_hwid_surfaces() {
     CHECK(hwid::wrap_import("GetIfEntry2", 0) != 0);
     CHECK(hwid::wrap_import("GetIfTable2", 0) != 0);
 
-    // EDID: valid header, seeded manufacturer/product/serial, checksum, clear
-    // extension blocks, deterministic per seed.
+
+
     uint8_t edid[256]{};
     std::memset(edid, 0xAA, sizeof(edid));
     hwid::spoof_edid(edid, sizeof(edid), 0x12345678u, 0);
@@ -437,8 +437,8 @@ void test_raw_syscall_guard() {
     std::memcpy(&ssn, qip + 4, sizeof(ssn));
     CHECK(probes::nt_wrapper_for_ssn(ssn) != 0);
 
-    // Build a tiny PE image with one executable section holding a canonical
-    // direct-syscall stub for a wrapped syscall.
+
+
     auto* img = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     CHECK(img != nullptr);
     auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(img);
@@ -518,14 +518,14 @@ void test_dir_layouts() {
         CHECK(nlen3 == std::wcslen(vis2) * 2);
         CHECK(std::memcmp(buf + s1 + s2 + name_off, vis2, nlen3) == 0);
 
-        // Hidden entry as the only entry clears the buffer.
+
         uint8_t only[512]{};
         write_rec(only, 0, hidden_name, s2);
         uint32_t only_bytes = s2;
         probes::filter_directory_raw(only, only_bytes, c.cls);
         CHECK(only_bytes == 0);
 
-        // Hidden trailing entry truncates at the previous record.
+
         uint8_t tail[1024]{};
         write_rec(tail, s1, vis1, s1);
         write_rec(tail + s1, 0, hidden_name, s2);
@@ -540,7 +540,7 @@ void test_dir_layouts() {
 }
 
 void test_services() {
-    // Open BCrypt SHA-256 for challenge test
+
     BCRYPT_ALG_HANDLE alg = nullptr;
     CHECK(BCryptOpenAlgorithmProvider(&alg, BCRYPT_SHA256_ALGORITHM, nullptr, 0) >= 0);
     uint32_t obj_len = 0;
@@ -556,7 +556,7 @@ void test_services() {
     CHECK(img_mem != nullptr);
     uint64_t stack_buf[32]{};
 
-    // Test Callbacks1 (index 0)
+
     {
         const auto& r = profile::RULES[0];
         uint8_t args[0x40]{};
@@ -570,7 +570,7 @@ void test_services() {
         CHECK(*reinterpret_cast<uint32_t*>(args) == 2);
     }
 
-    // Test Challenge1 (lookup dynamically by Service::Challenge1)
+
     {
         const profile::Rule* ch_rule = nullptr;
         for (const auto& cand : profile::RULES) {
@@ -677,8 +677,8 @@ void test_violation() {
     CHECK(*reinterpret_cast<uint32_t*>(ctx + 0x1738) == 1u);
     CHECK(s.fixes_applied == 6u);
     CHECK(s.active_contexts == 2u);
-    // Second ScriptContext is patched by the same watchdog tick; non-guard
-    // bits (bit 31 and the low word) are preserved.
+
+
     CHECK(*reinterpret_cast<uint32_t*>(glob_def2 + 0x630) == 0xF0000001u);
     CHECK(*reinterpret_cast<uint32_t*>(glob_act2 + 0x630) == 0xF0000002u);
     CHECK(*reinterpret_cast<uint32_t*>(ctx2 + 0x1738) == 1u);
@@ -694,8 +694,8 @@ void test_violation() {
     CHECK(s2.ping_mask == 0x7u);
     CHECK(s2.active_contexts == 2u);
 
-    // Hyperion reverts a slot and the state word: the watchdog repairs both on
-    // the next tick and counts the writes.
+
+
     *reinterpret_cast<uint32_t*>(glob_def + 0x630) = 0x00000005u;
     *reinterpret_cast<uint32_t*>(ctx + 0x1738) = 5;
     violation::Snapshot s3{};
@@ -860,8 +860,8 @@ void test_resolver_runtime() {
     int32_t fn_disp = 0x1300 - 0x1405;
     std::memcpy(img + 0x1401, &fn_disp, 4);
 
-    // Proxy guard xref: mov byte ptr [rip+disp], r12b ; mov rsi,[rdx] ;
-    // lea ecx,[r12+50h]. Targets 0x3300.
+
+
     {
         static constexpr uint8_t kProxy[] = {0x44, 0x88, 0x25, 0, 0, 0, 0, 0x48,
                                              0x8B, 0x32, 0x41, 0x8D, 0x4C, 0x24, 0x50};
@@ -870,8 +870,8 @@ void test_resolver_runtime() {
         std::memcpy(img + 0x1503, &disp, 4);
     }
 
-    // Synthetic live PE import directory: 68 entries (>=64 threshold), with
-    // DeviceIoControl and GetProcAddress among them.
+
+
     constexpr size_t kImports = 68;
     nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].VirtualAddress = 0x2C00;
     nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_IMPORT].Size = 40;
@@ -938,12 +938,12 @@ void test_resolver_runtime() {
     uintptr_t glob_def = ob + 0x9000;
     uintptr_t glob_act = ob + 0xB000;
 
-    // Deliberately moved scheduler layout: vector at +0x110, jobs at +0x20
-    // name, +0x1D8 context pointer; ctx slots moved to +0x448/+0x768.
+
+
     *reinterpret_cast<uint64_t*>(ts + 0x110) = jobs_arr;
     *reinterpret_cast<uint64_t*>(ts + 0x118) = jobs_arr + 24;
-    // Decoy job whose embedded task string starts with "Heartbeat" but is not
-    // the NUL-terminated heartbeat job name.
+
+
     std::memcpy(reinterpret_cast<void*>(job_fake + 0x20), "HeartbeatHeapLua", 17);
     *reinterpret_cast<uint64_t*>(jobs_arr) = job_fake;
     *reinterpret_cast<uint64_t*>(jobs_arr + 8) = job_hb;
@@ -991,7 +991,7 @@ void test_resolver_runtime() {
     CHECK(S.discovered_mask & resolver::src::S_HB_INTERVAL);
     CHECK(S.discovered_mask & resolver::src::S_HB_CTX_SEQ);
 
-    // Dynamic arbiter -> DataModel -> ScriptContext chain validation.
+
     {
         uintptr_t arbiter = ob + 0x12000;
         uintptr_t native = ob + 0x14000;
@@ -1145,7 +1145,7 @@ void test_module_trust() {
     ++g_pass;
 }
 
-} // namespace
+}
 
 void test_p2_hardening();
 
@@ -1171,7 +1171,7 @@ int main() {
     return g_fail == 0 ? 0 : 1;
 }
 void test_p2_hardening() {
-    // Pure patch planner: compact 5-byte rel32 when a cave thunk is in range.
+
     uint8_t orig[16];
     for (int i = 0; i < 16; ++i) orig[i] = static_cast<uint8_t>(0xA0 + i);
     uint8_t out[16]{};
@@ -1191,15 +1191,15 @@ void test_p2_hardening() {
     std::memcpy(&imm, out + 6, 8);
     CHECK(imm == wrap);
 
-    // Out-of-range cave thunk falls back to the absolute patch.
+
     CHECK(probes::nt_patch_plan(out, orig, 0x100000, wrap, 0x7FFB00001000ull) == 16);
     CHECK(probes::nt_patch_plan(nullptr, orig, stub, wrap, thunk) == 0);
     CHECK(probes::nt_patch_plan(out, nullptr, stub, wrap, thunk) == 0);
     CHECK(probes::nt_patch_plan(out, orig, 0, wrap, thunk) == 0);
     CHECK(probes::nt_patch_plan(out, orig, stub, 0, thunk) == 0);
 
-    // PE .text slack detection: only zero-filled committed executable slack
-    // beyond VirtualSize is accepted.
+
+
     auto* img = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x20000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
     CHECK(img != nullptr);
     std::memset(img, 0, 0x20000);
@@ -1228,13 +1228,13 @@ void test_p2_hardening() {
     CHECK(cave == reinterpret_cast<uintptr_t>(img + 0x1130));
     CHECK(!probes::find_nt_text_cave(img, 0, cave, avail));
     CHECK(!probes::find_nt_text_cave(nullptr, 32, cave, avail));
-    // Non-executable .text is rejected.
+
     sec->Characteristics = IMAGE_SCN_MEM_READ;
     CHECK(!probes::find_nt_text_cave(img, 32, cave, avail));
     VirtualFree(img, 0, MEM_RELEASE);
 
-    // Raw-syscall surveillance baselines existing executable regions then scans
-    // newly appeared executable pages containing a canonical direct stub.
+
+
     HMODULE ntmod = GetModuleHandleW(L"ntdll.dll");
     CHECK(ntmod != nullptr);
     auto* qip = reinterpret_cast<const uint8_t*>(GetProcAddress(ntmod, "NtQueryInformationProcess"));
@@ -1267,7 +1267,7 @@ void test_p2_hardening() {
     VirtualFree(rx, 0, MEM_RELEASE);
     probes::reset_raw_syscall_surveillance();
 
-    // Malformed PE headers must be rejected without reading out of bounds.
+
     uint8_t fake_pe[0x400]{};
     auto* fdos = reinterpret_cast<IMAGE_DOS_HEADER*>(fake_pe);
     fdos->e_magic = IMAGE_DOS_SIGNATURE;
@@ -1284,7 +1284,7 @@ void test_p2_hardening() {
     fnt->FileHeader.NumberOfSections = 1;
     fnt->OptionalHeader.SizeOfImage = 0x10000;
     fnt->OptionalHeader.AddressOfEntryPoint = 0x1000;
-    CHECK(!resolver::boot(fake_pe, why)); // no .text section
+    CHECK(!resolver::boot(fake_pe, why));
     CHECK(!resolver::resolve_payload(nullptr, 0));
     uint8_t tiny_payload[16]{};
     CHECK(!resolver::resolve_payload(tiny_payload, sizeof(tiny_payload)));

@@ -16,10 +16,10 @@ namespace violation {
 
 namespace {
 
-// Violation reader logic adapted from the TrulyyGold awesome Violation Reader
-// by @trulyy.gold (standalone reader in `vio/main.cpp`). All client offsets
-// now come from resolver::structure(); the profile values are only the
-// verified fallback hints until live structural discovery replaces them.
+
+
+
+
 constexpr size_t JOB_STRIDE = 0x18;
 constexpr size_t JOB_SCAN = 64;
 constexpr size_t MAX_JOBS = 4096;
@@ -27,8 +27,8 @@ constexpr size_t MAX_JOBS = 4096;
 constexpr uint32_t GUARD_BITS = 0x7;
 constexpr uint32_t GUARD_SHIFT = 28;
 constexpr uint32_t GUARD_MASK = GUARD_BITS << GUARD_SHIFT;
-constexpr DWORD WATCH_ACTIVE_MS = 20; // 50 Hz while a ScriptContext is live
-constexpr DWORD WATCH_IDLE_MS = 250;  // slow poll while waiting for the first context
+constexpr DWORD WATCH_ACTIVE_MS = 20;
+constexpr DWORD WATCH_IDLE_MS = 250;
 
 std::atomic<uint32_t> g_fixes_applied{0};
 std::atomic<uint64_t> g_place_cache{UINT64_MAX};
@@ -47,8 +47,8 @@ bool committed(uintptr_t addr, size_t size) {
         return false;
     }
     if (mbi.State != MEM_COMMIT || mbi.RegionSize == 0) return false;
-    // A guard page is still MEM_COMMIT; touching it raises STATUS_GUARD_PAGE_VIOLATION,
-    // which is not an access violation our handlers expect.
+
+
     if ((mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) return false;
     uintptr_t start = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
     uintptr_t end = start + mbi.RegionSize;
@@ -140,9 +140,9 @@ bool probe_context(uintptr_t sc, const resolver::Structure& cfg, LuauProbe& out)
 
 uint32_t fix_state_mode(uintptr_t sc, const resolver::Structure& cfg);
 
-// Collect every distinct ScriptContext reachable from the job list so a place
-// change or a freshly created actor VM is patched on the next watchdog tick,
-// not only the lowest-guard context the reader would pick.
+
+
+
 void collect_contexts(const std::vector<uintptr_t>& jobs, const resolver::Structure& cfg,
                       std::vector<LuauProbe>& out) {
     out.clear();
@@ -162,8 +162,8 @@ void collect_contexts(const std::vector<uintptr_t>& jobs, const resolver::Struct
         if (probe_context(ctx, cfg, cand)) {
             out.push_back(cand);
         } else {
-            // Even when the lua slot is momentarily unreadable, repair a bad
-            // state word so the next probe can pick the context up.
+
+
             fix_state_mode(ctx, cfg);
         }
     }
@@ -212,8 +212,8 @@ uint32_t fix_state_mode(uintptr_t sc, const resolver::Structure& cfg) {
 
 void fix_slot(StateSlot& s, const resolver::Structure& cfg) {
     if (!s.ok) return;
-    // Only the three guard bits change: every other flag including bit 31 and
-    // any low-word flags stays exactly as observed on the live global state.
+
+
     const uint32_t wanted = (s.flags & ~GUARD_MASK) | GUARD_MASK;
     if (wanted == s.flags) return;
     if (!write_u32(s.global + cfg.global_det_flags, wanted)) return;
@@ -402,14 +402,14 @@ bool tick() {
 DWORD WINAPI fixer_thread(LPVOID) {
     state::add_hidden_tid(GetCurrentThreadId());
     for (;;) {
-        // Piggyback the stock DR watchpoint refresh on this watchdog: it is
-        // already a hidden, long-lived thread, so no extra thread is needed.
+
+
         probes::service_dr_arming();
         probes::service_raw_syscall_surveillance();
         const bool active = tick();
         const uint64_t last = g_last_active_ms.load(std::memory_order_acquire);
-        // Stay at the fast poll for a short grace window after a context
-        // vanishes so a place change / VM swap is caught immediately.
+
+
         const bool grace = last != 0 && (GetTickCount64() - last) < 3000;
         Sleep((active || grace) ? WATCH_ACTIVE_MS : WATCH_IDLE_MS);
     }
@@ -423,7 +423,7 @@ uint64_t cached_place_id() {
     return v;
 }
 
-} // namespace
+}
 
 bool refresh(uintptr_t base, Snapshot& out) {
     Snapshot next;
@@ -562,4 +562,4 @@ void snapshot(Snapshot& out) {
     ReleaseSRWLockShared(&g_snapshot_lock);
 }
 
-} // namespace violation
+}

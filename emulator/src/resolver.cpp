@@ -12,8 +12,8 @@ namespace resolver {
 
 namespace {
 
-// Code/data pattern tables mirrored from tools/gen_profile_cpp.py. Mask byte
-// 1 means compare, 0 means wildcard.
+
+
 constexpr uint8_t kPngPat[] = {0x44, 0x8B, 0x6D, 0xAF, 0x45, 0x0B, 0xEA};
 constexpr uint8_t kPngMask[] = {1, 1, 1, 1, 1, 1, 1};
 
@@ -55,8 +55,8 @@ constexpr uint8_t kHeartbeatNeedle[] = {'H', 'e', 'a', 'r', 't', 'b', 'e', 'a', 
                                         0,   0,   0,   'F', 'r', 'a', 'm', 'e', 'N', 'u', 'm', 'b', 'e', 'r'};
 constexpr uint8_t kTaskJobNeedle[] = "TaskScheduler::Job: ";
 
-// Hyperion's proxy guard byte is cleared by one unique instruction sequence:
-//   mov byte ptr [rip+disp32], r12b ; mov rsi, [rdx] ; lea ecx, [r12+50h]
+
+
 constexpr uint8_t kProxyPat[] = {0x44, 0x88, 0x25, 0, 0, 0, 0, 0x48, 0x8B, 0x32, 0x41, 0x8D, 0x4C, 0x24, 0x50};
 constexpr uint8_t kProxyMask[] = {1, 1, 1, 0, 0, 0, 0, 1, 1, 1, 1, 1, 1, 1, 1};
 
@@ -380,10 +380,10 @@ bool job_is_heartbeat_ptr(uintptr_t job, uint32_t name_off) {
     return false;
 }
 
-// Returns 1 on a heartbeat hit and writes the field offset the name was found at.
-// Only aligned fields are considered and the inline form must be NUL-terminated,
-// otherwise task names such as "HeartbeatHeapLua..." can masquerade as the job
-// name and poison every downstream field offset.
+
+
+
+
 int probe_job_heartbeat(uintptr_t job, uint32_t& name_off) {
     uint8_t buf[0x100];
     const size_t got = mem_read_available(job, buf, sizeof(buf));
@@ -459,10 +459,10 @@ bool discover_imports(uint8_t* base, Layout& L) {
             sites.push_back(site);
         }
     }
-    // A packed bootstrap import table can contain only a handful of loader
-    // entries. Replacing the full client manifest with that shorter table
-    // would leave most client IAT slots unwrapped, so require a table with
-    // real client scale before publishing it.
+
+
+
+
     if (sites.size() < 64) return false;
     bool has_device_io = false;
     bool has_get_proc = false;
@@ -611,7 +611,7 @@ bool discover_arbiter(uintptr_t base, uintptr_t arbiter, uintptr_t ctx, Structur
     return false;
 }
 
-} // namespace
+}
 
 Layout layout() {
     return layout_unlocked_copy();
@@ -726,8 +726,8 @@ bool resolve_payload(const uint8_t* payload_data, size_t payload_len) {
         }
     }
     if (!ok) {
-        // Profile layout remains the manifest fallback; the stored unwind count
-        // and payload length still have to agree with it.
+
+
         unwind_count = profile::UNWIND_COUNT;
         text_map = profile::TEXT_MAP;
         if (payload_len == profile::PAYLOAD_SIZE && profile::TEXT_MAP + 8 <= payload_len) {
@@ -1100,9 +1100,9 @@ bool discover_structure(uintptr_t base) {
             if (cands.size() >= 16) break;
         }
         if (cands.size() < 2) return false;
-        // Guard bits live in the top nibble of the global flag word; prefer
-        // slots that carry them so a random decrypt-chain collision cannot
-        // outrank a live state slot.
+
+
+
         auto score = [](uint32_t flags) -> int {
             if (((flags >> 28) & 0x7u) != 0) return 2;
             return flags != 0 ? 1 : 0;
@@ -1119,8 +1119,8 @@ bool discover_structure(uintptr_t base) {
         return field_off != 0 && mem_read_u64(static_cast<uintptr_t>(hb_job) + field_off, p) && valid_ptr(p);
     };
 
-    // Prefer the verified field hint: many job classes carry a ScriptContext
-    // pointer at different offsets, so a blind first match is ambiguous.
+
+
     if (s.job_script_context != 0 && hb_field_is_pointer(s.job_script_context)) {
         for (uint64_t job : best_jobs) {
             if (!valid_ptr(job)) continue;
@@ -1143,8 +1143,8 @@ bool discover_structure(uintptr_t base) {
         for (uint64_t job : best_jobs) {
             if (hit.field_off != 0) break;
             if (!valid_ptr(job)) continue;
-            // The heartbeat job stores its own timer object at the same field
-            // offset as a real job's ScriptContext; it is never a ScriptContext.
+
+
             if (job_is_heartbeat_ptr(static_cast<uintptr_t>(job), best_name)) continue;
             const size_t jgot = mem_read_available(static_cast<uintptr_t>(job), jobbuf.data(), jobbuf.size());
             if (jgot < 16) continue;
@@ -1212,8 +1212,8 @@ bool discover_structure(uintptr_t base) {
                 mode_ok = true;
             }
         }
-        // Keep the verified hint when no localized replacement is found; a
-        // transiently zero counter must not disable the repair path.
+
+
         s.state_mode = mode_ok ? mode_off : s.state_mode;
         if (mode_ok) s.discovered_mask |= src::S_STATE_MODE;
     }
@@ -1221,9 +1221,9 @@ bool discover_structure(uintptr_t base) {
     if (hb_job != 0) {
         const size_t hgot =
             mem_read_available(static_cast<uintptr_t>(hb_job), jobbuf.data(), jobbuf.size());
-        // Sample the job twice. Heartbeat.interval is constant and
-        // Heartbeat.last advances; requiring both observations filters out
-        // unrelated doubles that merely share the value range.
+
+
+
         std::vector<uint8_t> jobbuf2(jobbuf.size(), 0);
         Sleep(60);
         const size_t hgot2 =
@@ -1273,9 +1273,9 @@ bool discover_structure(uintptr_t base) {
                 s.discovered_mask |= src::S_HB_LAST;
             }
         } else {
-            // A validated hint is never displaced by a nearby double that
-            // merely happens to grow (frame-delta fields advance too). Use the
-            // second sample only to confirm heartbeat accumulation.
+
+
+
             double v2 = 0.0;
             if (read_d(jobbuf2, hgot2, s.hb_last, v2) && valid_last(v2)) {
                 if (v2 > v) s.discovered_mask |= src::S_HB_LAST;
@@ -1312,9 +1312,9 @@ bool discover_structure(uintptr_t base) {
             const bool hint_readable =
                 s.hb_ctx_seq != 0 && static_cast<size_t>(s.hb_ctx_seq) + 8 <= got &&
                 (std::memcpy(&seq, ctx_bytes + s.hb_ctx_seq, 8), true);
-            // A small counter (including a not-yet-incremented zero at startup)
-            // confirms the hint. Only a clearly non-counter value triggers a
-            // localized search for a replacement.
+
+
+
             if (hint_readable && seq <= 0xFFFFFFFFULL) {
                 seq_ok = true;
             } else if (s.hb_ctx_seq != 0 && got > 0) {
@@ -1382,7 +1382,7 @@ bool guid_std_string_at(uintptr_t addr, char (&out)[37]) {
     return true;
 }
 
-} // namespace
+}
 
 bool discover_ssid(uintptr_t base) {
     if (base == 0) return false;
@@ -1505,4 +1505,4 @@ void reset_all() {
     ReleaseSRWLockExclusive(&g_imports_lock);
 }
 
-} // namespace resolver
+}

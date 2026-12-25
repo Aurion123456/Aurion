@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate C++ src/profile.hpp, src/profile.cpp, and sync res/version.rc
+"""Generate C++ src/profile.hpp, src/profile.cpp, and sync src/version.rc
 from a hyperion*.hpp profile (plus optional --exe / --live) or a legacy profile.rs.
 """
 from __future__ import annotations
@@ -799,7 +799,7 @@ def main() -> int:
 
     out_hpp = cpp_root / "src" / "profile.hpp"
     out_cpp = cpp_root / "src" / "profile.cpp"
-    rc_path = cpp_root / "res" / "version.rc"
+    rc_path = cpp_root / "src" / "version.rc"
     emit_cpp(data, out_hpp, out_cpp, rc_path)
     print(f"Generated {out_hpp} and {out_cpp} ({len(data['imports'])} imports, {len(data['rules'])} rules)")
     return 0

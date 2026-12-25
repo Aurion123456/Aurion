@@ -45,7 +45,7 @@ void unlink_entry(LIST_ENTRY* entry) {
 void scrub_peb() {
     uint8_t* p = peb();
     if (!p) return;
-    p[0x02] = 0; // BeingDebugged
+    p[0x02] = 0;
     auto* nt_global_flag = reinterpret_cast<uint32_t*>(p + 0xBC);
     *nt_global_flag &= ~0x70u;
 }
@@ -68,7 +68,7 @@ bool peb_has_module(uintptr_t base) {
     return list_has_base(reinterpret_cast<LIST_ENTRY*>(ldr + 0x10), base);
 }
 
-// Offsets inside LDR_DATA_TABLE_ENTRY as x64 ntdll lays it out.
+
 constexpr uintptr_t LDR_ENTRY_DLL_BASE = 0x30;
 constexpr uintptr_t LDR_ENTRY_ENTRY_POINT = 0x38;
 constexpr uintptr_t LDR_ENTRY_SIZE_OF_IMAGE = 0x40;
@@ -220,10 +220,10 @@ DWORD WINAPI lod(LPVOID) {
             uintptr_t hbase = 0;
             size_t hsize = 0;
             state::hidden_module(hbase, hsize);
-            // hide_module covers the header of what the loader mapped. A module
-            // that builds its own view leaves more of itself mapped than that,
-            // and so does every other helper we load beside it. Sweep them all:
-            // one module left visible spoils the chain the rest of them built.
+
+
+
+
             size_t swept = 0;
             for (const auto& other : existing) {
                 if (state::register_image(other.c_str())) ++swept;
@@ -255,7 +255,7 @@ DWORD WINAPI lod(LPVOID) {
     return 0;
 }
 
-} // namespace
+}
 
 bool shim_module_list() {
     uint8_t* p = peb();
@@ -279,34 +279,34 @@ bool shim_module_list() {
     DWORD n = GetModuleFileNameW(reinterpret_cast<HMODULE>(self), self_path, MAX_PATH);
     if (n == 0 || n >= MAX_PATH) return false;
 
-    // Anchor on our own file, loaded through the path the client used. Its entry
-    // is still linked, so ntdll can find the list without scanning for us.
+
+
     HANDLE anchor = nullptr;
     ULONG flags = 0;
     if (get_handle(nullptr, &flags, self_path, &anchor) != 0 || !anchor) return false;
 
-    // Loads through ntdll's own path so the new entry lands in the list we just
-    // unlinked ourselves from: the loader still holds its head, not our links.
+
+
     uintptr_t added = ldrp_load(reinterpret_cast<uintptr_t>(ldr), self_path, self_path, nullptr);
     if (added == 0) return false;
 
-    // The fresh entry inherits the name buffer of the module it replaced, so a
-    // lookup by name resolves to it and only its base gives us away. Rewrite the
-    // addresses; drop the unwind and export metadata that would point at us.
+
+
+
     auto* entry = reinterpret_cast<uint8_t*>(added);
     *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_DLL_BASE) = hidden_base;
     *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_ENTRY_POINT) = 0;
 
-    // ntdll unloads from these entries later on. Keep them out of any later
-    // write: the allocation ntdll handed us belongs to us now.
+
+
     state::add_hidden_region(reinterpret_cast<uintptr_t>(entry), LDR_ENTRY_SIZE_OF_IMAGE + 0x10);
     return true;
 }
 
 namespace {
 
-// A crash must not pop the stock "program stopped working" box: it holds the
-// process open and the dialog is the first thing a user is told to close.
+
+
 void suppress_crash_dialog() {
     if (config::win_crash_dialog()) return;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
@@ -365,9 +365,9 @@ DWORD WINAPI svc_report(LPVOID) {
     state::add_hidden_tid(GetCurrentThreadId());
     Sleep(8000);
     uint32_t probe = 0, fails = 0;
-    // No live self-test: firing deliberate service faults through the VEH at
-    // runtime is itself detectable. services::self_test stays exercised by
-    // the offline unit tests instead.
+
+
+
     services::coverage_log("boot");
 
     uintptr_t handle = 0;
@@ -405,10 +405,10 @@ void spawn_svc_report() {
     }
 }
 
-// Main-window branding: keep this process's Roblox window titled "Aurion".
-// The client re-asserts its own title ("Roblox") on transitions, so poll and
-// re-apply instead of renaming once. Only own-pid WINDOWSCLIENT windows are
-// touched; other instances keep the stealth blanking in probes.cpp.
+
+
+
+
 constexpr wchar_t kMainWindowTitle[] = L"Aurion";
 
 BOOL CALLBACK find_own_main_window(HWND hwnd, LPARAM lp) {
@@ -465,7 +465,7 @@ bool ep_with_base(uint8_t* base) {
     return true;
 }
 
-} // namespace
+}
 
 void hide_module(HMODULE module) {
     if (!module) return;
@@ -683,9 +683,9 @@ bool prep() {
     }
 
     suppress_crash_dialog();
-    // In stealth the crash handler cannot write anything (detlog::fatal and
-    // status_file are both suppressed), so registering a UEH callback pointing
-    // into the hidden module would only add an inspectable process surface.
+
+
+
     if (!config::stealth()) SetUnhandledExceptionFilter(crash_filter);
     spawn_svc_report();
     spawn_retitle_main_window();
@@ -745,4 +745,4 @@ DWORD WINAPI entry(LPVOID) {
     return code;
 }
 
-} // namespace init
+}

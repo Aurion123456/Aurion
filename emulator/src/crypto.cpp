@@ -73,7 +73,7 @@ bool gcm_crypt(const uint8_t* key, size_t key_len, const uint8_t* nonce, size_t 
     return ok;
 }
 
-} // namespace
+}
 
 bool sha256(const uint8_t* data, size_t len, uint8_t out[32]) {
     if (!data || !out || len > 0xFFFFFFFFull) return false;
@@ -266,4 +266,4 @@ void p256_free(BCRYPT_KEY_HANDLE key) {
     if (key) BCryptDestroyKey(key);
 }
 
-} // namespace crypto
+}

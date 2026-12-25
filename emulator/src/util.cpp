@@ -25,7 +25,7 @@ size_t bounded(uint8_t* at, size_t remaining) {
     return std::min({end - here, CHUNK, remaining});
 }
 
-} // namespace
+}
 
 bool wr(uint8_t* dst, const uint8_t* src, size_t len, DWORD prot) {
     if (!dst || !src || len == 0) return false;
@@ -37,8 +37,8 @@ bool wr(uint8_t* dst, const uint8_t* src, size_t len, DWORD prot) {
         if (!VirtualProtect(at, part, PAGE_READWRITE, &old)) {
             return false;
         }
-        // Keep executable pages executable while patching: other threads and
-        // our own follow-up calls may run code sharing the page.
+
+
         if ((old & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0) {
             DWORD tmp = 0;
             if (!VirtualProtect(at, part, PAGE_EXECUTE_READWRITE, &tmp)) return false;
@@ -194,4 +194,4 @@ std::vector<wchar_t> path(const wchar_t* dir, size_t dir_len, const wchar_t* nam
     return out;
 }
 
-} // namespace util
+}

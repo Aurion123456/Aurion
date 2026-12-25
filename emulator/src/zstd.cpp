@@ -14,7 +14,7 @@ bool fits_output(const std::vector<uint8_t>& out, size_t add, size_t limit) {
     return add <= limit - out.size();
 }
 
-// RFC 8878 §3.1.1.3.2.2 predefined FSE distribution tables
+
 constexpr int16_t kPredefLL[36] = {4, 3, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 2, 1, 1,  1,  2,  2,
                                    2, 2, 2, 2, 2, 2, 2, 3, 2, 1, 1, 1, 1, 1, -1, -1, -1, -1};
 constexpr int16_t kPredefML[53] = {1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1,  1,  1,  1,  1,  1,  1, 1,
@@ -23,7 +23,7 @@ constexpr int16_t kPredefML[53] = {1, 4, 3, 2, 2, 2, 2, 2, 2, 1, 1,  1,  1,  1, 
 constexpr int16_t kPredefOF[29] = {1, 1, 1, 1, 1, 1, 2, 2, 2, 1,  1,  1,  1,  1, 1,
                                    1, 1, 1, 1, 1, 1, 1, 1, 1, -1, -1, -1, -1, -1};
 
-// RFC 8878 §3.1.1.3.2.1 Literal_Length & Match_Length baselines/bits
+
 constexpr uint32_t kLLBase[36] = {0,  1,  2,   3,   4,   5,    6,    7,    8,    9,     10,    11,
                                   12, 13, 14,  15,  16,  18,   20,   22,   24,   28,    32,    40,
                                   48, 64, 128, 256, 512, 1024, 2048, 4096, 8192, 16384, 32768, 65536};
@@ -37,19 +37,19 @@ constexpr uint32_t kMLBase[53] = {3,  4,   5,   6,   7,    8,    9,    10,   11,
 constexpr uint8_t kMLBits[53] = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0,  0,  0,  0,  0,  0,  0, 0,
                                  0, 0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 3, 3, 4, 4, 5, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16};
 
-// Reverse bitstream reader (used for Huffman literal streams and sequence streams)
+
 struct RevBitReader {
     const uint8_t* start = nullptr;
     const uint8_t* ptr = nullptr;
     uint64_t container = 0;
-    uint32_t bits_consumed = 0; // bits consumed from top of 64-bit container (0..64)
+    uint32_t bits_consumed = 0;
 
     bool init(const uint8_t* buf, size_t size) {
         if (!buf || size == 0) return false;
         uint8_t last = buf[size - 1];
         if (last == 0) return false;
         start = buf;
-        // Find highest set bit in last byte (sentinel)
+
         int top = 7;
         while ((last & (1u << top)) == 0)
             --top;
@@ -109,7 +109,7 @@ struct RevBitReader {
     }
 };
 
-// Forward LSB-first bit reader (used for FSE table headers)
+
 struct FwdBitReader {
     const uint8_t* data = nullptr;
     size_t size = 0;
@@ -204,7 +204,7 @@ struct FseTable {
                 v >>= 1;
                 --nb;
             }
-            // Wait: RFC 8878 §4.1.1: nbBits = accuracyLog - floor(log2(next_occ))
+
             uint32_t base = (next_occ << nb) - table_size;
             entries[u] = FseEntry{static_cast<uint16_t>(base), s, static_cast<uint8_t>(nb)};
         }
@@ -286,10 +286,10 @@ struct HuffTable {
         }
         if (max_bits == 0) return false;
 
-        // Zstd assigns Huffman codes from longest length to shortest (RFC 8878 §4.2.2)
-        // In a table indexed by `max_bits` MSB-first bits from RevBitReader:
-        // Wait: RFC 8878 §4.2.2 assigns codes starting at rank[max_bits] = 0, incrementing by 1,
-        // shifting right by 1 for shorter lengths.
+
+
+
+
         uint32_t rank_start[MAX_BITS + 2]{};
         uint32_t current = 0;
         for (uint32_t len = max_bits; len >= 1; --len) {
@@ -354,7 +354,7 @@ bool decode_huffman_tree(const uint8_t* src, size_t src_len, HuffTable& out, siz
             weights[num_weights++] = e1.symbol;
             uint32_t b1 = 0;
             if (!br.read_bits(e1.nb_bits, b1)) {
-                // Last state: output st2 symbol and stop
+
                 if (num_weights >= 255) return false;
                 weights[num_weights++] = fse.entries[st2].symbol;
                 break;
@@ -428,7 +428,7 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
     if (src_len == 0) return false;
     size_t pos = 0;
 
-    // 1. Literals section
+
     uint8_t lit_hdr0 = src[pos];
     uint8_t lit_type = lit_hdr0 & 3;
     uint8_t size_fmt = (lit_hdr0 >> 2) & 3;
@@ -525,7 +525,7 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
         }
     }
 
-    // 2. Sequences section
+
     if (pos >= src_len) return false;
     uint32_t num_seq = 0;
     uint8_t b0 = src[pos++];
@@ -675,7 +675,7 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
     return true;
 }
 
-} // namespace
+}
 
 bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, size_t expected_size) {
     if (!src || src_len < 4) return false;
@@ -691,7 +691,7 @@ bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, s
         std::memcpy(&magic, src + pos, 4);
         pos += 4;
 
-        // Skippable frame
+
         if ((magic & 0xFFFFFFF0u) == 0x184D2A50u) {
             if (pos + 4 > src_len) return false;
             uint32_t skip_sz = 0;
@@ -707,10 +707,10 @@ bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, s
         uint8_t fhd = src[pos++];
         uint32_t fcs_flag = (fhd >> 6) & 3;
         bool single_seg = ((fhd >> 5) & 1) != 0;
-        if ((fhd & 0x18) != 0) return false; // unused/reserved bits must be 0
+        if ((fhd & 0x18) != 0) return false;
         bool has_checksum = ((fhd >> 2) & 1) != 0;
         uint32_t did_flag = fhd & 3;
-        if (did_flag != 0) return false; // external dictionary not used
+        if (did_flag != 0) return false;
 
         uint64_t window_size = 0;
         if (!single_seg) {
@@ -785,4 +785,4 @@ bool decompress(const uint8_t* src, size_t src_len, std::vector<uint8_t>& out, s
     return true;
 }
 
-} // namespace zstd
+}

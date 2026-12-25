@@ -32,9 +32,9 @@ std::atomic<void*> g_id_orig{nullptr};
 std::atomic<void*> g_id_tramp{nullptr};
 std::atomic<bool> g_id_tramp_in_pad{false};
 
-// Fallback trampoline pool inside this image (MEM_IMAGE, never a private
-// allocation): external scanners count private executable pages, and the
-// client image pad this used to fall back from is only a few hundred bytes.
+
+
+
 #pragma section("tramp", read, write)
 __declspec(allocate("tramp")) alignas(4096) uint8_t g_tramp_pool[4096];
 std::mutex g_tramp_mu;
@@ -124,7 +124,7 @@ bool tramp_make(uint8_t* at, size_t prologue, std::atomic<void*>& out) {
     }
 
     if (void* pool_mem = alloc_pool_code(code, prologue + 14)) {
-        // Image-backed like the pad path: tramp_free must not release it.
+
         g_id_tramp_in_pad.store(true, std::memory_order_release);
         out.store(pool_mem, std::memory_order_release);
         return true;
@@ -194,7 +194,7 @@ size_t WINAPI id_detour(void* object, const Sv* key, const Sv* value, uint8_t fl
     return call_orig(&spoof);
 }
 
-} // namespace
+}
 
 void* alloc_image_code(const void* code, size_t len) {
     return alloc_pool_code(static_cast<const uint8_t*>(code), len);
@@ -208,8 +208,8 @@ uint32_t id_kind(const Sv* key) {
     if (sv_eq(key, "browserTrackerId", 16)) return 1;
     if (sv_eq(key, "protocolStringBTID", 18)) return 1;
 
-    // Cover the client's other tracker/user id spellings without listing every
-    // key: any *BTID / *TrackerId is a tracker id, any *UserId is a user id.
+
+
     if (sv_ends_with_ci(key, "BTID", 4)) return 1;
     if (sv_ends_with_ci(key, "TrackerId", 9)) return 1;
     if (sv_ends_with_ci(key, "UserId", 6)) return 2;
@@ -275,4 +275,4 @@ bool cas128_test(uint8_t* at, const uint8_t expect[16], const uint8_t desire[16]
     return cas128(at, expect, desire);
 }
 
-} // namespace hooks
+}

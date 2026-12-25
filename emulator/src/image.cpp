@@ -48,7 +48,7 @@ uint64_t pack_mod(const char* name) {
     return val;
 }
 
-} // namespace
+}
 
 bool img(uint8_t* base) {
     const char* reason = nullptr;
@@ -113,8 +113,8 @@ bool img_why(uint8_t* base, const char*& reason) {
 
     uint8_t head[32]{};
     if (file_head(text->PointerToRawData, head) && std::memcmp(head, profile::TEXT_HEAD, 32) != 0) {
-        // The payload resolver adapts to layout drift, so a shifted .text head
-        // is informational rather than a hard version gate.
+
+
         detlog::trace("img: .text head differs from profile");
     }
     return true;
@@ -127,7 +127,7 @@ bool decode(const uint8_t* compressed, size_t len, std::vector<uint8_t>& out) {
 bool payload(std::vector<uint8_t>& out) {
     auto mod = static_cast<HMODULE>(state::this_module());
     if (!mod) return false;
-    HRSRC res = FindResourceW(mod, MAKEINTRESOURCEW(win::IDR_PAYLOAD_ID), MAKEINTRESOURCEW(10)); // RT_RCDATA
+    HRSRC res = FindResourceW(mod, MAKEINTRESOURCEW(win::IDR_PAYLOAD_ID), MAKEINTRESOURCEW(10));
     if (!res) return false;
     DWORD size = SizeofResource(mod, res);
     if (size == 0) return false;
@@ -358,4 +358,4 @@ bool token(uint64_t& out) {
     return true;
 }
 
-} // namespace image
+}

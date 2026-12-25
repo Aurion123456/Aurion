@@ -589,9 +589,9 @@ uint8_t* relay_for_ssn_snapshot(uint32_t ssn) {
 void scan_exec_region(const RawRegionKey& key, uint32_t& found, uint32_t& patched, uint32_t& skipped) {
     if (key.size < 11 || key.base > UINTPTR_MAX - key.size) return;
     const uint8_t* base = reinterpret_cast<const uint8_t*>(key.base);
-    // Executable regions can be freed or turned into guard pages while the
-    // surveillance thread walks them. Copy bounded chunks through an SEH
-    // guard instead of reading the live range directly.
+
+
+
     uint8_t buf[4096 + 16];
     size_t buf_len = 0;
     size_t done = 0;
@@ -778,8 +778,8 @@ SIZE_T WINAPI vq(LPCVOID addr, PMEMORY_BASIC_INFORMATION mbi, SIZE_T len) {
         mbi->State = MEM_FREE;
         mbi->Protect = PAGE_NOACCESS;
         mbi->Type = 0;
-        // A free region that runs to the top of the address space is a hole no
-        // scanner ever sees on a real process. Stop at the next page we can name.
+
+
         MEMORY_BASIC_INFORMATION next{};
         SIZE_T np = fn ? fn(reinterpret_cast<LPCVOID>(mbi->BaseAddress), &next, sizeof(next)) : 0;
         if (np != 0 && next.RegionSize != 0) {
@@ -1198,8 +1198,8 @@ bool is_singleton_name_w(const wchar_t* name) {
            ends_with_ci_w_str(name, wlen, L".mtx") || ends_with_ci_w_str(name, wlen, L".shm");
 }
 
-// A name too long to scope is used as it came: copying half of it into a fixed
-// buffer would hand the client a different object under the same prefix.
+
+
 const char* isolate_name_a(const char* name, char (&buf)[MAX_PATH]) {
     if (config::multi_instance() && is_singleton_name_a(name)) {
         int n = std::snprintf(buf, sizeof(buf), "%s_%lu", name, GetCurrentProcessId());
@@ -1525,11 +1525,11 @@ HWND WINAPI get_shell_window() {
     return r;
 }
 
-// Clock hooks pass the real values through. The old per-clock smoothing kept
-// independent virtual bases for QPC, TickCount, interrupt time and wall time:
-// any stall over the clamp threshold made them disagree with each other, with
-// the service Timing1 table (which uses the real QPC) and with server time.
-// Unhooked clocks are self-consistent and carry no virtual-time fingerprint.
+
+
+
+
+
 ULONGLONG WINAPI tick() {
     auto fn = reinterpret_cast<Tick64Fn>(g_tick.load(std::memory_order_acquire));
     ULONGLONG r = fn ? fn() : 0;
@@ -1662,7 +1662,7 @@ NTSTATUS WINAPI nt_qvm(HANDLE process, PVOID base_addr, ULONG cls, PVOID buf, SI
             mbi->Type = 0;
         }
     } else if (config::stealth() && st >= 0 && cls == 4 && buf && len >= 16) {
-        // MemoryWorkingSetExInformation: report hidden pages as invalid.
+
         struct WorkingSetEx {
             PVOID address;
             ULONG_PTR attributes;
@@ -1731,9 +1731,9 @@ void scrub_debug_context(PCONTEXT ctx) {
     if ((ctx->ContextFlags & 0x10u) != 0) {
         const uint64_t target = dr_watch_target();
         if (target != 0 && ctx->Dr0 == target) {
-            // Present the same stock watchpoint the thread actually carries;
-            // clearing it here contradicted the armed DR state and was itself
-            // an observable anomaly. Only foreign breakpoints are dropped.
+
+
+
             ctx->Dr1 = 0;
             ctx->Dr2 = 0;
             ctx->Dr3 = 0;
@@ -1858,8 +1858,8 @@ DWORD WINAPI mod_file_w(HMODULE mod, LPWSTR buf, DWORD size) {
     return fn ? fn(mod, buf, size) : 0;
 }
 
-// MachineGuid is the hardware fingerprint the client reads straight out of the
-// registry. Nothing else in the tree needs the real one, so hand out ours.
+
+
 void spoof_guid_a(uint8_t* buf, size_t cap) {
     if (!buf || cap < 37) return;
     uint8_t hex[32]{};
@@ -2048,7 +2048,7 @@ NTSTATUS WINAPI ldr_load_dll(PWSTR path, PULONG flags, PVOID name_raw, PHANDLE o
             wbuf[n] = L'\0';
             if (self_name_w(wbuf)) {
                 if (out) *out = nullptr;
-                return static_cast<NTSTATUS>(0xC0000135L); // STATUS_DLL_NOT_FOUND
+                return static_cast<NTSTATUS>(0xC0000135L);
             }
         }
     }
@@ -2400,51 +2400,51 @@ void store_u32(uint8_t* p, uint32_t v) {
 
 bool dir_entry_layout(ULONG cls, ULONG& name_len_off, ULONG& name_off) {
     switch (cls) {
-    case 1: // FileDirectoryInformation
+    case 1:
         name_len_off = 60;
         name_off = 64;
         return true;
-    case 2: // FileFullDirectoryInformation
+    case 2:
         name_len_off = 60;
         name_off = 68;
         return true;
-    case 3: // FileBothDirectoryInformation
+    case 3:
         name_len_off = 60;
         name_off = 94;
         return true;
-    case 12: // FileNamesInformation
+    case 12:
         name_len_off = 8;
         name_off = 12;
         return true;
-    case 37: // FileIdBothDirectoryInformation
+    case 37:
         name_len_off = 60;
         name_off = 104;
         return true;
-    case 38: // FileIdFullDirectoryInformation
+    case 38:
         name_len_off = 60;
         name_off = 80;
         return true;
-    case 60: // FileIdExtdDirectoryInformation
+    case 60:
         name_len_off = 60;
         name_off = 88;
         return true;
-    case 63: // FileIdExtdBothDirectoryInformation
+    case 63:
         name_len_off = 60;
         name_off = 114;
         return true;
-    case 78: // FileId64ExtdDirectoryInformation
+    case 78:
         name_len_off = 60;
         name_off = 80;
         return true;
-    case 79: // FileId64ExtdBothDirectoryInformation
+    case 79:
         name_len_off = 60;
         name_off = 106;
         return true;
-    case 80: // FileIdAllExtdDirectoryInformation
+    case 80:
         name_len_off = 60;
         name_off = 96;
         return true;
-    case 81: // FileIdAllExtdBothDirectoryInformation
+    case 81:
         name_len_off = 60;
         name_off = 122;
         return true;
@@ -2585,7 +2585,7 @@ NTSTATUS WINAPI nt_gnt(HANDLE process, HANDLE thread, ACCESS_MASK access, ULONG 
     }
     if (close_cur && cur) CloseHandle(cur);
     if (out) *out = nullptr;
-    return static_cast<NTSTATUS>(0x8000001AL); // STATUS_NO_MORE_ENTRIES
+    return static_cast<NTSTATUS>(0x8000001AL);
 }
 
 NTSTATUS WINAPI ldr_get_dll(PWSTR path, PULONG flags, PVOID name_raw, HMODULE* out) {
@@ -2598,7 +2598,7 @@ NTSTATUS WINAPI ldr_get_dll(PWSTR path, PULONG flags, PVOID name_raw, HMODULE* o
             wbuf[n] = L'\0';
             if (self_name_w(wbuf)) {
                 if (out) *out = nullptr;
-                return static_cast<NTSTATUS>(0xC0000135L); // STATUS_DLL_NOT_FOUND
+                return static_cast<NTSTATUS>(0xC0000135L);
             }
         }
     }
@@ -2668,8 +2668,8 @@ struct StackFramePrefix {
     DWORD pc_mode;
 };
 
-// Walk past any frame that lives inside a hidden module so dbghelp callers
-// never see one of our addresses in the trace.
+
+
 BOOL WINAPI stack_walk64(DWORD machine, HANDLE process, HANDLE thread, PVOID frame, PVOID ctx, PVOID read,
                          PVOID fta, PVOID gmb, PVOID trans) {
     auto fn = reinterpret_cast<StackWalk64Fn>(g_stack_walk.load(std::memory_order_acquire));
@@ -2754,7 +2754,7 @@ bool ntdll_stub_shape(const uint8_t* addr) {
     return true;
 }
 
-} // namespace
+}
 
 size_t populate_nt_ssn_map() {
     std::lock_guard<std::mutex> lock(g_nt_ssn_mu);
@@ -2949,10 +2949,10 @@ bool install_nt_inline() {
     Installed installed[32]{};
     size_t count = 0;
 
-    // Phase 1: resolve every stub and build every trampoline before touching
-    // ntdll. The .tramp pool is toggled RX per allocation; once
-    // NtProtectVirtualMemory is itself patched, that toggle would make the
-    // active NtProtect trampoline non-executable mid-call.
+
+
+
+
     for (size_t ti = 0; ti < target_count; ++ti) {
         const NtTarget& t = targets[ti];
         FARPROC p = GetProcAddress(nt, t.name);
@@ -2968,12 +2968,12 @@ bool install_nt_inline() {
         if (!tramp) {
             if (count >= 32) continue;
             if (!ntdll_stub_shape(addr)) continue;
-            // Trampolines live in the module's own MEM_IMAGE .tramp pool, not
-            // in private RWX/RX allocations an external memory scan can flag.
+
+
             uint8_t code[32]{};
             std::memcpy(code, addr, 16);
-            // RIP-relative indirect jump: must not clobber RAX, the stub has
-            // already loaded the syscall number into EAX.
+
+
             uint64_t back = reinterpret_cast<uint64_t>(addr + 16);
             code[16] = 0xFF;
             code[17] = 0x25;
@@ -2990,12 +2990,12 @@ bool install_nt_inline() {
         t.slot->store(tramp, std::memory_order_release);
     }
 
-    // Phase 2: patch the ntdll prologues. The trampolines are already RX and
-    // in place, so VirtualProtect calls routed through patched Nt* entries
-    // keep working in order. A 5-byte rel32 jump through a relay thunk in
-    // ntdll's own zero-filled .text slack is preferred over a 16-byte
-    // absolute patch; the smaller patch leaves the rest of the prologue
-    // byte-identical and touches 11 fewer bytes per export.
+
+
+
+
+
+
     constexpr size_t CAVE_STRIDE = 16;
     const size_t cave_need = count * CAVE_STRIDE;
     uintptr_t cave_base = 0;
@@ -3066,17 +3066,17 @@ size_t install_raw_syscall_guard(uint8_t* base) {
     for (size_t i = 0; i < ssn_count && i < NT_SSN_CAP; ++i) {
         uint8_t* thunk = relay_code + i * 16;
         uint64_t wrap = reinterpret_cast<uint64_t>(g_nt_ssn[i].wrap);
-        thunk[0] = 0x48; // mov rax, imm64
+        thunk[0] = 0x48;
         thunk[1] = 0xB8;
         std::memcpy(thunk + 2, &wrap, sizeof(wrap));
-        thunk[10] = 0xFF; // jmp rax
+        thunk[10] = 0xFF;
         thunk[11] = 0xE0;
     }
 
-    // Prefer the module-owned .tramp section (MEM_IMAGE) for the relay thunks.
-    // The 32-bit rel32 patch from the client stub only reaches it when both
-    // images sit in the same +/-2GB window; otherwise fall back to a nearby
-    // private RX relay page.
+
+
+
+
     uint8_t* relay = nullptr;
     bool relay_private = false;
     void* image_relay = hooks::alloc_image_code(relay_code, relay_size);
@@ -3148,8 +3148,8 @@ size_t install_raw_syscall_guard(uint8_t* base) {
         if (relay_private) VirtualFree(relay, 0, MEM_RELEASE);
         return 0;
     }
-    // The private fallback page is hidden from virtual-memory queries; the
-    // module-owned relay lives inside the image hidden by hide_module.
+
+
     if (relay_private) {
         state::add_hidden_region(reinterpret_cast<uintptr_t>(relay), 0x1000);
     } else {
@@ -3586,11 +3586,11 @@ uintptr_t wrapper_for(const char* symbol) {
 
 namespace {
 
-// Hardware-breakpoint arming mirroring stock Hyperion: DR0 points at a
-// read-only data word inside the client image and DR7 enables an 8-byte
-// write watchpoint on it. The watched page is never written, so the
-// watchpoint never traps, but every thread carries the DR footprint a
-// stock client has. Threads that already carry a DR0 keep theirs.
+
+
+
+
+
 uint64_t g_dr_target = 0;
 
 const uint64_t dr_watch_fallback[8] = {0xC382300000000001ULL, 0xC382300000000002ULL, 0xC382300000000003ULL,
@@ -3649,8 +3649,8 @@ void remember_armed(DWORD tid) {
     }
 }
 
-// Drop remembered TIDs that no longer exist so the fixed table cannot fill up
-// and a recycled TID is never skipped as already armed.
+
+
 void prune_armed(const std::vector<DWORD>& live) {
     for (auto& slot : g_armed_tids) {
         DWORD v = slot.load(std::memory_order_acquire);
@@ -3671,10 +3671,10 @@ bool arm_thread_dr(DWORD tid, uint64_t target) {
         if (GetThreadContext(h, &ctx)) {
             if (ctx.Dr0 == 0) {
                 ctx.Dr0 = target;
-                ctx.Dr7 = (ctx.Dr7 & ~0xD0001ULL) | 0xD0001ULL; // L0, write, 8 bytes
+                ctx.Dr7 = (ctx.Dr7 & ~0xD0001ULL) | 0xD0001ULL;
                 armed = SetThreadContext(h, &ctx) != FALSE;
             } else {
-                // Hyperion already installed its own watchpoint on this thread.
+
                 armed = true;
             }
         }
@@ -3702,9 +3702,9 @@ void sweep_client_threads(bool skip_self) {
             const DWORD tid = te.th32ThreadID;
             live.push_back(tid);
             if (tid == self || already_armed(tid)) continue;
-            // Arm each thread once. Re-suspending every thread on a short
-            // cadence produced a constant suspend/resume pattern that is
-            // trivially visible to timing and thread monitors.
+
+
+
             if (arm_thread_dr(tid, g_dr_target)) remember_armed(tid);
         } while (Thread32Next(snap, &te));
     }
@@ -3712,7 +3712,7 @@ void sweep_client_threads(bool skip_self) {
     if (!live.empty()) prune_armed(live);
 }
 
-} // namespace
+}
 
 void prepare_dr_watch() {
     dr_watch_target();
@@ -3722,10 +3722,10 @@ void start_dr_arming() {
     static std::once_flag once;
     std::call_once(once, [] {
         g_dr_target = dr_watch_target();
-        // Sweep once from the init thread; the violation watchdog picks up the
-        // remaining threads (including this one) and any created later. No
-        // dedicated arming threads exist, so there is no extra kernel-visible
-        // helper thread to find.
+
+
+
+
         sweep_client_threads(true);
     });
 }
@@ -3751,4 +3751,4 @@ bool query_committed_raw(const void* addr) {
            (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0;
 }
 
-} // namespace probes
+}

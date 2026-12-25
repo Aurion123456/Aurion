@@ -276,7 +276,7 @@ void spoof_guid_str_w(wchar_t* buf, uint32_t bytes, uint32_t salt) {
 
 void fill_alnum(uint8_t* out, size_t len, uint32_t seed_val, uint32_t salt);
 
-// Locate a 1-based SMBIOS string inside an entry's string table.
+
 bool smbios_string(uint8_t* entry, size_t elen, uint8_t* end, uint8_t index, uint8_t*& out, size_t& out_len) {
     if (index == 0) return false;
     uint8_t* p = entry + elen;
@@ -317,8 +317,8 @@ void smbios_impl(uint8_t* buf, size_t len, uint32_t seed_val) {
             p[14] = static_cast<uint8_t>((p[14] & 0x0F) | 0x40);
             p[16] = static_cast<uint8_t>((p[16] & 0x3F) | 0x80);
         }
-        // System / baseboard / chassis serial number strings keep their
-        // length and position, only the characters follow the profile seed.
+
+
         if ((type == 1 || type == 2 || type == 3) && elen >= 8) {
             uint8_t* text = nullptr;
             size_t text_len = 0;
@@ -414,8 +414,8 @@ wchar_t upper_ascii(wchar_t c) {
     return (c >= L'a' && c <= L'z') ? static_cast<wchar_t>(c - 32) : c;
 }
 
-// Normalise a volume root to "X:\" (or a \\server\share\ UNC root) in upper
-// case so a path resolved from a handle and the client's literal root agree.
+
+
 size_t normalize_root(const wchar_t* root, wchar_t* out, size_t cap) {
     if (!root || !out || cap < 2) return 0;
     const wchar_t* p = root;
@@ -718,7 +718,7 @@ BOOL WINAPI hook_comp_name_a(LPSTR buf, LPDWORD size) {
     return TRUE;
 }
 
-// 0 = hostname (same as GetComputerName), 1 = empty DNS domain, -1 = untouched.
+
 int machine_ex_kind(COMPUTER_NAME_FORMAT type) {
     switch (type) {
     case ComputerNameNetBIOS:
@@ -910,7 +910,7 @@ ULONG WINAPI hook_cm_dev_id_w(DWORD dev, PWSTR buf, ULONG len, ULONG flags) {
     return st;
 }
 
-// --- GPU / monitor enumeration ---------------------------------------------
+
 
 constexpr uint64_t SRC_GPU = 8;
 
@@ -1399,8 +1399,8 @@ void patch_factory_vtable(void* obj, size_t slots) {
     if (vt[7] == reinterpret_cast<void*>(&dxgi_enum_adapters)) return;
     void* expected = nullptr;
     g_factory_orig_vt.compare_exchange_strong(expected, vt, std::memory_order_acq_rel);
-    // Runtime factory classes can be IDXGIFactory1..7; copy the full modern
-    // vtable so QueryInterface to newer interfaces never reads past the clone.
+
+
     constexpr size_t kCloneSlots = 64;
     auto nv = static_cast<void**>(
         VirtualAlloc(nullptr, kCloneSlots * sizeof(void*), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
@@ -1437,9 +1437,9 @@ HRESULT WINAPI hook_create_dxgi2(UINT flags, const void* riid, void** factory) {
     return hr;
 }
 
-// --- Hidden profile registry key -------------------------------------------
-// The persisted seed lives under HKCU\Software\Emu4080. Nothing outside this
-// module should be able to open it or see it while enumerating Software.
+
+
+
 
 constexpr size_t REG_HANDLE_SLOTS = 64;
 std::atomic<uintptr_t> g_software_handles[REG_HANDLE_SLOTS]{};
@@ -1812,7 +1812,7 @@ void set_once(std::atomic<void*>& slot, uintptr_t real) {
                                  std::memory_order_acquire);
 }
 
-} // namespace
+}
 
 void machine_name(uint32_t seed_val, wchar_t* out, size_t cap) {
     if (!out || cap == 0) return;
@@ -2118,4 +2118,4 @@ uintptr_t wrap_import(const char* symbol, uintptr_t real) {
     return 0;
 }
 
-} // namespace hwid
+}

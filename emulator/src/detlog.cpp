@@ -73,8 +73,8 @@ bool env_observe() {
 }
 
 bool observe_armed() {
-    // The observer event is only probed outside stealth: a stealthy launch
-    // never touches the named object namespace.
+
+
     if (config::stealth()) return false;
     HANDLE h = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\RobloxObserve");
     if (!h) return false;
@@ -308,7 +308,7 @@ void format_module_utf8(char* out, size_t cap) {
     }
 }
 
-} // namespace
+}
 
 bool enabled() {
     return config::debug_log();
@@ -319,8 +319,8 @@ bool active() {
 }
 
 void det_init() {
-    // In stealth mode diagnostics are memory-only: no boot.log, no detlog JSONL
-    // and no named section. The in-memory ring still feeds the debug console.
+
+
     const bool want_log = enabled() && !config::stealth();
     const bool want = enabled() || observe() || config::debug_console();
     g_active.store(want, std::memory_order_release);
@@ -342,8 +342,8 @@ void det_init() {
     g.dir_len = dlen;
     g.base = reinterpret_cast<uintptr_t>(state::base());
 
-    // Anonymous section: nothing shows up in the object namespace or handle
-    // enumeration, and the diagnostics stay in this process.
+
+
     g.map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
                                static_cast<DWORD>(K_SECTION_SIZE), nullptr);
 
@@ -433,7 +433,7 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
     Globals& g = g_sink;
     DetLockGuard guard;
     if (g.cs_ok) {
-        // Never block here: hooks run inside suspended or loader-locked threads.
+
         if (!TryEnterCriticalSection(&g.cs)) {
             if (g.hdr) ++g.hdr->drop;
             return;
@@ -510,8 +510,8 @@ void trace_fmt(const char* fmt, ...) {
 
 void fatal(const char* text) {
     if (!text) return;
-    // Stealth mode leaves no boot.log or %TEMP%\\emu_boot.log behind; the
-    // failure code and stage remain available through the in-memory status API.
+
+
     if (config::stealth()) return;
     if (g_sink.log && g_sink.log != INVALID_HANDLE_VALUE) {
         FlushFileBuffers(g_sink.log);
@@ -638,7 +638,7 @@ int format_status(char* out, size_t cap, const char* stage, uint32_t code, const
         st_det.debug_checks, st_det.mem_scans, st_det.mod_enums, st_det.thread_stack, st_det.timing_probes,
         st_det.hwid_reads);
 }
-} // namespace
+}
 
 void write_status(const char* stage, uint32_t code, const char* detail) {
     if (!config::status_file()) return;
@@ -963,15 +963,15 @@ void configure_console_font(HANDLE con_out) {
             if (SetCurrentConsoleFontEx(con_out, FALSE, &fi)) break;
         }
     }
-    // Simple dark theme matching the shell: near-black blue-grey background,
-    // soft white foreground, hidden blinking cursor.
+
+
     {
         CONSOLE_SCREEN_BUFFER_INFOEX info{};
         info.cbSize = sizeof(info);
         if (GetConsoleScreenBufferInfoEx(con_out, &info)) {
-            info.ColorTable[0] = RGB(13, 17, 23);     // black bg
-            info.ColorTable[7] = RGB(230, 237, 243);  // white fg
-            info.ColorTable[8] = RGB(33, 38, 45);     // bright black (borders)
+            info.ColorTable[0] = RGB(13, 17, 23);
+            info.ColorTable[7] = RGB(230, 237, 243);
+            info.ColorTable[8] = RGB(33, 38, 45);
             info.wAttributes = 7;
             info.wPopupAttributes = 7;
             SetConsoleScreenBufferInfoEx(con_out, &info);
@@ -992,7 +992,7 @@ void configure_console_font(HANDLE con_out) {
             SetConsoleWindowInfo(con_out, TRUE, &win);
         }
     }
-    // Anchor top-right of the primary work area with a small margin.
+
     if (HWND win = GetConsoleWindow()) {
         RECT wr{};
         if (GetWindowRect(win, &wr)) {
@@ -1007,7 +1007,7 @@ void configure_console_font(HANDLE con_out) {
     }
 }
 
-} // namespace
+}
 
 void render_console(HANDLE con_out, const char* notice) {
     if (!con_out || con_out == INVALID_HANDLE_VALUE) return;
@@ -1064,7 +1064,7 @@ void render_console(HANDLE con_out, const char* notice) {
     }
     line(L"");
 
-    // -- Luau guards --
+
     {
         const bool lua_detected = vs.lua_ok && vs.ping_mask == 0u;
         const std::wstring right = !vs.lua_ok ? w_tag(C_AMBER, L"WAITING")
@@ -1109,7 +1109,7 @@ void render_console(HANDLE con_out, const char* notice) {
     }
     line(L"");
 
-    // -- state + module --
+
     {
         const bool state_detected = st_det.confirmed > 0 || vs.state_mode >= 3 ||
                                     (vs.ctx_found && vs.lua_ok && vs.ping_mask == 0u);
@@ -1126,7 +1126,7 @@ void render_console(HANDLE con_out, const char* notice) {
     }
     line(L"");
 
-    // -- session + heartbeat --
+
     {
         line(w_rail(L"SESSION / HEARTBEAT",
                     vs.hb_found ? w_tag(C_GREEN, L"JOB FOUND") : w_tag(C_AMBER, L"N/A")));
@@ -1147,7 +1147,7 @@ void render_console(HANDLE con_out, const char* notice) {
     }
     line(L"");
 
-    // -- hardware + stealth --
+
     {
         line(w_rail(L"HARDWARE / STEALTH", w_tag(C_GREEN, L"EMULATED")));
         row(itb(L"hwid", w_hex8(state::seed()) + L" (" + w_from_utf8(hwid::seed_mode()) + L")") + sep() +
@@ -1160,7 +1160,7 @@ void render_console(HANDLE con_out, const char* notice) {
     }
     line(L"");
 
-    // -- probes + services --
+
     {
         line(w_rail(L"PROBES / SERVICES", w_tag(C_GREEN, L"ACTIVE")));
         row(itb(L"total", w_num(st_det.total)) + sep() + it(L"debug", w_num(st_det.debug_checks)) + sep() +
@@ -1175,7 +1175,7 @@ void render_console(HANDLE con_out, const char* notice) {
     }
     line(L"");
 
-    // -- footer --
+
     {
         std::wstring statusLine = std::wstring(L"  ") + C_GRAY + C_BOLD + L"[R]" + C_RST + C_WHITE + L" refresh" + C_RST +
             L"   " + C_GRAY + C_BOLD + L"[S]" + C_RST + C_WHITE + L" save status" + C_RST;
@@ -1190,15 +1190,15 @@ void render_console(HANDLE con_out, const char* notice) {
 }
 
 namespace {
-// The console is allocated on first request and then kept for the life of the
-// process: hiding shows/hides the existing window instead of tearing the console
-// down, so open/close from a script cannot race a dying render thread.
+
+
+
 std::atomic<bool> g_console_stop{false};
 std::atomic<bool> g_console_visible{false};
 std::atomic<bool> g_console_thread_up{false};
 HANDLE g_console_thread = nullptr;
 SRWLOCK g_console_lock = SRWLOCK_INIT;
-} // namespace
+}
 
 DWORD WINAPI console_thread(LPVOID) {
     state::add_hidden_tid(GetCurrentThreadId());
@@ -1210,15 +1210,15 @@ DWORD WINAPI console_thread(LPVOID) {
         DWORD mode = 0;
         bool vt = false;
         if (GetConsoleMode(con_out, &mode)) {
-            vt = SetConsoleMode(con_out, mode | 0x0004 /*ENABLE_VIRTUAL_TERMINAL_PROCESSING*/) != 0;
+            vt = SetConsoleMode(con_out, mode | 0x0004 ) != 0;
         }
-        // Status colors are the point of this console: keep them whenever VT
-        // processing is available, regardless of any NO_COLOR in the env.
+
+
         g_console_color = vt;
         configure_console_font(con_out);
     }
     if (con_in != INVALID_HANDLE_VALUE) {
-        SetConsoleMode(con_in, 0x0080 /*ENABLE_EXTENDED_FLAGS*/);
+        SetConsoleMode(con_in, 0x0080 );
     }
 
     const char* notice = "";
@@ -1319,8 +1319,8 @@ int console_request(int open) {
         g_console_thread = t;
     }
     ShowWindow(win, SW_SHOW);
-    // Anchor top-right of the primary work area (configure_console_font's
-    // anchor can race the first show; repeating it here is deterministic).
+
+
     {
         RECT wr{};
         if (GetWindowRect(win, &wr)) {
@@ -1490,4 +1490,4 @@ const char* verdict_name(DetVerdict verdict) {
     }
 }
 
-} // namespace detlog
+}

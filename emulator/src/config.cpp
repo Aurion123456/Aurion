@@ -52,10 +52,10 @@ INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 
 constexpr wchar_t REG_PATH[] = L"Software\\Emu4080";
 
-// One table for emu.ini parsing, the registry keys, the environment and the ABI
-// the module sees. Effect says whether a change reaches the live client or waits
-// for the next attach; anything applied during init (hwid, tls, stealth, module
-// load) cannot be undone from a running script.
+
+
+
+
 constexpr aurion::emu_api::FlagInfo FLAGS[] = {
     {"debug_log", BIT_DEBUG, aurion::emu_api::Effect::Live, "boot.log traces and detlog JSONL (memory-only in stealth)"},
     {"debug_console", BIT_DEBUG_CONSOLE, aurion::emu_api::Effect::Live, "status console window"},
@@ -312,16 +312,16 @@ BOOL CALLBACK init_once_cb(PINIT_ONCE, PVOID, PVOID*) {
         {L"WinCrashDialog", L"EMU_WIN_CRASH_DIALOG", BIT_WIN_CRASH_DIALOG},
     };
 
-    // 1. Registry overrides
+
     for (const auto& k : REG_ENV_KEYS) {
         bool val = false;
         if (reg_bool(k.reg, val)) set_bit(v.bits, k.mask, val);
     }
 
-    // 2. emu.ini overrides
+
     load_ini_from_dir(v);
 
-    // 3. Environment variable overrides (highest priority)
+
     for (const auto& k : REG_ENV_KEYS) {
         bool val = false;
         if (env_bool(k.env, val)) set_bit(v.bits, k.mask, val);
@@ -347,8 +347,8 @@ BOOL CALLBACK init_once_cb(PINIT_ONCE, PVOID, PVOID*) {
     bool obs = false;
     if (env_bool(L"EMU_OBSERVE", obs)) g_observe.store(obs, std::memory_order_release);
 
-    // The config path is read from the environment once. Wipe every EMU_* var
-    // afterwards so a later GetEnvironmentStringsW walk sees no config residue.
+
+
     scrub_env();
 
     if (state::this_module()) {
@@ -380,7 +380,7 @@ bool is_on(uint32_t mask) {
     return (g_bits.load(std::memory_order_acquire) & mask) != 0;
 }
 
-} // namespace
+}
 
 void init_defaults(ConfigValues& out) {
     out.bits = DEFAULT_BITS;
@@ -641,4 +641,4 @@ std::vector<std::wstring> parse_module_list(const wchar_t* spec) {
     return out;
 }
 
-} // namespace config
+}

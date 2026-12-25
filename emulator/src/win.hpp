@@ -47,4 +47,4 @@ inline bool section_name_eq(const IMAGE_SECTION_HEADER* sec, const char* name) {
     return n == 8 || sec->Name[n] == 0;
 }
 
-} // namespace win
+}

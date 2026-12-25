@@ -52,4 +52,4 @@ __declspec(dllexport) int run() {
     return 1;
 }
 
-} // extern "C"
+}

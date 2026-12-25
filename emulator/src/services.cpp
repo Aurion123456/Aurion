@@ -340,7 +340,7 @@ bool probe_verified(Expect exp, const uint8_t* args, const uint32_t* len_slot) {
     return false;
 }
 
-} // namespace
+}
 
 bool hash(const uint8_t* input, size_t len, uint8_t out[32]) {
     void* alg = state::hash();
@@ -522,4 +522,4 @@ LONG run_veh_test(uint64_t fault, uint64_t ret_rva, uint8_t* ret_site, uint64_t*
     return veh_filter(&ep);
 }
 
-} // namespace services
+}

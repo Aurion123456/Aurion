@@ -26,6 +26,6 @@ inline uint32_t xors(uint32_t& state) {
     return state;
 }
 
-} // namespace util
+}
 
 #define EMU_RETURN_ADDRESS() reinterpret_cast<uintptr_t>(_ReturnAddress())

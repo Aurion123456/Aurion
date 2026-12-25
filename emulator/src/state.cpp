@@ -86,7 +86,7 @@ bool eq_ci_aw(const char* a, size_t alen, const wchar_t* b, size_t blen) {
     return true;
 }
 
-} // namespace
+}
 
 void set_self(void* module) {
     g_self.store(module, std::memory_order_release);
@@ -173,8 +173,8 @@ bool register_image(const wchar_t* path_or_region) {
     size_t span = nt->OptionalHeader.SizeOfImage;
     if (span == 0) return false;
 
-    // A module mapped from disk leaves its file view at the mapped base; a module
-    // mapped by hand only shows an unbacked MEM_COMMIT there. Both are covered.
+
+
     MEMORY_BASIC_INFORMATION mbi{};
     if (VirtualQuery(reinterpret_cast<LPCVOID>(base), &mbi, sizeof(mbi)) != 0) {
         if (mbi.Type == MEM_IMAGE) {
@@ -184,8 +184,8 @@ bool register_image(const wchar_t* path_or_region) {
         }
     }
 
-    // One gap is enough for both layouts: the header sits at the base, the code
-    // and data follow, and the first unmapped page after the image is the end.
+
+
     add_hidden_region(base, span);
     return true;
 }
@@ -356,4 +356,4 @@ bool is_hidden_tid(uint32_t tid) {
     return false;
 }
 
-} // namespace state
+}

@@ -82,10 +82,10 @@ DWORD WINAPI watcher(LPVOID param) {
     for (;;) {
         if (stop && WaitForSingleObject(stop, WATCH_INTERVAL_MS) == WAIT_OBJECT_0) break;
         if (!stop) Sleep(WATCH_INTERVAL_MS);
-        // The module is unlinked from the PEB and its header wiped after load,
-        // so a loader lookup would fail on the very first tick. Ask the kernel
-        // directly through the original NtQueryVirtualMemory trampoline;
-        // VirtualQuery would be masked as MEM_FREE for our own hidden module.
+
+
+
+
         if (!ctx->module || !probes::query_committed_raw(ctx->module)) {
             break;
         }
@@ -124,7 +124,7 @@ DWORD WINAPI watcher(LPVOID param) {
     return 0;
 }
 
-} // namespace
+}
 
 bool hash_module_memory(uintptr_t base, size_t size, uint8_t out[32]) {
     if (base == 0 || size == 0 || !out || size > (1ull << 30)) return false;
@@ -303,4 +303,4 @@ void stop() {
     if (stop) SetEvent(stop);
 }
 
-} // namespace module_trust
+}
