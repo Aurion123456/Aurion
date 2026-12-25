@@ -95,6 +95,17 @@ bool MatchCreatorRecord(const std::string& line, LogLevel& level, std::string& t
             text.erase(0, 7);
         else if (level == LogLevel::Info && text.rfind("Info: ", 0) == 0)
             text.erase(0, 6);
+        static constexpr const char* kNoise[] = {
+            "Failed to load MaterialService.",
+            "Wrap-deformer fetching meshes resulted in error",
+            "load failed in fetchTexturePackTextures",
+            "Asset (Image) \"\" load failed",
+            "Failed to load video",
+        };
+        for (const char* noise : kNoise) {
+            if (text.find(noise) != std::string::npos)
+                return false;
+        }
         return true;
     }
     return false;

@@ -6,6 +6,10 @@ return function(...)
     local results = table.pack(xpcall(function()
         return fn(table.unpack(args, 1, args.n))
     end, function(err)
+        local tb = debug and debug.traceback
+        if tb then
+            return tb(err, 2)
+        end
         return err
     end))
     endFn(id)
