@@ -26,8 +26,7 @@ Aurion Module is the payload that runs inside the Roblox client:
 - **Luau environment** — full executor API: closures/hooks, signals,
   instances, input, drawing/overlay, filesystem, HTTP, WebSocket, actors.
 - **Execution pipeline** — compile off-thread, drain on the game thread,
-  PDX1 per-instance control from the loaders, legacy TCP bridge on
-  `127.0.0.1:6969` as fallback.
+  PDX1 per-instance control from the loaders.
 - **Internal UI** — in-game overlay (Insert key): editor with Monaco,
   console, explorer/property bridge, settings.
 - **Diagnostics** — MCP HTTP server, structured logging, health checks,
