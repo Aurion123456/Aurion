@@ -80,6 +80,7 @@ void App::Render(Gfx& g) {
     }
     RenderPopups(g);
     if (confirmKind != ConfirmKind::None) RenderConfirmModal(g);
+    if (updateOverlayShown) RenderUpdateOverlay(g);
     if (startupPopup && !StartupAnimating()) {
         hits.clear();
         RenderStartupPopup(g);
@@ -254,8 +255,9 @@ void App::RenderTitleBar(Gfx& g) {
             std::lock_guard<std::mutex> lock(shared->updateMutex);
             ver = shared->updateVersion;
         }
-        if (!ver.empty() && ver != updateDismissedVersion) {
-            const std::wstring label = L"v" + ver + L" available";
+        if (!ver.empty()) {
+            const bool ready = shared->updateDownloaded.load(std::memory_order_acquire);
+            const std::wstring label = L"v" + ver + (ready ? L" ready" : L" available");
             const float tw = g.MeasureW(label.c_str(), 11.0f, 600, false);
             const float px = 42 + g.MeasureW(L"Aurion V1", 12.0f, 600, false) + 10 + g.MeasureW(L"Loader", 11.0f, 500, false) + 20;
             RectF pr = R(px, (h - 22) * 0.5f, tw + 20, 22);
@@ -1636,6 +1638,59 @@ void App::RenderConfirmModal(Gfx& g) {
     button(cancel, L"Cancel", ActConfirmCancel, false);
     button(discard, L"Discard", ActConfirmDiscard, false);
     button(save, L"Save", ActConfirmSave, true);
+}
+
+void App::RenderUpdateOverlay(Gfx& g) {
+    if (!shared || !shared->updateAvailable.load(std::memory_order_acquire))
+        return;
+    std::wstring ver;
+    {
+        std::lock_guard<std::mutex> lock(shared->updateMutex);
+        ver = shared->updateVersion;
+    }
+    const bool ready = shared->updateDownloaded.load(std::memory_order_acquire);
+    const bool downloading = shared->updateDownloadRunning.load(std::memory_order_acquire);
+
+    g.FillRect(R(0, 0, winW, winH), Color{ 0.0f, 0.0f, 0.0f, 0.62f });
+
+    const float dlgW = 520.0f;
+    const float dlgH = 246.0f;
+    float dx = std::round((winW - dlgW) * 0.5f);
+    float dy = std::round((winH - dlgH) * 0.5f);
+    dy = std::clamp(dy, Metrics::TitleH + 20.0f, std::max(Metrics::TitleH + 20.0f, winH - dlgH - 30.0f));
+    RectF dlg = R(dx, dy, dlgW, dlgH);
+    DrawGlassSheet(g, dlg, 14.0f);
+
+    DrawIcon(g, Icon::Download, R(dlg.left + 22, dlg.top + 20, 18, 18), Col::Accent, 1.7f);
+    g.Text(R(dlg.left + 48, dlg.top + 14, dlgW - 70, 30),
+           ready ? L"Update ready" : L"Update available", 16.0f, Col::Text, 600, false, Align::Near, Align::Center);
+
+    const std::wstring body = ready
+        ? L"Aurion v" + ver + L" was downloaded. Click Download to install it and relaunch Aurion."
+        : L"A new version of Aurion (v" + ver +
+              L") is available on GitHub. Click Download to download it and relaunch, or choose Later.";
+    g.Text(R(dlg.left + 23, dlg.top + 60, dlgW - 46, 64), body, 12.5f, Hex(0xBEBEBE), 400, false, Align::Near, Align::Near, true);
+    g.Text(R(dlg.left + 23, dlg.top + 128, dlgW - 46, 20),
+           downloading ? L"Downloading update..." : L"Current version v1.1.0",
+           11.5f, Hex(0x8E8E8E), 400, false, Align::Near, Align::Center, true);
+
+    const float btnH = 36.0f;
+    const float by = dlg.bottom - btnH - 20.0f;
+    RectF later = R(dlg.left + 22, by, 110, btnH);
+    RectF download = R(dlg.right - 22 - 132, by, 132, btnH);
+    {
+        bool hot = Hover(later);
+        g.FillRound(later, 8.0f, hot ? Hex(0x2A2A2A) : Hex(0x202020));
+        g.StrokeRound(later, 8.0f, hot ? Hex(0x4A4A4A) : Hex(0x333333), 1.0f);
+        g.Text(later, L"Later", 12.5f, hot ? Col::Text : Hex(0xD0D0D0), 500, false, Align::Center, Align::Center);
+        AddHit(ActUpdateLater, 0, later);
+    }
+    {
+        bool hot = Hover(download);
+        g.FillRound(download, 8.0f, hot ? Col::Accent : Alpha(Col::Accent, 0.85f));
+        g.Text(download, ready ? L"Download" : L"Download", 12.5f, Col::AccentFg, 600, false, Align::Center, Align::Center);
+        AddHit(ActUpdateInstall, 0, download);
+    }
 }
 
 

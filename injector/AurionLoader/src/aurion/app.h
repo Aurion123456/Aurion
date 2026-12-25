@@ -50,7 +50,7 @@ enum Act {
     ActInstanceMenu, ActConsoleSearch, ActAutoToggle,
     ActConfirmCancel, ActConfirmDiscard, ActConfirmSave, ActStartupOk, ActStartupJoin, ActStartupCopy,
     ActExcludeAv, ActExplorerFile, ActExplorerFolder,
-    ActWinPortrait, ActWinLandscape, ActUpdateDownload
+    ActWinPortrait, ActWinLandscape, ActUpdateDownload, ActUpdateInstall, ActUpdateLater
 };
 
 struct Hit {
@@ -369,9 +369,14 @@ struct App {
 
         std::atomic<bool> updateCheckRunning{false};
         std::atomic<bool> updateAvailable{false};
+        std::atomic<bool> updateDownloaded{false};
+        std::atomic<bool> updateDownloadRunning{false};
         std::mutex updateMutex;
         std::wstring updateVersion;
         std::wstring updateUrl;
+        std::wstring updateFilePath;
+        uint64_t updateFileSize = 0;
+        std::string updateSha256;
     };
     std::shared_ptr<LoaderShared> shared;
     LoaderConfig config;
@@ -386,7 +391,10 @@ struct App {
     uint64_t nextRefreshTick = 0;
     uint64_t nextUpdateCheckTick = 0;
     bool updateToastShown = false;
+    bool updateOverlayShown = false;
+    bool updateInstallOnReady = false;
     std::wstring updateDismissedVersion;
+    std::wstring updateAutoShownFor;
     RobloxConsoleTailer robloxConsole;
     uint64_t nextConsolePollTick = 0;
     std::shared_ptr<const std::vector<LogEntry>> logView;
@@ -494,6 +502,8 @@ struct App {
 
     void RenderConsole(Gfx& g);
     void RenderConfirmModal(Gfx& g);
+    void RenderUpdateOverlay(Gfx& g);
+    void RelaunchWithUpdateExe(const std::wstring& newExe);
     void RenderStartupPopup(Gfx& g);
     void RenderStartupAnimation(Gfx& g);
     bool StartupAnimating() const;

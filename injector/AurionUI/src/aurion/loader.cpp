@@ -33,8 +33,8 @@
 namespace {
 
 constexpr const wchar_t* kLoaderVersion = L"1.1.0";
-constexpr const wchar_t* kUpdateSiteUrl = L"https://getaurion.pages.dev/";
-constexpr const wchar_t* kUpdateSiteDownloadPage = L"https://getaurion.pages.dev/#download";
+constexpr const wchar_t* kUpdateApiUrl = L"https://api.github.com/repos/Aurion123456/Aurion/releases/latest";
+constexpr const wchar_t* kUpdateFallbackPage = L"https://github.com/Aurion123456/Aurion/releases/latest";
 constexpr DWORD kUpdateCheckIntervalMs = 6u * 3600u * 1000u;
 constexpr DWORD kRefreshIntervalMs = 1500;
 constexpr DWORD kConsolePollIntervalMs = 250;
@@ -1182,19 +1182,38 @@ void App::PollLoader() {
         nextUpdateCheckTick = now + kUpdateCheckIntervalMs;
         KickUpdateCheckWorker();
     }
-    if (shared->updateAvailable.load(std::memory_order_acquire) && !updateToastShown) {
+    if (shared->updateAvailable.load(std::memory_order_acquire)) {
         std::wstring ver;
+        std::wstring filePath;
         {
             std::lock_guard<std::mutex> lock(shared->updateMutex);
             ver = shared->updateVersion;
+            filePath = shared->updateFilePath;
         }
-        updateToastShown = true;
-        if (!ver.empty() && ver != updateDismissedVersion) {
-            Toast(L"New Aurion version v" + ver + L" available — click the title bar pill to download");
-            shared->log.add(LogLevel::Success,
-                            "Update available: Aurion v" + Narrow(ver) + " (getaurion.pages.dev)");
+        if (!updateToastShown) {
+            updateToastShown = true;
+            if (!ver.empty() && ver != updateDismissedVersion) {
+                Toast(L"New Aurion version v" + ver + L" available — downloading");
+                shared->log.add(LogLevel::Success,
+                                "Update available: Aurion v" + Narrow(ver) + " (GitHub release)");
+            }
+            changed = true;
         }
-        changed = true;
+        if (shared->updateDownloaded.load(std::memory_order_acquire)) {
+            if (updateInstallOnReady) {
+                updateInstallOnReady = false;
+                if (!filePath.empty() && GetFileAttributesW(filePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+                    RelaunchWithUpdateExe(filePath);
+                    return;
+                }
+                shared->log.add(LogLevel::Warn, "Downloaded update file is missing; staying on this version.");
+            } else if (!updateOverlayShown && !ver.empty() && ver != updateDismissedVersion &&
+                       ver != updateAutoShownFor) {
+                updateOverlayShown = true;
+                updateAutoShownFor = ver;
+                changed = true;
+            }
+        }
     }
     if (now >= nextRefreshTick) {
         const std::vector<RobloxProcess> oldProcesses = processes;
@@ -1415,37 +1434,91 @@ bool ParseVersionAt(const std::string& text, size_t pos, std::array<int, 3>& out
     return true;
 }
 
-bool FindVersionAfter(const std::string& body, const char* marker, std::array<int, 3>& out) {
-    const size_t m = body.find(marker);
+bool FindTagVersion(const std::string& body, std::array<int, 3>& out) {
+    const size_t m = body.find("\"tag_name\"");
     if (m == std::string::npos)
         return false;
-    const size_t digit = body.find_first_of("0123456789", m);
-    if (digit == std::string::npos)
+    const size_t open = body.find('"', body.find(':', m));
+    if (open == std::string::npos)
         return false;
+    size_t digit = open + 1;
+    if (digit < body.size() && body[digit] == 'v')
+        ++digit;
     return ParseVersionAt(body, digit, out);
 }
 
-bool FindSiteVersion(const std::string& body, std::array<int, 3>& out) {
-    return FindVersionAfter(body, "hc-ver", out) ||
-           FindVersionAfter(body, "What's new in v", out) ||
-           FindVersionAfter(body, "Latest release", out) ||
-           FindVersionAfter(body, "Aurion v", out);
-}
-
-std::wstring FindSiteDownloadUrl(const std::string& body) {
-    const size_t m = body.find("downloadUrl:");
+bool JsonStringAfter(const std::string& body, size_t from, const char* key, std::string& out) {
+    const size_t m = body.find(key, from);
     if (m == std::string::npos)
-        return {};
-    const size_t open = body.find('"', m);
+        return false;
+    const size_t colon = body.find(':', m);
+    if (colon == std::string::npos)
+        return false;
+    const size_t open = body.find('"', colon);
     if (open == std::string::npos)
-        return {};
+        return false;
     const size_t close = body.find('"', open + 1);
     if (close == std::string::npos)
-        return {};
-    const std::string url = body.substr(open + 1, close - open - 1);
+        return false;
+    out = body.substr(open + 1, close - open - 1);
+    return true;
+}
+
+bool FindReleaseAsset(const std::string& body, const std::string& exeName, std::wstring& urlOut,
+                      uint64_t& sizeOut, std::string& shaOut) {
+    sizeOut = 0;
+    shaOut.clear();
+    const size_t assets = body.find("\"assets\"");
+    if (assets == std::string::npos)
+        return false;
+    const std::string nameKey = "\"name\": \"" + exeName + "\"";
+    const size_t m = body.find(nameKey, assets);
+    if (m == std::string::npos)
+        return false;
+    const size_t windowEnd = std::min(body.size(), m + 6000);
+    std::string url;
+    if (!JsonStringAfter(body.substr(m, windowEnd - m), 0, "\"browser_download_url\"", url))
+        return false;
     if (url.rfind("https://", 0) != 0)
-        return {};
-    return Widen(url);
+        return false;
+    urlOut = Widen(url);
+    const std::string window = body.substr(m, windowEnd - m);
+    const size_t sm = window.find("\"size\":");
+    if (sm != std::string::npos) {
+        size_t i = window.find_first_of("0123456789", sm);
+        uint64_t v = 0;
+        while (i != std::string::npos && i < window.size() &&
+               std::isdigit(static_cast<unsigned char>(window[i]))) {
+            v = v * 10 + static_cast<uint64_t>(window[i] - '0');
+            ++i;
+        }
+        sizeOut = v;
+    }
+    std::string digest;
+    if (JsonStringAfter(window, 0, "\"digest\"", digest) && digest.rfind("sha256:", 0) == 0)
+        shaOut = digest.substr(7);
+    return true;
+}
+
+std::wstring CurrentExeName() {
+    wchar_t path[1024]{};
+    const DWORD len = GetModuleFileNameW(nullptr, path, static_cast<DWORD>(std::size(path)));
+    if (len == 0 || len >= std::size(path))
+        return L"AurionUI.exe";
+    const std::wstring full(path, len);
+    const size_t slash = full.find_last_of(L"\\/");
+    return slash == std::wstring::npos ? full : full.substr(slash + 1);
+}
+
+std::wstring UpdateCacheDirectory() {
+    wchar_t local[1024]{};
+    DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
+    std::wstring base = (len > 0 && len < std::size(local)) ? std::wstring(local, len) : std::wstring(L".");
+    std::wstring dir = base + L"\\Aurion";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    dir += L"\\updates";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    return dir;
 }
 
 } // namespace
@@ -1463,10 +1536,10 @@ void App::KickUpdateCheckWorker() {
 
             std::string body;
             std::string error;
-            if (!HttpGetTextHttps(kUpdateSiteUrl, body, error))
+            if (!HttpGetTextHttps(kUpdateApiUrl, body, error))
                 return;
             std::array<int, 3> site{};
-            if (!FindSiteVersion(body, site))
+            if (!FindTagVersion(body, site))
                 return;
             std::array<int, 3> current{};
             if (!ParseVersionAt(Narrow(kLoaderVersion), 0, current))
@@ -1476,17 +1549,97 @@ void App::KickUpdateCheckWorker() {
 
             const std::wstring version = std::to_wstring(site[0]) + L"." + std::to_wstring(site[1]) + L"." +
                                          std::to_wstring(site[2]);
-            std::wstring url = FindSiteDownloadUrl(body);
-            if (url.empty())
-                url = kUpdateSiteDownloadPage;
-            std::lock_guard<std::mutex> lock(state->updateMutex);
-            state->updateVersion = version;
-            state->updateUrl = url;
-            state->updateAvailable.store(true, std::memory_order_release);
+            const std::wstring exeName = CurrentExeName();
+            std::wstring assetUrl;
+            uint64_t assetSize = 0;
+            std::string assetSha;
+            const bool hasAsset = FindReleaseAsset(body, Narrow(exeName), assetUrl, assetSize, assetSha);
+
+            const std::wstring dest = UpdateCacheDirectory() + L"\\" + exeName;
+            {
+                std::lock_guard<std::mutex> lock(state->updateMutex);
+                state->updateVersion = version;
+                state->updateUrl = hasAsset ? assetUrl : kUpdateFallbackPage;
+                state->updateFilePath = dest;
+                state->updateFileSize = assetSize;
+                state->updateSha256 = assetSha;
+                state->updateAvailable.store(true, std::memory_order_release);
+            }
+            if (!hasAsset)
+                return;
+
+            WIN32_FILE_ATTRIBUTE_DATA attrs{};
+            if (assetSize > 0 && GetFileAttributesExW(dest.c_str(), GetFileExInfoStandard, &attrs) &&
+                static_cast<uint64_t>(attrs.nFileSizeHigh) * (1ull << 32) +
+                        static_cast<uint64_t>(attrs.nFileSizeLow) ==
+                    assetSize) {
+                state->updateDownloaded.store(true, std::memory_order_release);
+                return;
+            }
+
+            state->updateDownloadRunning.store(true, std::memory_order_release);
+            std::string downloadedSha;
+            std::string downloadError;
+            const bool ok = DownloadFileHttps(assetUrl.c_str(), dest,
+                                              [](const std::string&) {}, downloadedSha, downloadError);
+            state->updateDownloadRunning.store(false, std::memory_order_release);
+            if (!ok) {
+                state->log.add(LogLevel::Warn,
+                               "Update download failed: " + downloadError);
+                return;
+            }
+            if (!assetSha.empty() && downloadedSha != assetSha) {
+                DeleteFileW(dest.c_str());
+                state->log.add(LogLevel::Warn, "Update download discarded: SHA-256 mismatch.");
+                return;
+            }
+            state->updateDownloaded.store(true, std::memory_order_release);
         }).detach();
     } catch (...) {
         shared->updateCheckRunning.store(false, std::memory_order_release);
     }
+}
+
+void App::RelaunchWithUpdateExe(const std::wstring& newExe) {
+    wchar_t curPath[1024]{};
+    const DWORD len = GetModuleFileNameW(nullptr, curPath, static_cast<DWORD>(std::size(curPath)));
+    if (len == 0 || len >= std::size(curPath))
+        return;
+    const std::wstring curExe(curPath, len);
+    const std::wstring dir = UpdateCacheDirectory();
+    const std::wstring scriptPath = dir + L"\\aurion_update.ps1";
+
+    auto psQuote = [](const std::wstring& s) {
+        std::wstring out = L"'";
+        for (wchar_t c : s) {
+            if (c == L'\'')
+                out += L"''";
+            else
+                out += c;
+        }
+        out += L"'";
+        return out;
+    };
+
+    std::wstring script = L"$ErrorActionPreference = 'SilentlyContinue'\n";
+    script += L"while (Get-Process -Id " + std::to_wstring(GetCurrentProcessId()) +
+              L" -ErrorAction SilentlyContinue) { Start-Sleep -Milliseconds 250 }\n";
+    script += L"Copy-Item -LiteralPath " + psQuote(newExe) + L" -Destination " + psQuote(curExe) + L" -Force\n";
+    script += L"Start-Process -FilePath " + psQuote(curExe) + L"\n";
+    script += L"Remove-Item -LiteralPath $PSCommandPath -Force\n";
+
+    HANDLE file = CreateFileW(scriptPath.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return;
+    const std::string bytes = Narrow(script);
+    DWORD written = 0;
+    WriteFile(file, bytes.data(), static_cast<DWORD>(bytes.size()), &written, nullptr);
+    CloseHandle(file);
+
+    const std::wstring args = L"-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" + scriptPath + L"\"";
+    ShellExecuteW(nullptr, L"open", L"powershell.exe", args.c_str(), nullptr, SW_HIDE);
+    if (hwnd)
+        PostMessageW(hwnd, WM_CLOSE, 0, 0);
 }
 
 void App::KickRefreshWorker() {

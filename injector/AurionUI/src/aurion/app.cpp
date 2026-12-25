@@ -1122,17 +1122,32 @@ void App::Do(int action, int arg) {
     case ActWinMin: if (hwnd) PostMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0); return;
     case ActWinMax: if (hwnd) ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE); return;
     case ActWinClose: if (hwnd) PostMessage(hwnd, WM_CLOSE, 0, 0); return;
-    case ActUpdateDownload: {
-        std::wstring url;
+    case ActUpdateDownload:
+        updateOverlayShown = true;
+        Invalidate();
+        return;
+    case ActUpdateLater: {
+        updateOverlayShown = false;
+        std::lock_guard<std::mutex> lock(shared->updateMutex);
+        updateDismissedVersion = shared->updateVersion;
+        Invalidate();
+        return;
+    }
+    case ActUpdateInstall: {
+        updateOverlayShown = false;
+        std::wstring filePath;
         {
             std::lock_guard<std::mutex> lock(shared->updateMutex);
-            url = shared->updateUrl;
-            updateDismissedVersion = shared->updateVersion;
+            filePath = shared->updateFilePath;
         }
-        if (url.empty())
-            url = L"https://getaurion.pages.dev/#download";
-        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-        Invalidate();
+        if (shared->updateDownloaded.load(std::memory_order_acquire) && !filePath.empty() &&
+            GetFileAttributesW(filePath.c_str()) != INVALID_FILE_ATTRIBUTES) {
+            RelaunchWithUpdateExe(filePath);
+        } else {
+            updateInstallOnReady = true;
+            Toast(L"Downloading update...");
+            KickUpdateCheckWorker();
+        }
         return;
     }
     case ActWinPortrait: ResizeWindowDip(1080.0f, 1680.0f); ClosePopups(); break;
@@ -2232,6 +2247,15 @@ void App::OnMouseDown(float x, float y) {
         if (hi >= 0) {
             const Hit& h = hits[static_cast<size_t>(hi)];
             if (h.action == ActConfirmSave || h.action == ActConfirmDiscard || h.action == ActConfirmCancel)
+                Do(h.action, h.arg);
+        }
+        return;
+    }
+
+    if (updateOverlayShown) {
+        if (hi >= 0) {
+            const Hit& h = hits[static_cast<size_t>(hi)];
+            if (h.action == ActUpdateInstall || h.action == ActUpdateLater)
                 Do(h.action, h.arg);
         }
         return;

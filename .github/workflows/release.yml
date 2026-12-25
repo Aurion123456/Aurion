@@ -120,6 +120,20 @@ jobs:
             /p:OrionVersion="$ver" `
             /m /nologo /v:minimal
 
+      - name: Build loaders (Release|x64)
+        shell: pwsh
+        run: |
+          msbuild "injector/AurionUI/AurionUI.vcxproj" `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /m /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          msbuild "injector/AurionLoader/AurionLoader.vcxproj" `
+            /p:Configuration=Release `
+            /p:Platform=x64 `
+            /m /nologo /v:minimal
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
       - name: Sign release module
         shell: pwsh
         env:
@@ -139,6 +153,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path $stageDir | Out-Null
 
           Copy-Item "$outDir/Module.dll" "$stageDir/Module.dll"
+          Copy-Item "$outDir/AurionUI.exe" "$stageDir/AurionUI.exe"
+          Copy-Item "$outDir/AurionLoader.exe" "$stageDir/AurionLoader.exe"
           if (Test-Path "$outDir/Module.dll.sig") {
             Copy-Item "$outDir/Module.dll.sig" "$stageDir/Module.dll.sig"
           }
@@ -149,6 +165,10 @@ jobs:
           $hashes = @()
           $dllHash = (Get-FileHash "$stageDir/Module.dll" -Algorithm SHA256).Hash.ToLower()
           $hashes += "$dllHash  Module.dll"
+          $uiHash = (Get-FileHash "$stageDir/AurionUI.exe" -Algorithm SHA256).Hash.ToLower()
+          $hashes += "$uiHash  AurionUI.exe"
+          $loaderHash = (Get-FileHash "$stageDir/AurionLoader.exe" -Algorithm SHA256).Hash.ToLower()
+          $hashes += "$loaderHash  AurionLoader.exe"
           if (Test-Path "$stageDir/Module.dll.sig") {
             $sigHash = (Get-FileHash "$stageDir/Module.dll.sig" -Algorithm SHA256).Hash.ToLower()
             $hashes += "$sigHash  Module.dll.sig"
@@ -157,6 +177,8 @@ jobs:
 
           Compress-Archive -Path "$stageDir/*" -DestinationPath "dist/Orion-v$ver-x64.zip" -Force
           Copy-Item "$stageDir/Module.dll" "dist/Module.dll"
+          Copy-Item "$stageDir/AurionUI.exe" "dist/AurionUI.exe"
+          Copy-Item "$stageDir/AurionLoader.exe" "dist/AurionLoader.exe"
           if (Test-Path "$stageDir/Module.dll.sig") {
             Copy-Item "$stageDir/Module.dll.sig" "dist/Module.dll.sig"
           }
@@ -181,6 +203,8 @@ jobs:
           name: Orion-v${{ steps.version.outputs.version }}-x64
           path: |
             dist/Module.dll
+            dist/AurionUI.exe
+            dist/AurionLoader.exe
             dist/Module.dll.sig
             dist/Tovek-LICENSE.txt
             dist/Orion-v${{ steps.version.outputs.version }}-x64.zip
@@ -253,6 +277,8 @@ jobs:
           make_latest: true
           files: |
             dist/Module.dll
+            dist/AurionUI.exe
+            dist/AurionLoader.exe
             dist/Module.dll.sig
             dist/Tovek-LICENSE.txt
             dist/Orion-v${{ steps.version.outputs.version }}-x64.zip
