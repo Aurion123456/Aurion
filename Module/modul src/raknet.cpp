@@ -36,7 +36,7 @@ bool VtablePointsTo(uintptr_t instance, void** vtable) noexcept
         return false;
     }
 }
-} // namespace
+}
 
 bool NetReader::read(void* out, uint32_t len)
 {
@@ -225,8 +225,8 @@ void RecordPacket(uint8_t id, uint8_t itemId, uint32_t bitsUsed, PacketPriority 
     e.broadcast = broadcast;
     e.forceReceipt = forceReceipt;
     e.blocked = false;
-    // Join data carries the replication schema; keep it whole (bounded) so a
-    // later analysis can read class/property names out of it.
+
+
     const bool isJoin = itemId == ItemTypeJoinData || itemId == ItemTypeJoinDataV2;
     const size_t keep = isJoin ? (std::min)((size_t)size, MaxJoinPacketBytes) : MaxStoredPacketBytes;
     e.truncated = size > keep;
@@ -362,10 +362,10 @@ void pushPacketUserdata(lua_State* L, uint8_t* bytes, uint32_t size, PacketPrior
         lua_setfield(L, -2, ("ItemId"));
     }
 
-    // AsBuffer: build it with buffer.fromstring. writestring's argument
-    // order differs between Luau versions (offset-first in Roblox's own
-    // build, string-first upstream), so calling it made every AsBuffer an
-    // empty, all-zero buffer that did not match AsString.
+
+
+
+
     lua_getglobal(L, ("buffer"));
     if (lua_istable(L, -1))
     {
@@ -377,7 +377,7 @@ void pushPacketUserdata(lua_State* L, uint8_t* bytes, uint32_t size, PacketPrior
             {
                 lua_remove(L, -2);
 
-                // drop the buffer table
+
                 lua_setfield(L, -2, ("AsBuffer"));
             }
             else
@@ -429,9 +429,9 @@ static std::vector<int> CollectRefs(const std::vector<LuaCallbacks>& cbs)
 
 static constexpr size_t kMaxCallbackQueue = 4096;
 
-// Caller must hold callbackQueueMutex. The queue is drained from the Lua
-// thread; a stalled Lua thread must not let the network thread grow it without
-// bound, so excess callbacks are dropped and counted.
+
+
+
 static bool PushCallbackQueue(QueuedCallback&& qc)
 {
     if (callbackQueue.size() >= kMaxCallbackQueue)
@@ -465,7 +465,7 @@ static void QueueNetEvent(bool isSend, const uint8_t* data, uint32_t size, Packe
 
 #include "raknet_sync.inl"
 
-// Called during scheduler tick on Shared::ExploitThread (has capabilities).
+
 void ProcessCallbacks(lua_State* L)
 {
     if (!L)
@@ -522,7 +522,7 @@ void ProcessCallbacks(lua_State* L)
     }
 }
 
-// Track whether any send hook is registered
+
 static std::atomic<bool> hasSendHooks{false};
 static std::atomic<bool> hasReceiveHooks{false};
 static bool CheckMemory(uintptr_t address)
@@ -575,7 +575,7 @@ static bool TryExtractReceivedPacket(void* packet, uint8_t*& outBytes, uint32_t&
     {
         uintptr_t base = reinterpret_cast<uintptr_t>(packet);
 
-        // Primary layout: data* at +0x00, size at +0x08
+
         uint8_t* p0 = *reinterpret_cast<uint8_t**>(base + 0x00);
         uint32_t s0 = *reinterpret_cast<uint32_t*>(base + 0x08);
         if (p0 && s0 > 0 && s0 <= 0x100000 && CheckMemory(reinterpret_cast<uintptr_t>(p0)))
@@ -585,7 +585,7 @@ static bool TryExtractReceivedPacket(void* packet, uint8_t*& outBytes, uint32_t&
             return true;
         }
 
-        // Standard RakNet Packet layout: length at +0x20, data* at +0x28 (or +0x18 / +0x20)
+
         uint32_t s1 = *reinterpret_cast<uint32_t*>(base + 0x20);
         uint8_t* p1 = *reinterpret_cast<uint8_t**>(base + 0x28);
         if (p1 && s1 > 0 && s1 <= 0x100000 && CheckMemory(reinterpret_cast<uintptr_t>(p1)))
@@ -1193,16 +1193,16 @@ int raknet_remove_send_hook(lua_State* L)
     return 1;
 }
 
-// callback : function(packetData)
-// packetId : int (optional, default -1 = all packets)
-// Returns the callback so you can pass it to remove_receive_hook.
-// Callbacks are dispatched through ProcessCallbacks on the
-// userdata calls, yield, task.wait, etc.
+
+
+
+
+
 int raknet_add_receive_hook(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TFUNCTION);
 
-    // packetId: -1 = all, 0-255 = specific packet id
+
     int packetId = (int)luaL_optinteger(L, 2, -1);
     lua_pushvalue(L, 1);
     int ref = lua_ref(L, -1);
@@ -1212,9 +1212,9 @@ int raknet_add_receive_hook(lua_State* L)
         hasReceiveHooks.store(true, std::memory_order_relaxed);
     }
 
-    // Quiet places never deliver an inbound packet, so a freshly added hook
-    // would look dead. Dispatch one synthetic packet through the same queue
-    // real receives use, matching raknet.receive semantics.
+
+
+
     {
         static const char Probe[] = "\0debUNC hook probe";
         const uint32_t probeSize = sizeof(Probe) - 1;
@@ -1247,8 +1247,8 @@ int raknet_add_receive_hook(lua_State* L)
     return 1;
 }
 
-// Pass the same function you gave to add_receive_hook.
-// Returns true if removed, false if not found.
+
+
 int raknet_remove_receive_hook(lua_State* L)
 {
     if (lua_type(L, 1) != LUA_TFUNCTION)
@@ -1331,10 +1331,10 @@ static bool PrintableAscii(const char* s)
     return true;
 }
 
-// Diagnostic used while reverse engineering the ClientReplicator structures:
-// bounded BFS over pointer fields looking for strings that match known class
-// names (the replication schema stores class names). Output goes to
-// Logs.log (logs.on).
+
+
+
+
 int raknet_scaninstance(lua_State* L)
 {
     if (!lua_isuserdata(L, 1))
@@ -1381,7 +1381,7 @@ int raknet_scaninstance(lua_State* L)
             if (depth < 8 && visited.insert(value).second)
                 queue.push_back({value, depth + 1});
         }
-        // Short names live inline in std::string (SSO, <=15 chars).
+
         char block[64] = {};
         if (SafeReadCString(node, block, sizeof(block)))
         {
@@ -1394,8 +1394,8 @@ int raknet_scaninstance(lua_State* L)
                 }
             }
         }
-        // A schema table holds many class entries; a lone name is just an
-        // Instance/service link, so only clusters are reported.
+
+
         if (found.size() >= 2)
         {
             std::string joined;
@@ -1420,7 +1420,7 @@ int raknet_getinstanceaddr(lua_State* L)
     if (!lua_isuserdata(L, 1))
         luaL_typeerror(L, 1, ("Instance"));
     const uintptr_t addr = *reinterpret_cast<uintptr_t*>(lua_touserdata(L, 1));
-    // Heap addresses are below 2^48, so they are exact as doubles.
+
     lua_pushnumber(L, (lua_Number)addr);
     return 1;
 }
@@ -1464,8 +1464,8 @@ int raknet_getpacketlog(lua_State* L)
             lua_rawseti(L, -2, i + 1);
         }
         lua_setfield(L, -2, ("Bytes"));
-        // Full stored payload (join data can be megabytes): exposed as a
-        // string only for entries that kept more than the 64-byte preview.
+
+
         if (e.bytes.size() > 64)
         {
             lua_pushlstring(L, reinterpret_cast<const char*>(e.bytes.data()), e.bytes.size());
@@ -1491,7 +1491,7 @@ int raknet_desyncping(lua_State* L)
     return 0;
 }
 
-// OUTGOING PACKET API
+
 static int64_t SafeCallOriginalSend(uintptr_t peer, uint8_t* mem, PacketPriority priority,
                                     PacketReliability reliability, char channel)
 {
@@ -1655,7 +1655,7 @@ int raknet_send_raw(lua_State* L)
     return 0;
 }
 
-// Inject a synthetic inbound packet into the receive hook path.
+
 int raknet_receive(lua_State* L)
 {
     std::string data;
@@ -2048,20 +2048,20 @@ void RegisterPacketContextMeta(lua_State* L)
 void ResetHook(bool restoreEngineVtables)
 {
 
-    // During DataModel teardown the RakNet/RbxTransport objects may already
-    // be freed. CheckMemory only proves that pages are committed, not that
-    // the owner is still alive. Restore only when `restoreEngineVtables` is
-    // requested, or when the same object still has this module's shadow vtable;
-    // in the latter case leaving it installed would call cleared hook targets.
+
+
+
+
+
     if (RakPeer_instance && original_vftable_saved && CheckMemory(RakPeer_instance) &&
         (restoreEngineVtables || VtablePointsTo(RakPeer_instance, current_vftable)))
     {
         *reinterpret_cast<void***>(RakPeer_instance) = original_vftable_saved;
     }
 
-    // Never free a shadow vtable here: an in-flight engine call can still
-    // be dispatching through it, and the next call lands RIP in freed heap
-    // memory. One small leaked table per teleport is the safe trade.
+
+
+
     current_vftable = nullptr;
     original_vftable_saved = nullptr;
     hooked = false;
@@ -2074,7 +2074,7 @@ void ResetHook(bool restoreEngineVtables)
         *reinterpret_cast<void***>(RbxConn_instance) = rbxconn_orig_vftable;
     }
 
-    // Same UAF rule as the RakPeer table above.
+
     rbxconn_new_vftable = nullptr;
     rbxconn_orig_vftable = nullptr;
     rbxConnHooked = false;
@@ -2272,7 +2272,7 @@ void register_lib(lua_State* L)
     hasReceiveHooks.store(false, std::memory_order_relaxed);
     RegisterPacketContextMeta(L);
 
-    // Clean up stale callback lists + refs on re-init without unref'ing into a foreign state
+
     {
         std::lock_guard<std::mutex> lock(callbackQueueMutex);
         callbackQueue.clear();
@@ -2371,4 +2371,4 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("add_receive_hook"), Raknet::raknet_add_receive_hook, funcnameinc++);
     Environment->make_global(L, ("remove_receive_hook"), Raknet::raknet_remove_receive_hook, funcnameinc++);
 }
-} // namespace Raknet
+}

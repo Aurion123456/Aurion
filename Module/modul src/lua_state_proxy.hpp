@@ -36,4 +36,4 @@ void PushProxyForState(lua_State* L, lua_State* target, bool isActor, uintptr_t 
 
 void register_lib(lua_State* L);
 void ResetLibraryState();
-} // namespace LuaStateProxy
+}

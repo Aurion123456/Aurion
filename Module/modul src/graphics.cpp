@@ -115,7 +115,7 @@ void draw_fps_overlay(float scale)
                         6.0f * scale);
     list->AddText(pos, IM_COL32(236, 244, 255, 255), label);
 }
-} // namespace
+}
 
 UINT module::core::graphics::c_graphics::get_toggle_key()
 {
@@ -225,7 +225,7 @@ bool acquire_render_device(IDXGISwapChain* swapchain, DXGI_SWAP_CHAIN_DESC& desc
     context = nullptr;
     desc = {};
     bool acquired = false;
-    // Keep SEH in this leaf helper; initialization owns C++ objects.
+
     __try
     {
         if (SUCCEEDED(swapchain->GetDesc(&desc)) && IsWindow(desc.OutputWindow) &&
@@ -247,8 +247,8 @@ bool acquire_render_device(IDXGISwapChain* swapchain, DXGI_SWAP_CHAIN_DESC& desc
     return acquired;
 }
 
-// Decodes an image byte string (PNG, JPEG, BMP, GIF, ...) through WIC and
-// uploads it as a D3D11 shader resource view for Drawing.Image objects.
+
+
 void* upload_drawing_image(const void* data, size_t size, int* out_w, int* out_h)
 {
     if (out_w)
@@ -260,8 +260,8 @@ void* upload_drawing_image(const void* data, size_t size, int* out_w, int* out_h
     if (!data || size == 0 || size > MAXDWORD || !renderer || !renderer->d3d11_device)
         return nullptr;
 
-    // The Monaco surface uploads a frame per capture tick, so COM init and
-    // factory creation must not repeat per frame. Both are thread-affine.
+
+
     thread_local bool com_initialized = false;
     thread_local IWICImagingFactory* factory = nullptr;
     if (!com_initialized)
@@ -345,7 +345,7 @@ void* upload_drawing_image(const void* data, size_t size, int* out_w, int* out_h
         decoder->Release();
     if (stream)
         stream->Release();
-    // factory and the COM apartment are thread_local for this thread's life.
+
 
     return view;
 }
@@ -355,7 +355,7 @@ void release_drawing_image(void* resource)
     if (resource)
         static_cast<ID3D11ShaderResourceView*>(resource)->Release();
 }
-} // namespace
+}
 
 ID3D11Device* module::core::graphics::c_graphics::get_device()
 {
@@ -428,7 +428,7 @@ void* module::core::graphics::upload_image_memory(const void* data, size_t size,
 
 namespace
 {
-// ── Frosted glass backdrop blur pipeline (quarter-res separable Gaussian) ──
+
 struct BlurPipeline
 {
     ID3D11Texture2D* bb_copy = nullptr;
@@ -713,7 +713,7 @@ void run_blur_pass(ID3D11DeviceContext* ctx, ID3D11Texture2D* backbuffer, float 
     draw_pass(g_blur.rtv_b, g_blur.srv_a, 1.0f, 0.0f, sigma);
     draw_pass(g_blur.rtv_a, g_blur.srv_b, 0.0f, 1.0f, sigma);
 }
-} // namespace
+}
 
 bool module::core::graphics::c_graphics::initialize_imgui()
 {
@@ -746,10 +746,10 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     ImGui_ImplWin32_Init(window_handle);
     ImGui_ImplDX11_Init(d3d11_device, d3d11_devicecontext);
 
-    // Real's menu draws with Segoe UI and merges Segoe UI Emoji over it, which
-    // is what gives its labels the coloured icons; the editor uses Consolas.
-    // Everything is loaded defensively so a machine without a font still runs
-    // with the built-in bitmap font instead of asserting.
+
+
+
+
     static auto font_exists = [](const char* path) -> bool
     {
         const DWORD attributes = GetFileAttributesA(path);
@@ -757,26 +757,26 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     };
 
     static const ImWchar ui_ranges[] = {
-        0x0020, 0x00FF, // basic latin + latin supplement
-        0x0100, 0x024F, // latin extended
-        0x0370, 0x03FF, // greek
-        0x0400, 0x04FF, // cyrillic
-        0x2000, 0x206F, // general punctuation
-        0x20A0, 0x20CF, // currency
-        0x2190, 0x21FF, // arrows
-        0x2200, 0x22FF, // math
-        0x2500, 0x257F, // box drawing
+        0x0020, 0x00FF,
+        0x0100, 0x024F,
+        0x0370, 0x03FF,
+        0x0400, 0x04FF,
+        0x2000, 0x206F,
+        0x20A0, 0x20CF,
+        0x2190, 0x21FF,
+        0x2200, 0x22FF,
+        0x2500, 0x257F,
         0,
     };
     static const ImWchar icon_ranges[] = {
         0xE700,
-        0xEC00, // Segoe MDL2 Assets private-use icon block
+        0xEC00,
         0,
     };
 
-    // Embedded Poppins (Google Fonts, OFL 1.1) for the internal UI; Segoe UI
-    // fallback if a memory load ever fails. Font order/index stability matters:
-    // 0 = UI semibold, 1 = mono, 2 = bold, 3 = regular, 4-6 = floating windows.
+
+
+
     const float ui_scale = dpi_scale_value();
     const float font_size = 15.0f * ui_scale;
     const float mono_size = 13.0f * ui_scale;
@@ -790,7 +790,7 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         cfg.OversampleV = 2;
         cfg.PixelSnapH = true;
         cfg.RasterizerMultiply = multiply;
-        // AddFontFromMemoryTTF takes ownership: hand it a heap copy.
+
         void* copy = std::malloc(static_cast<size_t>(size));
         if (!copy)
             return nullptr;
@@ -829,12 +829,12 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     if (!bold_font)
         bold_font = ui_font;
 
-    // Regular Poppins backs the "System" font for labels/rows.
+
     ImFont* system_font = load_embedded_font(poppins_regular, poppins_regular_size, font_size, ui_ranges, 1.02f);
     if (!system_font)
         system_font = ui_font;
 
-    // Larger fonts for the floating Properties and script viewer windows.
+
     ImFont* window_title_font =
         load_embedded_font(poppins_bold, poppins_bold_size, 19.0f * ui_scale, ui_ranges, 1.08f);
     ImFont* window_ui_font =
@@ -855,9 +855,9 @@ bool module::core::graphics::c_graphics::initialize_imgui()
 
     io.Fonts->Build();
 
-    // Hook the standard Drawing library up to the renderer. Drawing objects
-    // use screen-space coordinates, matching Camera.ViewportSize, so no DPI
-    // scaling is applied to their positions.
+
+
+
     Drawing::g_dpiScale = 1.0f;
     Drawing::g_UploadImageFn = &upload_drawing_image;
     Drawing::g_ReleaseImageFn = &release_drawing_image;
@@ -870,9 +870,9 @@ bool module::core::graphics::c_graphics::initialize_imgui()
 
     ImGuiStyle& style = ImGui::GetStyle();
 
-    // Neutral #121212 surfaces, hairline borders and small radii. Interactive
-    // elements are white on dark instead of a coloured accent, which keeps the
-    // menu reading like a desktop tool rather than a template.
+
+
+
     style.WindowPadding = ImVec2(16.0f, 12.0f);
     style.FramePadding = ImVec2(10.0f, 5.0f);
     style.CellPadding = ImVec2(8.0f, 4.0f);
@@ -902,16 +902,16 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     style.WindowTitleAlign = ImVec2(0.0f, 0.5f);
 
     ImVec4* colors = style.Colors;
-    colors[ImGuiCol_Text] = ImVec4(0.949f, 0.957f, 0.973f, 1.00f);         // #f2f4f8
-    colors[ImGuiCol_TextDisabled] = ImVec4(0.353f, 0.376f, 0.420f, 1.00f); // #5a606b
-    colors[ImGuiCol_WindowBg] = ImVec4(0.000f, 0.000f, 0.000f, 1.00f);     // #000000
-    colors[ImGuiCol_ChildBg] = ImVec4(0.000f, 0.000f, 0.000f, 1.00f);      // #000000
-    colors[ImGuiCol_PopupBg] = ImVec4(0.039f, 0.039f, 0.047f, 1.00f);      // #0a0a0c
-    colors[ImGuiCol_Border] = ImVec4(0.176f, 0.176f, 0.200f, 1.00f);       // #2d2d33
+    colors[ImGuiCol_Text] = ImVec4(0.949f, 0.957f, 0.973f, 1.00f);
+    colors[ImGuiCol_TextDisabled] = ImVec4(0.353f, 0.376f, 0.420f, 1.00f);
+    colors[ImGuiCol_WindowBg] = ImVec4(0.000f, 0.000f, 0.000f, 1.00f);
+    colors[ImGuiCol_ChildBg] = ImVec4(0.000f, 0.000f, 0.000f, 1.00f);
+    colors[ImGuiCol_PopupBg] = ImVec4(0.039f, 0.039f, 0.047f, 1.00f);
+    colors[ImGuiCol_Border] = ImVec4(0.176f, 0.176f, 0.200f, 1.00f);
     colors[ImGuiCol_BorderShadow] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
-    colors[ImGuiCol_FrameBg] = ImVec4(0.031f, 0.031f, 0.039f, 1.00f);        // #08080a
-    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.078f, 0.078f, 0.090f, 1.00f); // #141417
-    colors[ImGuiCol_FrameBgActive] = ImVec4(0.106f, 0.106f, 0.122f, 1.00f);  // #1b1b1f
+    colors[ImGuiCol_FrameBg] = ImVec4(0.031f, 0.031f, 0.039f, 1.00f);
+    colors[ImGuiCol_FrameBgHovered] = ImVec4(0.078f, 0.078f, 0.090f, 1.00f);
+    colors[ImGuiCol_FrameBgActive] = ImVec4(0.106f, 0.106f, 0.122f, 1.00f);
     colors[ImGuiCol_TitleBg] = ImVec4(0.000f, 0.000f, 0.000f, 1.00f);
     colors[ImGuiCol_TitleBgActive] = ImVec4(0.000f, 0.000f, 0.000f, 1.00f);
     colors[ImGuiCol_TitleBgCollapsed] = ImVec4(0.000f, 0.000f, 0.000f, 1.00f);
@@ -920,7 +920,7 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     colors[ImGuiCol_ScrollbarGrab] = ImVec4(0.176f, 0.176f, 0.200f, 1.00f);
     colors[ImGuiCol_ScrollbarGrabHovered] = ImVec4(0.26f, 0.26f, 0.30f, 1.00f);
     colors[ImGuiCol_ScrollbarGrabActive] = ImVec4(0.35f, 0.35f, 0.40f, 1.00f);
-    colors[ImGuiCol_CheckMark] = ImVec4(0.345f, 0.651f, 1.000f, 1.00f); // #58a6ff
+    colors[ImGuiCol_CheckMark] = ImVec4(0.345f, 0.651f, 1.000f, 1.00f);
     colors[ImGuiCol_SliderGrab] = ImVec4(0.345f, 0.651f, 1.000f, 1.00f);
     colors[ImGuiCol_SliderGrabActive] = ImVec4(0.50f, 0.74f, 1.00f, 1.00f);
     colors[ImGuiCol_Button] = ImVec4(0.031f, 0.031f, 0.039f, 1.00f);
@@ -929,7 +929,7 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     colors[ImGuiCol_Header] = ImVec4(0.078f, 0.078f, 0.090f, 1.00f);
     colors[ImGuiCol_HeaderHovered] = ImVec4(0.106f, 0.106f, 0.122f, 1.00f);
     colors[ImGuiCol_HeaderActive] = ImVec4(0.14f, 0.14f, 0.16f, 1.00f);
-    colors[ImGuiCol_Separator] = ImVec4(0.118f, 0.118f, 0.133f, 1.00f); // #1e1e22
+    colors[ImGuiCol_Separator] = ImVec4(0.118f, 0.118f, 0.133f, 1.00f);
     colors[ImGuiCol_SeparatorHovered] = ImVec4(1.00f, 1.00f, 1.00f, 0.16f);
     colors[ImGuiCol_SeparatorActive] = ImVec4(1.00f, 1.00f, 1.00f, 0.24f);
     colors[ImGuiCol_ResizeGrip] = ImVec4(1.00f, 1.00f, 1.00f, 0.00f);
@@ -951,7 +951,7 @@ bool module::core::graphics::c_graphics::initialize_imgui()
     colors[ImGuiCol_TableRowBgAlt] = ImVec4(1.00f, 1.00f, 1.00f, 0.03f);
     colors[ImGuiCol_TextSelectedBg] = ImVec4(1.00f, 1.00f, 1.00f, 0.16f);
     colors[ImGuiCol_DragDropTarget] = ImVec4(0.95f, 0.95f, 0.96f, 0.90f);
-    // The internal UI never docks windows; hide the blue docking preview overlay.
+
     colors[ImGuiCol_DockingPreview] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
     colors[ImGuiCol_DockingEmptyBg] = ImVec4(0.00f, 0.00f, 0.00f, 0.00f);
     colors[ImGuiCol_NavHighlight] = ImVec4(1.00f, 1.00f, 1.00f, 0.24f);
@@ -961,8 +961,8 @@ bool module::core::graphics::c_graphics::initialize_imgui()
 
     style.ScaleAllSizes(ui_scale);
 
-    // One texture for the whole Solar bold-duotone icon set. Rendered once by
-    // the committed solar_icons.hpp snapshot; the module never needs a font or network.
+
+
     {
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = (UINT)ui::icon_atlas_width;
@@ -988,7 +988,7 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         }
     }
 
-    // Same again for the Roblox class-icon atlas the Explorer rows draw from.
+
     {
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = (UINT)ui::roblox_icon_atlas_width;
@@ -1014,7 +1014,7 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         }
     }
 
-    // And the hi-res Aurion mark (drawn larger than any atlas cell allows).
+
     {
         D3D11_TEXTURE2D_DESC desc{};
         desc.Width = (UINT)ui::aurion_mark_width;
@@ -1047,23 +1047,23 @@ bool module::core::graphics::c_graphics::initialize_imgui()
 
 HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* swapchain, UINT sync, UINT flags)
 {
-    // Toast layout reads this even when the internal main panel never opens.
+
     const float present_dpi = dpi_scale_value();
     ImGui::notify_host::g_scale = present_dpi > 0.0f ? present_dpi : 1.0f;
 
-    // External UI mode owns the interface: the internal main panel must never
-    // render or be reopened while external mode is active (or when the
-    // Internal UI gate is off).
+
+
+
     const bool internal_ui_enabled = FeatureGates::InternalUI();
     if (!internal_ui_enabled || module::core::graphics::ui::IsExternalUIMode())
         set_ui_shown(false);
 
-    // Toasts queued by game-thread code are inserted here, the only thread
-    // that touches ImGui. flush_toasts() is a cheap atomic check when empty.
+
+
     ui::c_ui::flush_toasts();
 
-    // Idle fast path: while no overlay/notification/script can be visible there
-    // is no reason to pay for a full ImGui + DX11 frame on every Present.
+
+
     const bool main_panel_active = internal_ui_enabled && (ui_shown() || ui::c_ui::ui_alpha > 0.001f);
     const bool persistent_overlay = ui::c_ui::has_persistent_overlay();
     const bool lua_windows = internal_ui_enabled && ui::c_ui::has_lua_ui_windows();
@@ -1083,8 +1083,8 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
     }
 
     static std::once_flag imgui_init;
-    // The whole ImGui frame reads the font atlas (NewFrame, text draw commands,
-    // texture upload); DrawFont.Register mutates it under the exclusive side.
+
+
     std::shared_lock<std::shared_mutex> fontLock(Drawing::g_fontMutex);
     std::call_once(imgui_init, []() { graphics->is_imgui_initialized = graphics->initialize_imgui(); });
     if (!graphics->is_imgui_initialized)
@@ -1115,8 +1115,8 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
         ui::snapshot_lua_frame_state();
     }
 
-    // Toasts queued by game-thread code are inserted here, the only thread
-    // that touches ImGui.
+
+
     ui::c_ui::flush_toasts();
 
     Drawing::RenderAll(ImGui::GetBackgroundDrawList());
@@ -1129,8 +1129,8 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
     if (!panel_allowed)
         set_ui_shown(false);
 
-    // Compile the blur pipeline (shaders + render targets) while the game is
-    // still loading so opening the panel does not pay the one-time cost.
+
+
     if (!ui_shown() && ui::c_ui::ui_alpha <= 0.001f)
     {
         static std::atomic_bool blur_prewarmed{false};
@@ -1150,8 +1150,8 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
         }
     }
 
-    // Frosted glass backdrop: blur the game back buffer (quarter-res separable
-    // Gaussian) only while the main panel is visible or fading.
+
+
     ui::c_ui::backdrop_blur_texture = nullptr;
     if (panel_allowed && (ui_shown() || ui::c_ui::ui_alpha > 0.001f))
     {
@@ -1167,8 +1167,8 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
             {
                 const ULONGLONG now_tick = GetTickCount64();
                 const bool resized = last_blur_w != bdesc.Width || last_blur_h != bdesc.Height;
-                // Frosted glass only needs ~30fps; skipping full-screen blur
-                // passes on the remaining frames keeps the UI drag fluid.
+
+
                 if (resized || now_tick - last_blur_tick >= 33)
                 {
                     run_blur_pass(graphics->d3d11_devicecontext, bb_tex,
@@ -1192,18 +1192,18 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
         }
     }
 
-    // draw() runs every frame so the panel can fade out after show_ui flips
-    // off; it returns immediately once the fade has settled at zero.
+
+
     ui::c_ui::draw();
 
-    // Lua-created windows are independent of the main panel and stay up
-    // while the internal UI feature is enabled.
+
+
     if (FeatureGates::InternalUI())
         ui::c_ui::draw_lua_ui();
 
-    // Cursor stays visible through the whole overlay lifetime (including persistent tool/script
-    // windows when the main UI is hidden). Roblox focus, however, is only taken away while the full
-    // internal UI is open: when it is closed, the game gets keyboard focus so WASD works.
+
+
+
     const bool cursor_active = ui_shown() || ui::c_ui::has_persistent_overlay();
     static bool last_cursor_active = false;
     if (cursor_active != last_cursor_active)
@@ -1226,7 +1226,7 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
 
     ImGui::Render();
 
-    // Global fade: scale every vertex's alpha by the panel's eased opacity.
+
     const float ui_alpha = ui::c_ui::ui_alpha;
     if (ui_alpha < 0.999f && ImGui::GetDrawData())
     {
@@ -1235,14 +1235,14 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
         for (int list_index = 0; list_index < draw_data->CmdListsCount; ++list_index)
         {
             ImDrawList* list = draw_data->CmdLists[list_index];
-            // Notifications stay visible even while the main UI panel is
-            // hidden/faded out.
+
+
             if (ImGui::IsNotificationDrawList(list))
                 continue;
-            // Only the main panel (##orion_root) fades with ui_alpha. Everything
-            // else — background/foreground drawing lists, notifications, popups,
-            // floating properties/script windows and Lua ImGui windows — stays
-            // at full opacity while the main panel is hidden.
+
+
+
+
             const char* owner = list->_OwnerName ? list->_OwnerName : "";
             if (std::strcmp(owner, "##orion_root") != 0)
                 continue;
@@ -1292,10 +1292,10 @@ get_raw_input_buffer_t org_get_raw_input_buffer = nullptr;
 get_async_key_state_t org_get_async_key_state = nullptr;
 get_key_state_t org_get_key_state = nullptr;
 
-// Address range of Module.dll itself. ImGui's Win32 backend (statically linked
-// into this module) polls GetKeyState for Ctrl/Shift/Alt every frame, so calls
-// coming from our own image must always reach the real functions; only calls
-// from Roblox's code are filtered while the overlay is open.
+
+
+
+
 uintptr_t g_self_base = 0;
 uintptr_t g_self_end = 0;
 
@@ -1305,10 +1305,10 @@ __forceinline bool caller_is_overlay()
     return ret >= g_self_base && ret < g_self_end;
 }
 
-// Roblox reads mouse and keyboard through Raw Input and polls key state
-// directly, which bypasses WM_* messages entirely. While the overlay is up
-// these user32 hooks report "nothing pressed / no data" so clicks, wheel
-// steps and keystrokes land in ImGui and never reach the game.
+
+
+
+
 __forceinline bool tool_only_input_mode()
 {
     return !ui_shown() && module::core::graphics::ui::c_ui::has_persistent_overlay();
@@ -1333,15 +1333,15 @@ UINT WINAPI hk_get_raw_input_data(HRAWINPUT raw_input, UINT command, LPVOID data
 {
     if (!caller_is_overlay())
     {
-        // Full UI open: the overlay captures everything.
+
         if (ui_shown())
         {
             if (size)
                 *size = 0;
             return 0;
         }
-        // Tool/script-only mode with the main UI hidden: keyboard raw input reaches
-        // Roblox so WASD works, while mouse raw input stays with the overlay gizmo.
+
+
         if (tool_only_input_mode() && data)
         {
             const UINT result =
@@ -1457,8 +1457,8 @@ SHORT WINAPI hk_get_key_state(int vk)
     return org_get_key_state ? org_get_key_state(vk) : 0;
 }
 
-// Minimal inline detour: a 14-byte absolute jump at the entry with a
-// copied-instruction trampoline that resumes the original function.
+
+
 bool install_jump_detour(void* target, void* replacement, size_t patch_len, void** out_trampoline)
 {
     if (!target || !replacement || !out_trampoline || patch_len < 14)
@@ -1491,8 +1491,8 @@ bool install_jump_detour(void* target, void* replacement, size_t patch_len, void
     return true;
 }
 
-// GetRawInputData in user32 is a hotpatch thunk (`jmp [rip+rel]`) forwarding
-// to win32u, so redirect the pointer it jumps through instead of its bytes.
+
+
 bool redirect_jmp_thunk(void* thunk, void* replacement, void** out_original)
 {
     auto* bytes = static_cast<uint8_t*>(thunk);
@@ -1516,9 +1516,9 @@ void install_raw_input_hooks()
     std::call_once(once,
                    []()
                    {
-                       // Module.dll is manually mapped, so GetModuleHandleExW does not see it.
-                       // VirtualQuery around one of our own functions gives the mapped region
-                       // that holds our code (including the statically linked ImGui backend).
+
+
+
                        MEMORY_BASIC_INFORMATION mbi{};
                        if (VirtualQuery(reinterpret_cast<LPCVOID>(&caller_is_overlay), &mbi, sizeof(mbi)))
                        {
@@ -1561,9 +1561,9 @@ void install_raw_input_hooks()
                    });
 }
 
-// The overlay needs a visible, unclipped cursor. ShowCursor works on a
-// process-wide counter, so every increment made while opening is undone when
-// the panel closes to leave Roblox's own cursor state untouched.
+
+
+
 int g_cursor_hidden_increments = 0;
 
 void set_overlay_cursor(bool enabled)
@@ -1618,7 +1618,7 @@ void release_held_game_inputs(HWND hwnd, WNDPROC org_proc)
     if (GetAsyncKeyState(VK_MBUTTON) & 0x8000)
         CallWindowProc(org_proc, hwnd, WM_MBUTTONUP, 0, 0);
 
-    // Flush Roblox's internal UserInputService / RawInput held-key state immediately.
+
     CallWindowProc(org_proc, hwnd, WM_KILLFOCUS, 0, 0);
 }
 
@@ -1632,7 +1632,7 @@ void toggle_ui_now(HWND hwnd, WNDPROC org_proc)
     if (!now_open && org_proc)
         CallWindowProc(org_proc, hwnd, WM_SETFOCUS, 0, 0);
 }
-} // namespace
+}
 
 void module::core::graphics::c_graphics::toggle_ui_from_webview()
 {
@@ -1716,15 +1716,15 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
 
         if (ui_open)
         {
-            // The Monaco editor view is a WebView2 surface fed by raw window
-            // messages; it decides which ones it wants.
+
+
             module::core::graphics::ui::monaco::OnWindowMessage(hwnd, msg, wparam, lparam);
 
             switch (msg)
             {
             case WM_KEYDOWN:
-                // F9 is Roblox's developer console. The panel has no binding on it,
-                // so swallow it here and the console never opens while the panel is up.
+
+
                 if (wparam == VK_F9)
                     break;
                 return true;
@@ -1746,18 +1746,18 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
             case WM_MOUSEHWHEEL:
             case WM_SETCURSOR:
                 return TRUE;
-            // Let WM_KEYUP / WM_SYSKEYUP / mouse-up messages pass through so Roblox
-            // never gets stuck thinking a key or button is still held down.
+
+
             default:
                 break;
             }
         }
         else
         {
-            // Main UI hidden, only tools / floating windows remain: the overlay keeps
-            // the mouse for gizmo dragging, but keyboard events go to Roblox so the
-            // character can still move (WASD), unless an ImGui text field/window is
-            // actively being edited.
+
+
+
+
             const bool imgui_wants_keys =
                 ImGui::GetIO().WantTextInput || module::core::graphics::ui::c_ui::floating_window_focused();
             const bool imgui_mouse = ImGui::GetIO().WantCaptureMouse;
@@ -1765,8 +1765,8 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
             switch (msg)
             {
             case WM_MOUSEMOVE:
-                // Right-mouse camera look goes through to Roblox while the tool
-                // overlay still receives the same mouse move for gizmo dragging.
+
+
                 if (!imgui_mouse && right_down)
                     break;
                 return TRUE;
@@ -1776,8 +1776,8 @@ LRESULT CALLBACK module::core::graphics::c_graphics::hk_wndproc(HWND hwnd, UINT 
                     break;
                 return TRUE;
             case WM_RBUTTONUP:
-                // Always let the right button release reach Roblox so camera look
-                // never gets stuck if the cursor moved over a floating window.
+
+
                 break;
             case WM_LBUTTONDOWN:
             case WM_LBUTTONDBLCLK:

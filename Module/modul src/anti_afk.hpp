@@ -1,10 +1,10 @@
 #pragma once
 
-// Moon anti-afk.
-// Two families of action:
-//   - virtual input (Roblox VirtualInputManager) -> works while unfocused, touches nothing outside the game
-//   - OS input (F13 / mouse jiggle) -> needs the game focused
-// Header only - safe to include from any translation unit.
+
+
+
+
+
 
 #include "log.hpp"
 #include "globals.hpp"
@@ -30,7 +30,7 @@ enum Mode : int
 
 inline std::atomic<bool> enabled{false};
 inline std::atomic<int> mode{Mode_VimAlt};
-inline std::atomic<int> interval{120}; // seconds
+inline std::atomic<int> interval{120};
 inline std::atomic<bool> os_needs_focus{true};
 inline std::atomic<bool> log_actions{true};
 inline std::atomic<long long> total_actions{0};
@@ -125,7 +125,7 @@ inline void perform()
         if (os_needs_focus.load() && !game_focused())
             return;
         if (m == Mode_OsF13)
-            os_key(0x7C); // VK_F13
+            os_key(0x7C);
         if (m == Mode_OsJiggle)
             os_jiggle();
     }
@@ -193,4 +193,4 @@ inline void set_enabled(bool on)
     else
         LOGF("AntiAFK", "disabled");
 }
-} // namespace antiafk
+}

@@ -28,20 +28,20 @@ struct c_graphics
 
     static float dpi_scale;
     static bool show_ui;
-    // Present sync interval override: -1 keeps the caller's value, 0/1
-    // force vsync off/on (imgui.setvsync).
+
+
     static int vsync_override;
     static std::atomic<bool> capturing_toggle_key;
 
     static UINT get_toggle_key();
     static void set_toggle_key(UINT vk);
     static std::string get_toggle_key_name(UINT vk);
-    // Toggles the internal UI panel when the WebView host owns keyboard focus
-    // (the game wndproc hook does not see keys then). Returns foreground to the
-    // game when closing.
+
+
+
     static void toggle_ui_from_webview();
-    // Deterministically show or hide the internal main panel (bridge/external
-    // UI toggle). Showing brings the game window forward so the panel is usable.
+
+
     static void set_ui_visible(bool visible);
 
     using present_t = HRESULT(WINAPI*)(IDXGISwapChain*, UINT, UINT);
@@ -81,7 +81,7 @@ struct c_graphics
 
 inline std::unique_ptr<c_graphics> graphics = std::make_unique<c_graphics>();
 
-// Decodes encoded image bytes (PNG/JPEG/...) via WIC and uploads a D3D11 SRV.
-// Safe to call from worker threads; used by the LocalPlayer avatar fetcher.
+
+
 void* upload_image_memory(const void* data, size_t size, int* out_w, int* out_h);
-} // namespace module::core::graphics
+}

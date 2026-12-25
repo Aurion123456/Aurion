@@ -209,4 +209,4 @@ void register_lib(lua_State* L)
 
     lua_setglobal(L, ("bit"));
 }
-} // namespace Bit
+}

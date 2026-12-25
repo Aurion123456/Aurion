@@ -109,9 +109,9 @@ bool IsReadableMemory(uintptr_t address)
     return mbi.State == MEM_COMMIT && (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0;
 }
 
-// A raw lua_State* can be recycled by the allocator after its coroutine is
-// collected. Validate the struct and that it still belongs to the live global
-// state before trusting a cached perf entry keyed by that pointer.
+
+
+
 bool IsLiveStateInVM(lua_State* root, lua_State* candidate)
 {
     if (!root || !candidate)
@@ -253,8 +253,8 @@ int PerfEnd(lua_State* L)
                              (id == 0 || it->second.id == id);
         if (!matches)
         {
-            // Pointer was recycled or the call belongs to an older execution;
-            // never finalize another run's record under this state.
+
+
             g_threadPerf.erase(it);
         }
         else
@@ -281,11 +281,11 @@ int PerfEnd(lua_State* L)
     return 0;
 }
 
-// The ScriptContext require bypass is scoped per call in
-// task_scheduler::ScopedRequireDispatch: it is raised only while an executor
-// thread (identity 8) is inside require() and restored immediately after, so
-// the flag reads clear to memory sampling between calls.
-} // namespace
+
+
+
+
+}
 
 class BytecodeEncoder : public Luau::BytecodeEncoder
 {
@@ -314,8 +314,8 @@ bool Execution::TryGetCachedBytecode(const std::string& Source, std::string& Out
     auto it = g_BytecodeCache.find(key);
     if (it == g_BytecodeCache.end())
         return false;
-    // A matching hash and length is not identity: a collision would hand back
-    // another script's bytecode, so the stored source must match byte for byte.
+
+
     if (it->second.source != Source)
         return false;
     OutBytecode = it->second.bytecode;
@@ -459,9 +459,9 @@ Execution::Result ExecuteBytecodeImpl(lua_State* L, const std::string& Bytecode,
         return Result;
     }
 
-    // Luau::compile prefixes compile errors with a NUL byte. Untracked
-    // execution preserves the historical luau_load path; tracked execution
-    // reports the compiler diagnostic directly as a compile failure.
+
+
+
     if (Detailed && static_cast<unsigned char>(Bytecode[0]) == 0)
     {
         Result.code = Execution::ResultCode::CompileFailed;
@@ -585,7 +585,7 @@ void PushIntegerField(lua_State* L, const char* name, long long value)
     lua_pushinteger(L, static_cast<int>(value));
     lua_setfield(L, -2, name);
 }
-} // namespace
+}
 
 void Execution::ExecuteBytecode(lua_State* L, const std::string& Bytecode, const CompileInfo& compile)
 {

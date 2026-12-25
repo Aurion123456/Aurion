@@ -1,7 +1,7 @@
 #pragma once
 
-// Compile-time XOR string obfuscation.
-// XORSTR("hello") returns a const char* decrypted at runtime for the full-expression lifetime.
+
+
 
 #include <cstddef>
 #include <cstdint>
@@ -41,7 +41,7 @@ constexpr uint64_t make_key(uint64_t seed)
     x ^= x >> 31;
     return x ? x : 0x5A5A5A5A5A5A5A5Aull;
 }
-} // namespace xorstr_detail
+}
 
 #define XORSTR(str)                                                                                                    \
     (xorstr_detail::encrypted_string<sizeof(str), xorstr_detail::make_key(__COUNTER__ + (__LINE__ << 16))>(str)        \

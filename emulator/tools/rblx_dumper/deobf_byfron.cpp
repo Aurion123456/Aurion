@@ -1,5 +1,5 @@
-// tools/rblx_dumper/deobf_byfron.cpp
-// Native C++20 recursive-descent CFG tracer and dead-byte cleaner for .byfron.
+
+
 
 #define NOMINMAX
 #include <windows.h>
@@ -273,7 +273,7 @@ std::uint32_t rebuild_byfron_pdata(std::vector<std::uint8_t>& img,
     return static_cast<std::uint32_t>(starts.size());
 }
 
-} // namespace
+}
 
 int main(int argc, char** argv) {
     const fs::path in_path = (argc > 1) ? fs::path(argv[1]) : fs::path("dump_out/RobloxPlayerBeta.dll.dump.exe");

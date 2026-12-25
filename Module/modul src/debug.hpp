@@ -24,7 +24,7 @@ namespace Debug
 {
 static int funcnameinc = 0;
 
-// Lua-facing functions
+
 int debug_getupvalues(lua_State* L);
 int debug_getupvalue(lua_State* L);
 int debug_setupvalue(lua_State* L);
@@ -40,10 +40,10 @@ int debug_getregistry(lua_State* L);
 int debug_setinfo(lua_State* L);
 int debug_validlevel(lua_State* L);
 
-// ProtoProxy support
+
 bool debug_is_proto_proxy(lua_State* L, int idx);
 int push_proto_proxy_info(lua_State* L, int proxyIdx, const char* options);
-Proto* debug_proto_proxy_proto(lua_State* L, int idx); // nullptr if not a ProtoProxy
+Proto* debug_proto_proxy_proto(lua_State* L, int idx);
 
 void register_lib(lua_State* L);
-} // namespace Debug
+}

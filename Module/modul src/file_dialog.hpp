@@ -13,4 +13,4 @@ int openfolderdialog(lua_State* L);
 int savefiledialog(lua_State* L);
 
 void register_lib(lua_State* L);
-} // namespace FileDialog
+}

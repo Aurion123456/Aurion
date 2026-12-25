@@ -4,8 +4,8 @@ do
     local MONTH_SEC = 30.436875 * 86400
     local YEAR_SEC = 365.2425 * 86400
 
-    -- Duration values are nanoseconds internally, like the reference
-    -- implementation: unit conversions round at the nanosecond.
+    
+    
     local DurationMT = {}
     local function durationNew(ns)
         return setmetatable({ _ns = ns }, DurationMT)

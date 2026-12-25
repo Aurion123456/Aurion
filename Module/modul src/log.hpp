@@ -9,9 +9,9 @@
 #include <string>
 #include <vector>
 
-// Logging calls are compiled into every build. The module log buffer (internal
-// UI Console tab / bridge logs.list) records Info+ entries; writing Logs.log on
-// disk is gated at runtime by FeatureGates::Logs() (%APPDATA%\Aurion\logs.on).
+
+
+
 #ifndef LOG_ENABLED
 #define LOG_ENABLED 1
 #endif
@@ -43,8 +43,8 @@ class LogManager
     void add_log(const std::string& msg, uint32_t color = 0xFFFFFFFFu, LogLevel level = LogLevel::Info,
                  const char* source = nullptr, const char* message = nullptr);
     void clear_log_info();
-    // Returns an immutable snapshot; callers may keep iterating it while new
-    // log entries arrive from other threads.
+
+
     std::shared_ptr<const std::vector<LogEntry>> snapshot();
 
   private:
@@ -58,14 +58,14 @@ class LogManager
 
 extern LogManager log_mgr;
 
-// Structured lifecycle event stream. Each entry is written as
-// `[Event] {"ts_ms":...,"pid":...,"event":"...","detail":"..."}` so CI and
-// scripts can parse lifecycle events from Logs.log without touching the
-// human-readable messages.
+
+
+
+
 namespace EventLog
 {
 void Emit(const char* event, const std::string& detail = {});
-} // namespace EventLog
+}
 
 const char* LogLevelToString(LogLevel level);
 uint32_t LogLevelColor(LogLevel level);
@@ -82,7 +82,7 @@ void Write(const char* text, int length);
 void FormatTimestamp(char* buf, size_t bufSize);
 void Call(const char* name);
 void Message(const char* source, const char* text);
-} // namespace LogFile
+}
 
 void Log_Level(LogLevel level, const char* source, const char* fmt, ...);
 void Log_Internal(const char* source, const char* fmt, ...);

@@ -72,12 +72,12 @@ std::deque<AuditEntry> g_audit;
 std::mutex g_rateMutex;
 std::deque<uint64_t> g_requestTimes;
 
-// ---------------------------------------------------------------------------
-// Token and info file. A fresh token is written to
-// %LOCALAPPDATA%\Aurion\mcp.token once per module process, with a DACL that
-// only grants the current Windows user access. The token stays stable while
-// this process runs so toggling the server off/on does not invalidate config.
-// ---------------------------------------------------------------------------
+
+
+
+
+
+
 std::filesystem::path DataFolder()
 {
     wchar_t buffer[MAX_PATH]{};
@@ -182,11 +182,11 @@ long long ElapsedMs(std::chrono::steady_clock::time_point start)
     return std::chrono::duration_cast<std::chrono::milliseconds>(std::chrono::steady_clock::now() - start).count();
 }
 
-// ---------------------------------------------------------------------------
-// Running Luau on the game thread. Every tool is a Luau function body that
-// runs inside task.spawn (so it may yield, e.g. decompile) as a "job"; the
-// HTTP worker thread starts the job and then polls it.
-// ---------------------------------------------------------------------------
+
+
+
+
+
 struct LuaCall
 {
     std::mutex mutex;
@@ -196,8 +196,8 @@ struct LuaCall
     std::string out;
 };
 
-// Runs `driver` (a chunk taking `args...`) on the game thread. Strings and
-// integers are the only argument types needed.
+
+
 struct LuaArg
 {
     bool isInteger = false;
@@ -248,7 +248,7 @@ bool CallLua(const std::string& driver, const std::vector<LuaArg>& args, std::st
                 }
                 else
                 {
-                    lua_pop(L, 1); // error slot; the function is now on top
+                    lua_pop(L, 1);
                     for (const auto& a : args)
                     {
                         if (a.isInteger)
@@ -291,8 +291,8 @@ bool CallLua(const std::string& driver, const std::vector<LuaArg>& args, std::st
     return call->ok;
 }
 
-// Embedded Lua drivers live in Module/modul src and are decrypted at
-// runtime from the per-build watermark-keyed blob table.
+
+
 
 using NativeFn = bool (*)(const json&, std::string&);
 
@@ -439,8 +439,8 @@ json BatchJson(const Instances::DispatchBatch& batch)
 
 bool FindBatch(uint64_t batchId, Instances::DispatchBatch& out)
 {
-    // Targeted lookup under the state lock: copies only the matching
-    // batch instead of deep-copying every retained batch on each poll.
+
+
     return Instances::GetBatchById(batchId, out);
 }
 
@@ -559,7 +559,7 @@ struct ToolDef
 {
     const char* name;
     const char* description;
-    const char* schema; // JSON schema text
+    const char* schema;
     EmbeddedScripts::Id body;
     bool readOnly;
     int defaultWaitMs;
@@ -648,7 +648,7 @@ const ToolDef kTools[] =
          EmbeddedScripts::Id::None, false, 0, &NativeExecuteOnInstances},
 };
 
-// Lowercase product name used as the MCP server name ("orion", ...).
+
 std::string ServerName()
 {
     std::string name = ModuleInfo::ExecutorName;
@@ -665,7 +665,7 @@ const ToolDef* FindTool(const std::string& name)
     return nullptr;
 }
 
-// Returns true and fills `text` on success; false with an error message on failure.
+
 bool RunTool(const ToolDef& tool, const json& arguments, std::string& text)
 {
     json argsObj = arguments.is_object() ? arguments : json::object();
@@ -734,7 +734,7 @@ bool RunTool(const ToolDef& tool, const json& arguments, std::string& text)
         result = json::parse(state.value("result", std::string("null")), nullptr, false);
         if (result.is_discarded())
             result = json::object();
-        // Tool-level errors come back as {error = "..."}; surface them as errors.
+
         if (result.is_object() && result.contains("error") && result["error"].is_string() &&
             std::string(tool.name) != "execute_luau")
         {
@@ -757,16 +757,16 @@ bool RunTool(const ToolDef& tool, const json& arguments, std::string& text)
     {
         size_t cut = kMaxResultChars;
         while (cut > 0 && (static_cast<unsigned char>(text[cut]) & 0xC0) == 0x80)
-            --cut; // do not split a UTF-8 sequence
+            --cut;
         text.resize(cut);
         text += "\n[truncated by MCP server]";
     }
     return true;
 }
 
-// ---------------------------------------------------------------------------
-// JSON-RPC / MCP
-// ---------------------------------------------------------------------------
+
+
+
 json RpcError(const json& id, int code, const std::string& message)
 {
     return {{"jsonrpc", "2.0"}, {"id", id}, {"error", {{"code", code}, {"message", message}}}};
@@ -790,7 +790,7 @@ json ToolsList()
     return tools;
 }
 
-// Returns a response, or null json for a notification (no reply body).
+
 json HandleMessage(const json& msg)
 {
     if (!msg.is_object() || msg.value("jsonrpc", "") != "2.0" || !msg.contains("method") || !msg["method"].is_string())
@@ -799,7 +799,7 @@ json HandleMessage(const json& msg)
     const std::string method = msg["method"].get<std::string>();
     const bool hasId = msg.contains("id");
     if (!hasId)
-        return nullptr; // notification, e.g. notifications/initialized
+        return nullptr;
     const json id = msg["id"];
     const json params = msg.contains("params") ? msg["params"] : json::object();
 
@@ -848,7 +848,7 @@ json HandleMessage(const json& msg)
 
 bool IsLoopbackHost(std::string value)
 {
-    // Strip scheme (Origin header) and port.
+
     const auto scheme = value.find("://");
     if (scheme != std::string::npos)
         value = value.substr(scheme + 3);
@@ -1128,7 +1128,7 @@ void WatcherLoop()
         Sleep(500);
     }
 }
-} // namespace
+}
 
 void Initialize()
 {
@@ -1181,4 +1181,4 @@ bool RunToolDirect(const std::string& name, const std::string& argumentsJson, st
         args = json::object();
     return RunTool(*tool, args, text);
 }
-} // namespace Mcp
+}

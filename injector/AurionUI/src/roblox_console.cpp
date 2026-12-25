@@ -18,9 +18,9 @@
 
 namespace
 {
-// A CreatorError record is only closed by the next timestamped log line. The
-// idle window flushes a record whose stack block (if any) has finished
-// arriving without waiting for unrelated engine traffic.
+
+
+
 constexpr uint64_t kPendingFlushMs = 350;
 constexpr size_t kMaxPartialBytes = 64u * 1024u;
 constexpr size_t kMaxPendingChars = 8u * 1024u;
@@ -53,8 +53,8 @@ bool IsAsciiDigit(char c)
     return std::isdigit(static_cast<unsigned char>(c)) != 0;
 }
 
-// Log records start with "YYYY-MM-DDTHH:MM:SS"; continuation lines (stack
-// frames) start with whitespace.
+
+
 bool IsRecordStart(const std::string& line)
 {
     if (line.size() < 20)
@@ -87,8 +87,8 @@ bool MatchCreatorRecord(const std::string& line, LogLevel& level, std::string& t
             ++start;
         level = marker.level;
         text = line.substr(start);
-        // Roblox prefixes LogService levels inside the payload ("Warning: ",
-        // "Error: ", "Info: "). The terminal already shows the level tag.
+
+
         if (level == LogLevel::Warn && text.rfind("Warning: ", 0) == 0)
             text.erase(0, 9);
         else if (level == LogLevel::Error && text.rfind("Error: ", 0) == 0)
@@ -112,7 +112,7 @@ void StripUtf8Bom(std::string& line)
         static_cast<unsigned char>(line[1]) == 0xBB && static_cast<unsigned char>(line[2]) == 0xBF)
         line.erase(0, 3);
 }
-} // namespace
+}
 
 RobloxConsoleTailer::RobloxConsoleTailer() : RobloxConsoleTailer(DefaultLogsDirectory()) {}
 
@@ -131,7 +131,7 @@ bool RobloxConsoleTailer::FlushPending(FileState& file, LogSink& sink)
     const LogLevel level = file.pending.level;
     std::string text = std::move(file.pending.text);
     file.pending = PendingEntry{};
-    // Trailing continuation whitespace/blank lines carry no information.
+
     while (!text.empty() && (text.back() == '\n' || text.back() == '\r' || text.back() == ' ' || text.back() == '\t'))
         text.pop_back();
     if (text.empty())
@@ -146,8 +146,8 @@ void RobloxConsoleTailer::FeedLine(FileState& file, std::string line, LogSink& s
     StripUtf8Bom(line);
     if (IsRecordStart(line))
     {
-        // Any timestamped record closes the previous Creator record, whether
-        // or not it is itself a Creator category.
+
+
         emitted |= FlushPending(file, sink);
         LogLevel level = LogLevel::Info;
         std::string text;
@@ -160,7 +160,7 @@ void RobloxConsoleTailer::FeedLine(FileState& file, std::string line, LogSink& s
         return;
     }
 
-    // Untimestamped line: stack frame / continuation of the open record.
+
     if (!file.pending.active || line.empty())
         return;
     if (file.pending.text.size() + 1 + line.size() > kMaxPendingChars)
@@ -196,7 +196,7 @@ bool RobloxConsoleTailer::Poll(LogSink& sink)
         if (ec)
             break;
     }
-    // An incomplete directory scan must not prune live offsets.
+
     if (ec)
         return false;
 
@@ -221,7 +221,7 @@ bool RobloxConsoleTailer::Poll(LogSink& sink)
     for (const auto& entry : found)
     {
         present.insert(entry.first);
-        FileState& state = files_[entry.first]; // new session after priming: offset 0
+        FileState& state = files_[entry.first];
 
         HANDLE handle = CreateFileW(entry.second.c_str(), GENERIC_READ,
                                     FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr, OPEN_EXISTING,
@@ -238,7 +238,7 @@ bool RobloxConsoleTailer::Poll(LogSink& sink)
         const uint64_t fileSize = static_cast<uint64_t>(size.QuadPart);
         if (fileSize < state.offset)
         {
-            // The file was truncated or replaced under the same name.
+
             emitted |= FlushPending(state, sink);
             state.offset = 0;
             state.partial.clear();

@@ -22,10 +22,10 @@ struct LogEntry
     std::string text;
 };
 
-// Thread-safe append-only ring for the output panel. Workers write through
-// add(); the render thread polls revision() and takes a shared snapshot
-// (rebuilt only when the revision moved, so polling never re-copies the
-// whole ring per log line).
+
+
+
+
 class LogSink
 {
   public:

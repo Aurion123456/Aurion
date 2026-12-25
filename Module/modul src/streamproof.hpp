@@ -16,4 +16,4 @@ void SetStreamproofEnabled(bool enabled);
 bool IsStreamproofEnabled();
 void RenderStreamproofOverlay(const std::vector<Object*>& objects, int width, int height, float dpiScale);
 void HideStreamproofOverlay();
-} // namespace Drawing
+}

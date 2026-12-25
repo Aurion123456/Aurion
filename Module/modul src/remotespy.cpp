@@ -32,7 +32,7 @@ struct State
     uint64_t next_id = 1;
     uint64_t next_call_id = 1;
     std::atomic<bool> paused{false};
-    std::atomic<bool> enabled{false}; // default off; only the user can turn hooks on
+    std::atomic<bool> enabled{false};
     bool watcher_installed = false;
     uint64_t watcher_generation = 0;
     lua_State* watcher_lua = nullptr;
@@ -375,13 +375,13 @@ void RecordCall(lua_State* L, int targetIdx, const std::string& method, int argS
         st.calls.pop_front();
 }
 
-// ── C++ watcher ─────────────────────────────────────────────────────────────
-// Discovery and interception live here instead of in a Lua chunk: the Lua
-// script had to be compiled and executed in the game state, scanned the whole
-// tree through GetDescendants, and wrapped every fired event in a Lua closure
-// plus pcall. Connections are still engine signals, but their callbacks are C
-// closures registered from C++, so a remote call costs one C call and no Lua
-// allocation.
+
+
+
+
+
+
+
 
 uintptr_t instance_address_from_userdata(lua_State* L, int idx)
 {
@@ -465,12 +465,12 @@ int spy_callback_handler(lua_State* L)
     return lua_gettop(L);
 }
 
-// Registry key of the table that roots every RBXScriptConnection the spy holds.
-// The connections stay alive only while that table does, so it is only ever
-// replaced together with a state swap, never while handlers are active.
+
+
+
 char g_spy_conn_table_key = 0;
-// Field inside that table holding the next free slot. lua_objlen rescans the
-// table on every append, so the length is kept here instead: O(1) per attach.
+
+
 char g_spy_conn_count_key = 0;
 
 constexpr int kSpyConnInitialSlots = 8;
@@ -697,7 +697,7 @@ void spy_install_watcher(lua_State* L)
     }
     lua_settop(L, top);
 }
-} // namespace
+}
 
 void RegisterLua(lua_State* L)
 {
@@ -870,9 +870,9 @@ void Tick(lua_State* L)
         if (st.watcher_lua != nullptr && st.watcher_lua != L)
         {
             std::lock_guard<std::mutex> lock(st.mutex);
-            // The handlers belonged to the previous state, which is gone; the
-            // fresh state gets its own empty table and its own attach set, so
-            // no live handler on this state ever loses its anchor.
+
+
+
             st.attached_instances.clear();
             spy_conn_rebind(L);
         }
@@ -957,7 +957,7 @@ void SetEnabled(bool enabled)
     st.enabled = enabled;
     if (!enabled)
     {
-        // Clear any captured data so a later enable starts clean.
+
         st.remotes.clear();
         st.remote_by_address.clear();
         st.calls.clear();
@@ -1103,4 +1103,4 @@ void RequestExecute(const std::string& code)
     st.pending_execute = code;
 }
 
-} // namespace RemoteSpy
+}

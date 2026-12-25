@@ -8,15 +8,15 @@
 #include <cwctype>
 
 namespace {
-// Square opaque shell: straight 1px border on the window edge, no rounding.
+
 void DrawSquareShellBorder(Gfx& g, float w, float h) {
     g.StrokeRect(R(0.5f, 0.5f, w - 1.0f, h - 1.0f), Col::GlassLine, 1.0f);
 }
-} // namespace
+}
 
-// =====================================================================
-// Frame orchestration
-// =====================================================================
+
+
+
 
 void App::Render(Gfx& g) {
     hits.clear();
@@ -27,8 +27,8 @@ void App::Render(Gfx& g) {
     tabOverflowRect = RectF{ 0, 0, 0, 0 };
     navTipText.clear();
 
-    // While booting, paint only the loading screen; rendering the full shell
-    // underneath is wasted work and adds frame latency.
+
+
     if (StartupAnimating()) {
         RenderStartupAnimation(g);
         if (StartupAnimating()) DrawSquareShellBorder(g, winW, winH);
@@ -48,11 +48,11 @@ void App::Render(Gfx& g) {
     RenderBackground(g);
     RenderTitleBar(g);
 
-    // Volt-style workspace shell: icon rail on the far left, tabs + Run/Layout/
-    // Instance strip, breadcrumb row, editor (or Home welcome), and the
-    // Terminals panel docked underneath. Page::Hub keeps its own catalogue
-    // sidebar beside the rail. All panels stay translucent so the live blurred
-    // backdrop keeps reading through the window.
+
+
+
+
+
     if (showActivityBar) RenderActivityBar(g);
     if (page == Page::Hub) {
         RenderHub(g);
@@ -93,13 +93,13 @@ void App::Render(Gfx& g) {
     UpdateCursor();
 }
 
-// =====================================================================
-// Background
-// =====================================================================
+
+
+
 
 void App::RenderBackground(Gfx& g) {
-    // Opaque simple-grey base: no desktop bleed-through; optional review
-    // layers composite over this solid fill.
+
+
     const uint64_t now = GetTickCount64();
     const float t = backgroundAnimStart ? static_cast<float>(now - backgroundAnimStart) / 1000.0f : 0.0f;
     const float drift = IsOn(L"bgAnimated") ? t : 0.0f;
@@ -202,15 +202,15 @@ void App::RenderStartupAnimation(Gfx& g) {
     const float fade = elapsed > 2150.0f ? std::clamp(1.0f - (elapsed - 2150.0f) / 250.0f, 0.0f, 1.0f) : 1.0f;
     const float progress = std::clamp(elapsed / 2200.0f, 0.0f, 1.0f);
 
-    // Quiet product loader: flat grey field, small brand lockup, one status
-    // line and a hairline progress rule along the bottom edge. No glow, no
-    // centered hero, no decorative rings.
+
+
+
     g.FillRect(R(0, 0, winW, winH), Col::Bg);
 
     const float padX = 30.0f;
     const float padY = 26.0f;
-    // The Aurion mark sits dead centre while the app boots; nothing else
-    // occupies the middle of the frame.
+
+
     const float markSize = 58.0f;
     DrawLogo(g, R((winW - markSize) * 0.5f, (winH - markSize) * 0.5f - 10.0f, markSize, markSize),
              Alpha(Col::Text, (0.55f + 0.45f * ease) * fade));
@@ -232,23 +232,23 @@ void App::RenderStartupAnimation(Gfx& g) {
     g.FillRect(R(padX, winH - 31.0f, (winW - padX * 2.0f) * progress, 2.0f), Alpha(Col::Text, fade));
 }
 
-// =====================================================================
-// Title bar
-// =====================================================================
+
+
+
 
 void App::RenderTitleBar(Gfx& g) {
     float h = Metrics::TitleH;
     g.FillRect(R(0, 0, winW, h), Col::GlassTitle);
     g.FillRect(R(0, h - 1.0f, winW, 1.0f), Col::GlassLine);
 
-    // Brand strip: drag area above the tab row with the Aurion V1 mark at the
-    // top-left; the window controls stay so the borderless window can still
-    // be minimized, maximized and closed.
+
+
+
     DrawLogo(g, R(10, 4, 24, 24), Col::Text);
     g.Text(R(42, 0, 180, h), L"Aurion V1", 12.0f, Col::Text, 600, false, Align::Near, Align::Center);
     g.Text(R(42 + g.MeasureW(L"Aurion V1", 12.0f, 600, false) + 10, 0, 120, h), L"Loader", 11.0f, Hex(0x6A6A6A), 500, false, Align::Near, Align::Center);
 
-    // Window controls
+
     float cw = 46.0f;
     RectF rClose = R(winW - cw, 0, cw, h);
     RectF rMax = R(winW - cw * 2, 0, cw, h);
@@ -256,8 +256,8 @@ void App::RenderTitleBar(Gfx& g) {
     auto winBtn = [&](const RectF& r, Icon icon, int action, bool close) {
         bool hot = Hover(r);
         if (hot) g.FillRect(r, close ? Hex(0x3A3A3A) : Col::BgActive);
-        // Lucide 24-unit geometry scaled to 12 DIP with a 2/24-equivalent
-        // stroke: square lands at ~10 px outer, matching native caption glyphs.
+
+
         constexpr float kGlyph = 12.0f;
         constexpr float kStroke = 1.1f;
         DrawIcon(g, icon, R(Cx(r) - kGlyph * 0.5f, Cy(r) - kGlyph * 0.5f, kGlyph, kGlyph),
@@ -269,9 +269,9 @@ void App::RenderTitleBar(Gfx& g) {
     winBtn(rClose, Icon::X, ActWinClose, true);
 }
 
-// =====================================================================
-// Activity bar
-// =====================================================================
+
+
+
 
 void App::RenderActivityBar(Gfx& g) {
     float bottom = AppBottom(*this);
@@ -318,11 +318,11 @@ void App::RenderActivityBar(Gfx& g) {
         AddHit(defs[i].act, defs[i].arg, r);
     }
 
-    // Bottom gear
+
     RectF gr = R(6, bottom - 44, aw - 13, 34);
 
-    // Small Discord shortcut sits just above the settings gear; clicking it
-    // copies the invite link through ActDiscord (same as Help > Join).
+
+
     const float discordSize = 26.0f;
     RectF dr = R((aw - discordSize) * 0.5f, gr.top - 8.0f - discordSize, discordSize, discordSize);
     bool dHot = Hover(dr);
@@ -352,16 +352,16 @@ void App::RenderActivityBar(Gfx& g) {
     AddHit(ActNavSettings, 0, gr);
 }
 
-// =====================================================================
-// Status bar
-// =====================================================================
+
+
+
 
 void App::RenderStatusBar(Gfx& g) {
     float y = winH - Metrics::StatusH;
     g.FillRect(R(0, y, winW, 1.0f), Col::Line);
     float cy = y + Metrics::StatusH * 0.5f;
 
-    // Left cluster: worker state, selected process, execution targets.
+
     bool busy = shared && shared->busy.load();
     std::wstring status = BusyText();
     float x = 10.0f;
@@ -413,7 +413,7 @@ void App::RenderStatusBar(Gfx& g) {
         g.Text(R(x, y, tw + 8, Metrics::StatusH), targets, 11.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
     }
 
-    // Right cluster, laid out right-to-left: version, elevation, Module.dll.
+
     float rightX = winW - 10.0f;
     auto rightItem = [&](const std::wstring& text, Color c) {
         float tw = g.MeasureW(text, 11.0f, 400, false);
@@ -426,9 +426,9 @@ void App::RenderStatusBar(Gfx& g) {
     rightItem(L"Auto-download", Hex(0x7C7C7C));
 }
 
-// =====================================================================
-// Explorer sidebar
-// =====================================================================
+
+
+
 
 void App::RenderExplorerSidebar(Gfx& g) {
     float left = AppLeft(*this);
@@ -443,7 +443,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
     const float padX = 10.0f;
     const float contentW = width - 1.0f - padX * 2.0f;
 
-    // ---- Search field ----
+
     RectF searchR = R(left + padX, top + 10, contentW, 30);
     bool sf = focus == Focus::ExplorerSearch;
     bool sh = Hover(searchR);
@@ -471,7 +471,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
     AddHit(ActExplorerSearch, 0, searchR);
     iBeamRects.push_back(searchR);
 
-    // ---- data ----
+
     std::vector<int> scriptIdx;
     for (size_t i = 0; i < tabs.size(); ++i) {
         if (tabs[i].kind != TabKind::Script) continue;
@@ -488,7 +488,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
     }
     explorerFiles = shownFiles;
 
-    // ---- scroll view ----
+
     RectF view = R(left, top + 48.0f, width - 1.0f, bottom - top - 48.0f);
     sidebarScrollArea = view;
 
@@ -496,7 +496,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
     const float rowH = 28.0f;
     const float procH = 30.0f;
     const float instH = 26.0f;
-    const float hairH = 13.0f; // 6 above + 1 line + 6 below
+    const float hairH = 13.0f;
 
     auto sectionHeight = [&]() -> float {
         float total = 6.0f;
@@ -505,7 +505,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
         total += secHeadH + (processes.empty() ? 24.0f : procH * static_cast<float>(processes.size())) + 4.0f;
         total += hairH;
         total += secHeadH + (instances.empty() ? 24.0f : instH * static_cast<float>(instances.size())) + 32.0f + 4.0f;
-        total += hairH + 28.0f + 6.0f; // Run action block
+        total += hairH + 28.0f + 6.0f;
         return total;
     };
     sidebarMaxScroll = std::max(0.0f, sectionHeight() - H(view));
@@ -536,7 +536,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
 
     float y = view.top + 6.0f - sidebarScroll;
 
-    // ---- Scripts ----
+
     sectionLabel(y, L"SCRIPTS");
     {
         RectF plusR = R(right - 26, y + 3, 20, 20);
@@ -574,7 +574,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
 
     hairline(y);
 
-    // ---- Roblox ----
+
     sectionLabel(y, L"ROBLOX");
     {
         RectF refR = R(right - 26, y + 3, 20, 20);
@@ -613,7 +613,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
     y += 4.0f;
     hairline(y);
 
-    // ---- Instances ----
+
     sectionLabel(y, L"INSTANCES");
     {
         RectF allR = R(right - 44, y + 4, 36, 18);
@@ -660,7 +660,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
         y += 32.0f;
     }
 
-    // ---- Launch lives here; Run stays in the tab strip ----
+
     {
         hairline(y);
         const float btnH = 28.0f;
@@ -700,9 +700,9 @@ void App::RenderExplorerSidebar(Gfx& g) {
 }
 
 
-// =====================================================================
-// Tabs + toolbar
-// =====================================================================
+
+
+
 
 namespace {
 std::wstring InstanceChipText(const App& a) {
@@ -720,7 +720,7 @@ std::wstring InstanceChipText(const App& a) {
     if (count > 1) label += L" +" + std::to_wstring(count - 1);
     return label;
 }
-} // namespace
+}
 
 void App::RenderTabsAndToolbar(Gfx& g) {
     float mainX = EditorMainX(*this);
@@ -736,8 +736,8 @@ void App::RenderTabsAndToolbar(Gfx& g) {
     const float chipH = 24.0f;
     const float chipY = tabTop + (rowH - chipH) * 0.5f;
 
-    // ---- right cluster: Run / Layout stay in the tab strip; Launch lives
-    // at the bottom of the explorer sidebar. ----
+
+
     RectF moreR = R(winW - 10.0f - chipH, chipY, chipH, chipH);
     float layoutTw = g.MeasureW(L"Layout", labelSize, 500, false);
     float layoutW = 9.0f + 12.0f + 5.0f + layoutTw + 4.0f + 10.0f + 8.0f;
@@ -754,8 +754,8 @@ void App::RenderTabsAndToolbar(Gfx& g) {
     menuButtonRects[9] = moreR;
     snippetsButtonRect = moreR;
 
-    // ---- tabs: Home + open scripts. Hidden tabs remain reachable through
-    // an overflow menu appended after the "+" button. ----
+
+
     float x = mainX + 6.0f;
     float tabRectY = tabTop + 5.0f;
     float tabRectH = rowH - 8.0f;
@@ -793,7 +793,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
     }
     const float overflowReserve = allFit ? 0.0f : 56.0f;
 
-    // Home tab (virtual: always first, selects the welcome stage).
+
     if (x + homeW < clusterLeft - 4.0f - overflowReserve) {
         RectF tr = R(x, tabRectY, homeW, tabRectH);
         bool active = page == Page::Editor && showHome;
@@ -814,7 +814,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         bool act = !showHome && i == activeTab;
         RectF tr = R(x, tabRectY, tabW, tabRectH);
         drawTab(x, tabW, Icon::Script, tab.title, act, Hover(tr), false, i);
-        // close button
+
         RectF xr = R(x + tabW - 22.0f, Cy(tr) - 8.0f, 16, 16);
         bool xh = Hover(xr);
         if (tabs.size() > 1) {
@@ -825,7 +825,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         x += tabW;
     }
 
-    // "+" new tab sits right after the visible tabs, clear of the action cluster.
+
     {
         const float plusLimit = std::max(mainX + 4.0f, clusterLeft - (hiddenTabs.empty() ? 30.0f : 58.0f));
         float plusX = std::clamp(x + 2.0f, mainX + 4.0f, plusLimit);
@@ -852,7 +852,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         }
     }
 
-    // ---- Layout chip ----
+
     {
         bool layHot = Hover(layoutR);
         bool layOpen = openMenu == 8;
@@ -865,7 +865,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         AddHit(ActToggleLayout, 0, layoutR);
     }
 
-    // ---- Inject chip (next to Run) ----
+
     {
         const bool canInject = selectedPid != 0;
         bool injHot = canInject && Hover(injectR);
@@ -877,7 +877,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         if (canInject) AddHit(ActLoaderInject, 0, injectR);
     }
 
-    // ---- Run pill (primary light pill) ----
+
     {
         bool runHot = Hover(runR) && script;
         g.FillRound(runR, chipH * 0.5f, script ? (runHot ? Hex(0xFFFFFF) : Hex(0xF2F2F2)) : Col::Chip);
@@ -888,7 +888,7 @@ void App::RenderTabsAndToolbar(Gfx& g) {
         if (script) AddHit(ActTbRun, 0, runR);
     }
 
-    // ---- overflow "..." button (full command menu) ----
+
     {
         bool moreHot = Hover(moreR);
         bool moreOpen = openMenu == 9;
@@ -911,7 +911,7 @@ void App::RenderCrumbBar(Gfx& g) {
     g.FillRect(R(mainX, top + h - 1.0f, winW - mainX, 1.0f), Col::GlassLineSoft);
     float cy = top + h * 0.5f;
 
-    // ---- right: instance dropdown (same target menu as the top chip) ----
+
     {
         std::wstring label = InstanceChipText(*this);
         float tw = g.MeasureW(label, 10.5f, 500, false);
@@ -927,7 +927,7 @@ void App::RenderCrumbBar(Gfx& g) {
         AddHit(ActInstanceMenu, 0, r);
     }
 
-    // ---- left breadcrumb: Scripts > file ----
+
     float x = mainX + 14.0f;
     g.Text(R(x, top, 64, h), L"Scripts", 10.5f, Hex(0x7E7E7E), 500, false, Align::Near, Align::Center);
     x += g.MeasureW(L"Scripts", 10.5f, 500, false) + 7.0f;
@@ -945,27 +945,27 @@ void App::RenderCrumbBar(Gfx& g) {
     }
 }
 
-// =====================================================================
-// Popups (menus, snippets)
-// =====================================================================
+
+
+
 
 namespace {
-// Graphite sheet shared by menus and dialogs: clean satin gradient, faint top
-// highlight and hairline border. Nearly opaque so editor text never ghosts
-// through behind it, with no grain/texture noise.
+
+
+
 void DrawGlassSheet(Gfx& g, const RectF& r, float radius) {
-    // Solid simple-grey menu/popup sheet, fully opaque.
+
     g.FillRound(r, radius, Col::GlassPopup);
     g.FillRound(R(r.left + radius + 1.0f, r.top + 1.0f, std::max(0.0f, W(r) - (radius + 1.0f) * 2.0f), 1.0f),
                 0.5f, Col::GlassLineSoft);
     g.StrokeRound(r, radius, Col::GlassLine, 1.0f);
 }
-} // namespace
+}
 
 void App::RenderInstanceMenu(Gfx& g) {
-    // Instance target sheet: section header with live target ratio, a segmented
-    // All / Selected switch, compact instance rows (status dot, name, mono PID,
-    // checkbox) and a refresh action. Anchored under the crumb-bar instance chip.
+
+
+
     constexpr float kWidth = 268.0f, kPad = 6.0f, kHeaderH = 22.0f;
     constexpr float kSegH = 28.0f, kRowH = 32.0f, kSepH = 9.0f, kEmptyH = 44.0f;
 
@@ -979,7 +979,7 @@ void App::RenderInstanceMenu(Gfx& g) {
         if (selectedInstances.count(inst.id) != 0) ++selectedCount;
     const int targetCount = targetAll ? static_cast<int>(total) : selectedCount;
 
-    // Vertical layout; the draw pass below advances cy by the same amounts.
+
     float height = kPad + kHeaderH + 6.0f + kSegH + 8.0f + 1.0f + 3.0f;
     height += hasInstances ? kRowH * static_cast<float>(shown) : kEmptyH;
     if (hidden > 0) height += 20.0f;
@@ -995,7 +995,7 @@ void App::RenderInstanceMenu(Gfx& g) {
     const float innerW = kWidth - kPad * 2.0f;
     float cy = y + kPad;
 
-    // Header: quiet letter-spaced label + live target ratio.
+
     {
         const RectF head = R(innerX + 4.0f, cy, innerW - 8.0f, kHeaderH);
         g.TextSpaced(R(head.left, head.top, 160.0f, kHeaderH), L"EXECUTION TARGET", 9.5f,
@@ -1006,7 +1006,7 @@ void App::RenderInstanceMenu(Gfx& g) {
         cy += kHeaderH + 6.0f;
     }
 
-    // Segmented mode switch: All instances | Selected only.
+
     {
         const RectF track = R(innerX, cy, innerW, kSegH);
         g.FillRound(track, 7.0f, Color{ 0.0f, 0.0f, 0.0f, 0.040f });
@@ -1064,9 +1064,9 @@ void App::RenderInstanceMenu(Gfx& g) {
             g.Text(R(pill.right - 114.0f, pill.top, 76.0f, H(pill)), pid, 10.0f,
                    hot ? Hex(0xA8A8A8) : Hex(0x7C7C7C), 400, true, Align::Far, Align::Center);
 
-            // Checkbox: bright fill when ticked in "Selected only"; in "All
-            // instances" a muted tick shows implicit inclusion and clicking
-            // the row narrows the mode to that single instance.
+
+
+
             const RectF box = R(pill.right - 26.0f, Cy(pill) - 7.0f, 14.0f, 14.0f);
             if (targetAll) {
                 g.FillRound(box, 3.5f, Color{ 1.0f, 1.0f, 1.0f, hot ? 0.18f : 0.09f });
@@ -1091,7 +1091,7 @@ void App::RenderInstanceMenu(Gfx& g) {
         }
     }
 
-    // Divider + refresh action.
+
     g.FillRect(R(innerX + 2.0f, cy + kSepH * 0.5f, innerW - 4.0f, 1.0f), Col::GlassLineSoft);
     cy += kSepH;
     {
@@ -1110,8 +1110,8 @@ void App::RenderPopups(Gfx& g) {
     if (openMenu == 10 && openMenu < static_cast<int>(menuButtonRects.size()) && !popup.empty()) {
         RenderInstanceMenu(g);
     } else if (openMenu >= 0 && openMenu < static_cast<int>(menuButtonRects.size()) && !popup.empty()) {
-        // Classic compact context menu: no headers, no icon spam â€” just labels,
-        // shortcuts, hairline separators and a slim check mark on active rows.
+
+
         const float rowH = 30.0f, sepH = 9.0f, pad = 6.0f;
         const float width = (openMenu == 8) ? 208.0f : ((openMenu == 10) ? 252.0f : 238.0f);
         float height = pad * 2.0f;
@@ -1188,9 +1188,9 @@ void App::RenderPopups(Gfx& g) {
     }
 }
 
-// =====================================================================
-// Toast
-// =====================================================================
+
+
+
 
 void App::RenderToast(Gfx& g) {
     if (toastText.empty()) return;
@@ -1198,7 +1198,7 @@ void App::RenderToast(Gfx& g) {
     if (now >= toastUntil) { toastText.clear(); return; }
     float alpha = 1.0f;
     if (toastUntil - now < 350) alpha = static_cast<float>(toastUntil - now) / 350.0f;
-    // Slide in from the left over the first 200ms (Toast lives 3200ms).
+
     const uint64_t remainingMs = toastUntil - now;
     const uint64_t age = remainingMs < 3200 ? 3200 - remainingMs : 0;
     const float slideT = age >= 200 ? 1.0f : static_cast<float>(age) / 200.0f;
@@ -1245,9 +1245,9 @@ void App::RenderToast(Gfx& g) {
     }
 }
 
-// =====================================================================
-// Output console (Loader)
-// =====================================================================
+
+
+
 
 void App::RenderConsole(Gfx& g) {
     if (!showConsole || page != Page::Editor) return;
@@ -1264,7 +1264,7 @@ void App::RenderConsole(Gfx& g) {
     g.FillRect(panel, Col::GlassPanel);
     g.FillRect(R(panel.left, panel.top, W(panel), 1.0f), Col::GlassLine);
 
-    // ---- header: TERMINALS + count + instance pills left; Follow / Filter / Trash right ----
+
     {
         float hy = panel.top;
         g.TextSpaced(R(panel.left + 14, hy, 84, headerH), L"TERMINALS", 10.0f, Hex(0x9A9A9A), 600, 0.09f, Align::Near, Align::Center);
@@ -1272,7 +1272,7 @@ void App::RenderConsole(Gfx& g) {
         float cw = g.MeasureW(count, 10.0f, 500, false);
         g.Text(R(panel.left + 100, hy, cw + 8, headerH), count, 10.0f, Hex(0x5E5E5E), 500, false, Align::Near, Align::Center);
 
-        // right cluster: copy icon, trash icon, filter box, Follow
+
         RectF clearR = R(panel.right - 10.0f - 24.0f, hy + (headerH - 24.0f) * 0.5f, 24, 24);
         RectF copyR = R(clearR.left - 4.0f - 24.0f, hy + (headerH - 24.0f) * 0.5f, 24, 24);
         float filterW = std::clamp(W(panel) * 0.20f, 110.0f, 190.0f);
@@ -1325,7 +1325,7 @@ void App::RenderConsole(Gfx& g) {
         DrawIcon(g, Icon::Trash, R(Cx(clearR) - 5.5f, Cy(clearR) - 5.5f, 11, 11), cHot ? Col::Text : Hex(0x8A8A8A), 1.5f);
         AddHit(ActClearOutput, 0, clearR);
 
-        // instance pills (execution target chips, same toggle as the sidebar)
+
         float px = panel.left + 122.0f;
         const size_t pillCount = std::min<size_t>(instances.size(), 3);
         for (size_t i = 0; i < pillCount; ++i) {
@@ -1365,9 +1365,9 @@ void App::RenderConsole(Gfx& g) {
         int count = 0;
         bool first = false;
     };
-    // Case-insensitive substring filter applied before wrapping, so wrapped
-    // line offsets stay valid for the visible subset (`shown` maps back to
-    // logView for timestamps and level tags).
+
+
+
     std::wstring needle;
     needle.reserve(consoleFilter.size());
     for (wchar_t c : consoleFilter) needle.push_back(static_cast<wchar_t>(std::towlower(c)));
@@ -1389,8 +1389,8 @@ void App::RenderConsole(Gfx& g) {
     lines.reserve(logEntries.size() * 2);
 
     for (size_t i = 0; i < logEntries.size(); ++i) {
-        // Console entries may carry multi-line stack traces; '\n' is a hard
-        // line break, '\r' is dropped and tabs render as spaces.
+
+
         std::wstring w;
         w.reserve(logEntries[i].text.size());
         for (wchar_t c : WideFromUtf8(logEntries[i].text)) {
@@ -1450,7 +1450,7 @@ void App::RenderConsole(Gfx& g) {
     consoleMaxScroll = std::max(0.0f, totalH - viewH);
     if (autoScrollLog) consoleScroll = 0.0f;
     consoleScroll = std::clamp(consoleScroll, 0.0f, consoleMaxScroll);
-    const float off = consoleMaxScroll - consoleScroll; // px from top of content
+    const float off = consoleMaxScroll - consoleScroll;
 
     auto tagText = [](LogLevel lv) -> const wchar_t* {
         switch (lv) {
@@ -1519,9 +1519,9 @@ void App::RenderConsole(Gfx& g) {
     g.PopClip();
 }
 
-// =====================================================================
-// Unsaved-changes confirmation modal
-// =====================================================================
+
+
+
 
 void App::RenderConfirmModal(Gfx& g) {
     if (confirmKind == ConfirmKind::None) return;
@@ -1573,7 +1573,7 @@ void App::RenderConfirmModal(Gfx& g) {
     DrawIcon(g, Icon::Save, R(dlg.left + 22, dlg.top + 21, 16, 16), Hex(0xDADADA), 1.6f);
     g.Text(R(dlg.left + 46, dlg.top + 14, dlgW - 68, 30), title, 15.0f, Col::Text, 600, false, Align::Near, Align::Center);
 
-    // Word-wrap the body by hand (Gfx::Text formats are single-line).
+
     {
         const float bodyW = dlgW - 46.0f;
         const float lineH = 19.0f;
@@ -1620,9 +1620,9 @@ void App::RenderConfirmModal(Gfx& g) {
     button(save, L"Save", ActConfirmSave, true);
 }
 
-// =====================================================================
-// Startup notice: join Discord
-// =====================================================================
+
+
+
 
 void App::RenderStartupPopup(Gfx& g) {
     if (!startupPopup) return;
@@ -1637,8 +1637,8 @@ void App::RenderStartupPopup(Gfx& g) {
 
     DrawGlassSheet(g, dlg, 12.0f);
 
-    // Header: Discord blurple tile with the white mark, matching the invite
-    // artwork, plus title and subtitle.
+
+
     RectF tile = R(dlg.left + 20, dlg.top + 20, 40, 40);
     g.FillRound(tile, 10.0f, Hex(0x5865F2));
     g.StrokeRound(tile, 10.0f, Hex(0x4752C4), 1.0f);
@@ -1648,7 +1648,7 @@ void App::RenderStartupPopup(Gfx& g) {
     g.Text(R(tile.right + 12, dlg.top + 39, dlgW - 82, 18), L"Changelogs, support and early builds.", 12.0f,
            Hex(0x8E8E8E), 400, false, Align::Near, Align::Center, true);
 
-    // Invite row: link on the left, Copy chip on the right
+
     RectF linkR = R(dlg.left + 20, dlg.top + 76, dlgW - 40, 44);
     g.FillRound(linkR, 9.0f, Color{ 0.0f, 0.0f, 0.0f, 0.040f });
     g.StrokeRound(linkR, 9.0f, Col::GlassLine, 1.0f);
@@ -1662,7 +1662,7 @@ void App::RenderStartupPopup(Gfx& g) {
     g.Text(copyR, copied ? L"Copied" : L"Copy", 11.5f, copied ? Col::Text : Hex(0xD2D2D2), 500, false, Align::Center, Align::Center);
     AddHit(ActStartupCopy, 0, copyR);
 
-    // Footer: Later (ghost) + Join Discord (primary)
+
     const float btnH = 34.0f;
     const float by = dlg.bottom - btnH - 20.0f;
     RectF laterR = R(dlg.right - 20 - 134 - 8 - 70, by, 70, btnH);

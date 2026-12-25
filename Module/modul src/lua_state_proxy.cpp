@@ -29,7 +29,7 @@ namespace LuaStateProxy
 {
 int L_Proxy_Execute(lua_State* L);
 int L_Proxy_GetActors(lua_State* L);
-} // namespace LuaStateProxy
+}
 
 namespace LuaStateProxy
 {
@@ -170,10 +170,10 @@ bool IsSharedOwnerGlobal(global_State* global)
     return false;
 }
 
-// Validates a proxy target before any call touches it as a lua_State. Checks
-// the pointer range, the thread tag, the owner global's mainthread link, and
-// either the live-global registry or an authoritative owner (shared exploit/
-// Roblox state, current caller, or a registered actor state).
+
+
+
+
 bool IsLiveThreadState(lua_State* state, bool isActor, uintptr_t actorPtr, bool allowCurrentCaller)
 {
     global_State* global = nullptr;
@@ -458,7 +458,7 @@ int ProxyEvent_Fire(lua_State* L)
     }
     return 0;
 }
-} // namespace
+}
 
 static ProxyData* GetProxy(lua_State* L, int idx)
 {
@@ -525,7 +525,7 @@ void PushProxyForState(lua_State* L, lua_State* target, bool isActor, uintptr_t 
     PushProxy(L, target, isActor, actorPtr);
 }
 
-// Get or create a Signal Event for a proxy. Pushes Event on stack.
+
 static void GetProxyEvent(lua_State* L, int proxyIdx)
 {
     void* ud = lua_touserdata(L, proxyIdx);
@@ -547,7 +547,7 @@ static void GetProxyEvent(lua_State* L, int proxyIdx)
         lua_remove(L, eventsIdx);
         return;
     }
-    lua_pop(L, 1); // pop nil
+    lua_pop(L, 1);
 
     lua_getglobal(L, ("Signal"));
     if (!lua_istable(L, -1))
@@ -558,23 +558,23 @@ static void GetProxyEvent(lua_State* L, int proxyIdx)
         return;
     }
     lua_getfield(L, -1, ("new"));
-    lua_remove(L, -2); // remove Signal table, leave new function
+    lua_remove(L, -2);
     if (!lua_isfunction(L, -1))
     {
-        lua_pop(L, 2); // new function + events table
+        lua_pop(L, 2);
         lua_pushnil(L);
         return;
     }
     if (lua_pcall(L, 0, 1, 0) != LUA_OK || !lua_istable(L, -1))
     {
-        lua_pop(L, 1); // failed result / non-table
-        lua_pop(L, 1); // events table
+        lua_pop(L, 1);
+        lua_pop(L, 1);
         lua_pushnil(L);
         return;
     }
     const int signalIdx = lua_gettop(L);
 
-    // Store in the proxy-event cache before taking refs so failures cannot leak.
+
     lua_pushlightuserdata(L, ud);
     lua_pushvalue(L, signalIdx);
     lua_rawset(L, eventsIdx);
@@ -587,10 +587,10 @@ static void GetProxyEvent(lua_State* L, int proxyIdx)
         if (lua_isfunction(L, -1))
             fireRef = lua_ref(L, -1);
     }
-    lua_pop(L, 2); // Fire/nil and Signal table
+    lua_pop(L, 2);
 
     const int signalRef = lua_ref(L, signalIdx);
-    // Replace Signal.Fire on this proxy event with the cross-state broadcast.
+
     lua_pushvalue(L, signalIdx);
     lua_pushcclosure(L, ProxyEvent_Fire, "LuaStateProxy.Event.Fire", 1);
     lua_setfield(L, signalIdx, ("Fire"));
@@ -607,7 +607,7 @@ static void GetProxyEvent(lua_State* L, int proxyIdx)
 
     lua_remove(L, eventsIdx);
 }
-} // namespace LuaStateProxy
+}
 
 namespace LuaStateProxy
 {
@@ -657,7 +657,7 @@ int L_Proxy_Index(lua_State* L)
     lua_pushnil(L);
     return 1;
 }
-} // namespace LuaStateProxy
+}
 
 namespace LuaStateProxy
 {
@@ -737,8 +737,8 @@ int L_Proxy_Execute(lua_State* L)
 
     if (pd->isActorState)
         Actor::PushActorExecEnv(target, thread);
-    // Sandbox before granting Identity 8 / full capabilities: the thread must
-    // never execute with elevated identity against the raw game globals.
+
+
     luaL_sandboxthread(thread);
     task_scheduler::SetThreadCapabilities(thread, 8, MaxCapabilities);
 
@@ -800,7 +800,7 @@ int L_Proxy_GetActors(lua_State* L)
 
     return 1;
 }
-} // namespace LuaStateProxy
+}
 
 namespace LuaStateProxy
 {
@@ -1010,7 +1010,7 @@ void ResetLibraryState()
         for (int ref : refs)
             lua_unref(resetState, ref);
 }
-} // namespace LuaStateProxy
+}
 
 namespace LuaStateProxy
 {
@@ -1031,4 +1031,4 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("getgamestate"), L_GetGameState, g_FuncNameInc++);
     Environment->make_global(L, ("getactorstates"), L_GetActorStates, g_FuncNameInc++);
 }
-} // namespace LuaStateProxy
+}

@@ -22,7 +22,7 @@ const wchar_t* ExtensionFor(FileKind kind)
 {
     return kind == FileKind::Dll ? L"dll" : L"lua";
 }
-} // namespace
+}
 
 bool PickOpenFile(HWND owner, FileKind kind, std::wstring& path)
 {

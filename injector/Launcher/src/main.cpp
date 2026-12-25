@@ -1,8 +1,8 @@
-// Aurion V1 Launcher / installer.
-// Copies the loader payload files beside this executable into
-// %LOCALAPPDATA%\Aurion (or AURION_INSTALL_DIR), seeds the full folder layout
-// without overwriting user data, writes install.json, and starts the
-// installed AurionLoader.exe. Pass --install-only to skip the launch.
+
+
+
+
+
 #include "install_layout.hpp"
 
 #include <Windows.h>
@@ -37,8 +37,8 @@ bool FilesAreSame(const std::filesystem::path& a, const std::filesystem::path& b
     return _wcsicmp(a.lexically_normal().c_str(), b.lexically_normal().c_str()) == 0;
 }
 
-// Copy file over destination through a temp name so a partially written exe
-// never replaces a good install if the source disappears mid-copy.
+
+
 bool InstallFile(const std::filesystem::path& source, const std::filesystem::path& dest, std::wstring& error)
 {
     std::error_code ec;
@@ -146,7 +146,7 @@ void ShowError(const std::wstring& message)
 {
     MessageBoxW(nullptr, message.c_str(), L"Aurion V1 Launcher", MB_OK | MB_ICONERROR);
 }
-} // namespace
+}
 
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
 {
@@ -170,8 +170,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     }
 
     std::wstring error;
-    // Seed legacy user files before defaults are written so a portable
-    // custom.css / theme is kept; EnsureLayout only fills in what is missing.
+
+
     AurionInstall::MigrateLegacy(sourceDir);
     if (!AurionInstall::EnsureLayout(&error))
     {
@@ -191,7 +191,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
         const bool isRequired = std::wstring(fileName) == kRequiredFiles[0];
         if (!sourceExists)
         {
-            // Optional payloads can already live in the install directory.
+
             if (isRequired || !std::filesystem::is_regular_file(to, ec))
             {
                 error = std::wstring(L"Missing ") + fileName + L" next to " + source.filename().wstring() +

@@ -82,7 +82,7 @@ std::atomic<float> g_availX{0.f}, g_availY{0.f};
 std::atomic<float> g_cursorX{0.f}, g_cursorY{0.f};
 std::atomic<float> g_cursorScreenX{0.f}, g_cursorScreenY{0.f};
 std::atomic<int> g_keyGeneration{0};
-std::atomic<bool> g_mouseState[5][5]; // [kind][button]
+std::atomic<bool> g_mouseState[5][5];
 
 bool bit_get(const uint64_t* bits, int key)
 {
@@ -93,8 +93,8 @@ bool bit_get(const uint64_t* bits, int key)
 
 bool key_query(const uint64_t* bits, int key)
 {
-    // Torn reads across a snapshot are harmless: a key state is one bit and
-    // the generation retry below settles the frame boundary.
+
+
     const int before = g_keyGeneration.load(std::memory_order_acquire);
     const bool v = bit_get(bits, key);
     const int after = g_keyGeneration.load(std::memory_order_acquire);
@@ -102,7 +102,7 @@ bool key_query(const uint64_t* bits, int key)
         return v;
     return bit_get(bits, key);
 }
-} // namespace
+}
 
 void module::core::graphics::ui::snapshot_lua_frame_state()
 {
@@ -120,7 +120,7 @@ void module::core::graphics::ui::snapshot_lua_frame_state()
             isDown = isDown || io.KeysData[i].Down;
         if (isDown)
             down[i / 64] |= 1ull << (i % 64);
-        // Same repeat logic the ImGui API exposes (key-repeat delay/rate).
+
         if (ImGui::IsKeyPressed(i, true))
             repeated[i / 64] |= 1ull << (i % 64);
     }
@@ -192,7 +192,7 @@ std::atomic<float> g_contentMaxX{0.f}, g_contentMaxY{0.f}, g_cursorStartX{0.f}, 
 std::atomic<float> g_scrollMaxX{0.f}, g_scrollMaxY{0.f};
 std::atomic<float> g_frameH{0.f}, g_frameHS{0.f}, g_textLineSpacing{0.f};
 std::atomic<int> g_anyItem[3];
-} // namespace
+}
 
 bool module::core::graphics::ui::lua_any_item(int which)
 {
@@ -355,7 +355,7 @@ TableState table_state_copy(const char* window)
     auto it = g_tableState.find(window);
     return it == g_tableState.end() ? TableState{} : it->second;
 }
-} // namespace
+}
 
 int module::core::graphics::ui::lua_table_column_count(const char* window)
 {
@@ -570,7 +570,7 @@ void seed_builtin_script(const std::filesystem::path& folder, const char* name, 
         return;
     out << source << '\n';
 }
-} // namespace
+}
 
 void module::core::graphics::ui::ensure_builtin_scripts()
 {
@@ -618,15 +618,15 @@ std::deque<pending_toast_t>& toast_queue()
     static std::deque<pending_toast_t> queue;
     return queue;
 }
-} // namespace
+}
 
 void module::core::graphics::ui::c_ui::queue_callback(std::function<void(lua_State*)> callback)
 {
     if (!callback)
         return;
     std::lock_guard<std::mutex> lock(callback_mutex());
-    // Drop the oldest when the game thread is not draining, so a stalled
-    // scheduler cannot grow this without bound.
+
+
     if (callback_queue().size() >= kMaxQueuedCallbacks)
         callback_queue().pop_front();
     callback_queue().push_back(std::move(callback));
@@ -811,42 +811,42 @@ void apply_oled_lua_palette(TextEditor& editor)
     editor.SetShowWhitespaces(false);
     editor.SetTabSize(4);
 
-    // Syntax colors follow Roblox Studio's default dark "Luau" scheme
-    // (RobloxDefault preset): pink keywords, green strings, cyan builtins,
-    // yellow function names, blue properties and orange numbers/literals.
+
+
+
     TextEditor::Palette pal = TextEditor::GetDarkPalette();
-    pal[static_cast<int>(TextEditor::PaletteIndex::Default)] = IM_COL32(204, 204, 204, 255);         // #CCCCCC
-    pal[static_cast<int>(TextEditor::PaletteIndex::Keyword)] = IM_COL32(248, 109, 124, 255);         // #F86D7C
-    pal[static_cast<int>(TextEditor::PaletteIndex::Number)] = IM_COL32(255, 198, 0, 255);            // #FFC600
-    pal[static_cast<int>(TextEditor::PaletteIndex::String)] = IM_COL32(173, 241, 149, 255);          // #ADF195
-    pal[static_cast<int>(TextEditor::PaletteIndex::CharLiteral)] = IM_COL32(173, 241, 149, 255);     // #ADF195
-    pal[static_cast<int>(TextEditor::PaletteIndex::Punctuation)] = IM_COL32(204, 204, 204, 255);     // #CCCCCC
-    pal[static_cast<int>(TextEditor::PaletteIndex::Preprocessor)] = IM_COL32(204, 204, 204, 255);    // #CCCCCC
-    pal[static_cast<int>(TextEditor::PaletteIndex::Identifier)] = IM_COL32(204, 204, 204, 255);      // #CCCCCC
-    pal[static_cast<int>(TextEditor::PaletteIndex::KnownIdentifier)] = IM_COL32(132, 214, 247, 255); // #84D6F7
+    pal[static_cast<int>(TextEditor::PaletteIndex::Default)] = IM_COL32(204, 204, 204, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Keyword)] = IM_COL32(248, 109, 124, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Number)] = IM_COL32(255, 198, 0, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::String)] = IM_COL32(173, 241, 149, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::CharLiteral)] = IM_COL32(173, 241, 149, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Punctuation)] = IM_COL32(204, 204, 204, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Preprocessor)] = IM_COL32(204, 204, 204, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Identifier)] = IM_COL32(204, 204, 204, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::KnownIdentifier)] = IM_COL32(132, 214, 247, 255);
     pal[static_cast<int>(TextEditor::PaletteIndex::PreprocIdentifier)] = IM_COL32(204, 204, 204, 255);
-    pal[static_cast<int>(TextEditor::PaletteIndex::Comment)] = IM_COL32(102, 102, 102, 255);          // #666666
-    pal[static_cast<int>(TextEditor::PaletteIndex::MultiLineComment)] = IM_COL32(102, 102, 102, 255); // #666666
-    pal[static_cast<int>(TextEditor::PaletteIndex::FunctionName)] = IM_COL32(253, 251, 172, 255);     // #FDFBAC
-    pal[static_cast<int>(TextEditor::PaletteIndex::Builtin)] = IM_COL32(132, 214, 247, 255);          // #84D6F7
-    pal[static_cast<int>(TextEditor::PaletteIndex::Property)] = IM_COL32(97, 161, 241, 255);          // #61A1F1
-    pal[static_cast<int>(TextEditor::PaletteIndex::Literal)] = IM_COL32(255, 198, 0, 255);            // #FFC600
+    pal[static_cast<int>(TextEditor::PaletteIndex::Comment)] = IM_COL32(102, 102, 102, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::MultiLineComment)] = IM_COL32(102, 102, 102, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::FunctionName)] = IM_COL32(253, 251, 172, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Builtin)] = IM_COL32(132, 214, 247, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Property)] = IM_COL32(97, 161, 241, 255);
+    pal[static_cast<int>(TextEditor::PaletteIndex::Literal)] = IM_COL32(255, 198, 0, 255);
     pal[static_cast<int>(TextEditor::PaletteIndex::Background)] = IM_COL32(9, 9, 10, 255);
     pal[static_cast<int>(TextEditor::PaletteIndex::Cursor)] = IM_COL32(255, 255, 255, 255);
     pal[static_cast<int>(TextEditor::PaletteIndex::Selection)] = IM_COL32(255, 255, 255, 46);
     pal[static_cast<int>(TextEditor::PaletteIndex::ErrorMarker)] = IM_COL32(255, 0, 0, 180);
     pal[static_cast<int>(TextEditor::PaletteIndex::Breakpoint)] = IM_COL32(255, 68, 68, 128);
-    pal[static_cast<int>(TextEditor::PaletteIndex::LineNumber)] = IM_COL32(102, 102, 102, 255); // #666666
+    pal[static_cast<int>(TextEditor::PaletteIndex::LineNumber)] = IM_COL32(102, 102, 102, 255);
     pal[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFill)] = IM_COL32(18, 18, 21, 255);
     pal[static_cast<int>(TextEditor::PaletteIndex::CurrentLineFillInactive)] = IM_COL32(9, 9, 10, 255);
     pal[static_cast<int>(TextEditor::PaletteIndex::CurrentLineEdge)] = IM_COL32(33, 33, 37, 255);
     editor.SetPalette(pal);
 }
-} // namespace
+}
 
 namespace
 {
-// Preserve the existing execution target selection (all instances by default).
+
 Instances::DispatchMode g_execute_mode = Instances::DispatchMode::All;
 std::unordered_set<std::string> g_selected_instance_ids;
 bool g_tabs_dirty = false;
@@ -1025,7 +1025,7 @@ const char* dispatch_mode_label(Instances::DispatchMode mode)
         return "Execute Current";
     }
 }
-} // namespace
+}
 
 void module::core::graphics::ui::c_ui::add_tab(const std::string& name, const std::string& content)
 {
@@ -1052,7 +1052,7 @@ void module::core::graphics::ui::c_ui::close_tab(int index)
         active_tab = (int)editor_tabs.size() - 1;
     if (active_tab < 0)
         active_tab = 0;
-    // Force Monaco to re-sync to the newly active tab's buffer.
+
     {
         std::string sync = editor_tabs[active_tab].editor.GetText();
         if (!sync.empty() && sync.back() == '\n')
@@ -1062,7 +1062,7 @@ void module::core::graphics::ui::c_ui::close_tab(int index)
     save_editor_tabs_now();
 }
 
-// ── LocalPlayer profile (real DisplayName/@username + Roblox API avatar) ──
+
 std::mutex g_localplayer_mutex;
 std::string g_localplayer_name = "Player";
 std::string g_localplayer_display = "Player";
@@ -1158,7 +1158,7 @@ void fetch_localplayer_avatar(uint64_t userid)
     if (url_end == std::string::npos || url_end <= url_start)
         return;
     std::string image_url = json.substr(url_start, url_end - url_start);
-    // Unescape JSON slashes.
+
     std::string clean;
     clean.reserve(image_url.size());
     for (size_t i = 0; i < image_url.size(); ++i)
@@ -1174,8 +1174,8 @@ void fetch_localplayer_avatar(uint64_t userid)
     std::string bytes;
     if (!winhttp_get_bytes(clean, bytes, 4 * 1024 * 1024) || bytes.empty())
         return;
-    // Never touch the D3D11 device from this worker thread. The render thread
-    // uploads the pending bytes on its next frame.
+
+
     {
         std::lock_guard<std::mutex> lock(g_avatar_pending_mutex);
         g_avatar_pending_bytes = std::move(bytes);
@@ -1312,10 +1312,10 @@ void module::core::graphics::ui::c_ui::initialize()
         add_tab("Untitled tab", "print(\"Aurion ready\")");
 }
 
-// Game console (LogService output shown under the editor)
+
 struct game_console_entry_t
 {
-    std::string kind; // print, warn, error, info, attach, exec, system
+    std::string kind;
     std::string text;
     std::string time;
 };
@@ -1532,9 +1532,9 @@ static void execute_script(const std::string& src)
     }
 }
 
-// Begin* pairs return whether their End* may run; calling End* anyway
-// corrupts the ImGui window stack. One replay of a window's instruction list
-// runs per frame, so the stacks are reset in draw_lua_ui before each window.
+
+
+
 namespace
 {
 std::vector<bool> g_menuOpen;
@@ -1546,7 +1546,7 @@ std::vector<bool> g_dragSourceStack;
 std::vector<bool> g_dragTargetStack;
 bool g_menuBarOpen = false;
 bool g_mainMenuBarOpen = false;
-} // namespace
+}
 
 static void render_instruction(module::core::graphics::ui::ui_instruction_t* inst, const std::string& window_name)
 {
@@ -1785,8 +1785,8 @@ static void render_instruction(module::core::graphics::ui::ui_instruction_t* ins
     case module::core::graphics::ui::ui_instruction_t::IMAGE:
     case module::core::graphics::ui::ui_instruction_t::IMAGE_BUTTON:
     {
-        // texture_ref is a registry-independent token; the resolver never
-        // touches a lua_State. Passing nullptr enforces that contract.
+
+
         void* tex = module::core::graphics::ui::resolve_texture_ref
                         ? module::core::graphics::ui::resolve_texture_ref(nullptr, inst->texture_ref)
                         : nullptr;
@@ -2100,8 +2100,8 @@ static void render_instruction(module::core::graphics::ui::ui_instruction_t* ins
     }
     case module::core::graphics::ui::ui_instruction_t::SEPARATOR_TEXT:
     {
-        // This ImGui version has no SeparatorText: draw the text and a
-        // separator instead of silently dropping the instruction.
+
+
         TextUnformatted(inst->text_title.c_str());
         Separator();
         break;
@@ -2253,8 +2253,8 @@ static void render_instruction(module::core::graphics::ui::ui_instruction_t* ins
     }
     case module::core::graphics::ui::ui_instruction_t::END_MENU:
     {
-        // Qualified: user32 also exports EndMenu, which makes an unqualified
-        // call ambiguous under `using namespace ImGui`.
+
+
         if (!g_menuOpen.empty())
         {
             if (g_menuOpen.back())
@@ -2544,9 +2544,9 @@ static void render_instruction(module::core::graphics::ui::ui_instruction_t* ins
         break;
     }
 
-    // Per-item hover state for ImGui.IsItemHovered: only item-producing
-    // instructions get an entry, and entries are ordinal-matched with the
-    // Lua build order (one-frame stale by design).
+
+
+
     bool isItem = false;
     switch (inst->type)
     {
@@ -2643,7 +2643,7 @@ void module::core::graphics::ui::c_ui::draw_lua_ui()
             g_winW.store(ws.x, std::memory_order_relaxed);
             g_winH.store(ws.y, std::memory_order_relaxed);
         }
-        // Window-level settings must be applied before Begin.
+
         for (auto* pre : instructions)
         {
             if (pre->type == module::core::graphics::ui::ui_instruction_t::SET_WINDOW_SIZE)
@@ -2671,9 +2671,9 @@ void module::core::graphics::ui::c_ui::draw_lua_ui()
             continue;
         }
         snapshot_lua_window_state();
-        // Sequential replay: tab bars open in place, and only the selected
-        // tab's content renders. A closed popup's contents are skipped until
-        // their matching EndPopup.
+
+
+
         using Type = module::core::graphics::ui::ui_instruction_t::Type;
         int popupSkip = 0;
         int collapseSkip = 0;
@@ -2709,7 +2709,7 @@ void module::core::graphics::ui::c_ui::draw_lua_ui()
                 continue;
             }
             if (tabBarOpen && !tabSelected)
-                continue; // content of a tab that is not selected
+                continue;
 
             const bool isPopupBegin = inst->type == Type::BEGIN_POPUP || inst->type == Type::BEGIN_POPUP_MODAL ||
                                       inst->type == Type::BEGIN_POPUP_CONTEXT;
@@ -2791,12 +2791,12 @@ float g_scale = 1.0f;
 float g_win_x = 0.0f, g_win_y = 0.0f, g_win_w = 0.0f, g_win_h = 0.0f;
 DrawIconFn g_draw_icon = nullptr;
 int g_icon_info = 0, g_icon_success = 0, g_icon_warn = 0, g_icon_error = 0;
-} // namespace ImGui::notify_host
+}
 
 namespace
 {
 using namespace module::core::graphics::ui;
-// BlazeUI palette — runtime theme globals updated by apply_theme_palette().
+
 ImU32 kBgBlack = IM_COL32(14, 15, 19, 255);
 ImU32 kBgSurface = IM_COL32(14, 15, 19, 255);
 ImU32 kBgActive = IM_COL32(58, 59, 64, 255);
@@ -2827,7 +2827,7 @@ ImU32 kExecHoverBottom = IM_COL32(228, 230, 239, 255);
 ImU32 kExecActiveTop = IM_COL32(224, 224, 224, 255);
 ImU32 kExecActiveBottom = IM_COL32(224, 224, 224, 255);
 
-// Shell / card surfaces.
+
 ImU32 kShellTop = IM_COL32(14, 15, 19, 255);
 ImU32 kShellBottom = IM_COL32(14, 15, 19, 255);
 ImU32 kPaneBg = IM_COL32(14, 15, 19, 255);
@@ -2839,7 +2839,7 @@ ImU32 kRaisedBg = IM_COL32(44, 46, 56, 255);
 ImU32 kToggleOff = IM_COL32(35, 36, 42, 255);
 ImU32 kToggleKnobOff = IM_COL32(93, 95, 107, 255);
 ImU32 kToggleKnobOn = IM_COL32(255, 255, 255, 255);
-// Frosted glass surface colors (with alpha from tokens.json -> glass).
+
 ImU32 kGlassShell = IM_COL32(11, 12, 15, 158);
 ImU32 kGlassMain = IM_COL32(14, 15, 19, 194);
 ImU32 kGlassSidebar = IM_COL32(21, 22, 28, 214);
@@ -2848,7 +2848,7 @@ ImU32 kGlassCard = IM_COL32(11, 12, 15, 209);
 ImU32 kGlassEditor = IM_COL32(9, 10, 13, 219);
 ImU32 kGlassControl = IM_COL32(34, 36, 44, 224);
 ImU32 kGlassPopup = IM_COL32(25, 26, 34, 224);
-// BlazeUI extras (tokens.json colors + derived surfaces).
+
 ImU32 kRowLine = IM_COL32(32, 33, 41, 255);
 ImU32 kPanelHeadBg = IM_COL32(34, 35, 43, 184);
 ImU32 kAccentLight = IM_COL32(255, 255, 255, 255);
@@ -2942,8 +2942,8 @@ void apply_theme_palette()
     kTextDim = mix_color(d.muted, d.main, 0.42f);
 }
 
-// Id-keyed eased scalar backing every hover / toggle animation so the UI
-// glides between states instead of snapping.
+
+
 float smooth_value(const char* id, float target, float speed)
 {
     static std::unordered_map<std::string, float> values;
@@ -2955,7 +2955,7 @@ float smooth_value(const char* id, float target, float speed)
     return current;
 }
 
-// Same easing keyed by an ImGuiID, so widgets inside PushID scopes animate independently.
+
 float smooth_value_key(ImGuiID id, float target, float speed)
 {
     static std::unordered_map<ImGuiID, float> values;
@@ -2966,8 +2966,8 @@ float smooth_value_key(ImGuiID id, float target, float speed)
     return current;
 }
 
-// Rounded vertical gradient: ImGui 1.88's AddRectFilledMultiColor cannot round
-// corners, so caps are drawn rounded and the body is filled with thin strips.
+
+
 void gradient_round_rect(ImDrawList* dl, ImVec2 a, ImVec2 b, ImU32 top, ImU32 bottom, float rounding)
 {
     const float h = b.y - a.y;
@@ -3318,9 +3318,9 @@ std::vector<explorer_entry_t> collect_explorer_scripts()
     return out;
 }
 
-// ── Script browser (ScriptBlox) ─────────────────────────────────────────────
-// Provider queries run on detached worker threads; results are published into
-// a mutex-guarded snapshot that the render thread copies once per frame.
+
+
+
 struct browser_script_t
 {
     std::string title;
@@ -3399,7 +3399,7 @@ struct browser_thumb_t
     void* srv = nullptr;
     int width = 0;
     int height = 0;
-    int state = 0; // 1 = loading, 2 = ready, 3 = failed
+    int state = 0;
 };
 
 std::mutex& browser_thumb_mutex()
@@ -3437,9 +3437,9 @@ bool browser_thumb_ready(const std::string& url, void*& srv)
 
 void browser_fetch_thumbnails(std::vector<std::string> urls)
 {
-    // One blocking HTTP round-trip per image serially made a page of banners
-    // trickle in over tens of seconds; run a small worker pool instead. This
-    // function already runs on a detached thread, so joining workers is fine.
+
+
+
     auto fetch_one = [](const std::string& url)
     {
         {
@@ -3777,7 +3777,7 @@ bool browser_button(const char* id, const char* label, float w, float h, bool pr
     return clicked && enabled;
 }
 
-// ── BlazeUI widget kit — 1:1 with mockups/blaze-redesign/styles.css ─────────
+
 int g_blaze_popup_frame = -1;
 
 ImFont* blaze_reg_font()
@@ -3814,7 +3814,7 @@ float blaze_text_tracked(ImDrawList* dl, ImFont* font, float size, ImVec2 pos, I
     return x - pos.x;
 }
 
-// .icon-btn — 36x36 (small 30x30) rounded 10/8, bg-control, 17px Solar icon.
+
 bool blaze_icon_btn(const char* id, int icon, float scale, bool active = false, const char* tooltip = nullptr,
                     bool compact = false, bool outlined = false)
 {
@@ -3858,7 +3858,7 @@ float blaze_btn_width(const char* label, float scale, int icon = -1)
     return 28.0f * scale + ImGui::CalcTextSize(label).x + (icon >= 0 ? 23.0f * scale : 0.0f);
 }
 
-// .btn — 34h (pass height), radius 9, pad 14, gap 8, icon 15.
+
 bool blaze_btn(const char* id, const char* label, float height, float scale,
                blaze_btn_kind kind = blaze_btn_kind::normal, int icon = -1, bool enabled = true)
 {
@@ -3908,7 +3908,7 @@ bool blaze_btn(const char* id, const char* label, float height, float scale,
     return clicked && enabled;
 }
 
-// .dd-pill — 26h radius 7, pad 10/9, 12px label + 12px chevron.
+
 float blaze_pill_width(const char* label, float scale)
 {
     return ImGui::CalcTextSize(label).x + 38.0f * scale;
@@ -3934,7 +3934,7 @@ bool blaze_dd_pill(const char* id, const char* label, float scale, bool open = f
     return clicked && enabled;
 }
 
-// Dropdown pill + BlazeUI popup menu with left checkmarks. Returns true when selection changed.
+
 bool blaze_dropdown(const char* id, const char* current, const char* const* items, int count, int* selected,
                     float scale, float height = 26.0f, bool enabled = true)
 {
@@ -3993,7 +3993,7 @@ bool blaze_dropdown(const char* id, const char* current, const char* const* item
     return changed;
 }
 
-// .toggle — 32x18 track radius 9, 14px knob at 2px inset.
+
 bool blaze_toggle(const char* id, bool* value, float scale)
 {
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -4013,7 +4013,7 @@ bool blaze_toggle(const char* id, bool* value, float scale)
     return clicked;
 }
 
-// .slider-wrap — value label + 96x16 track (4px rail, accent fill, 13px white knob).
+
 bool blaze_slider(const char* id, float* value, float min_v, float max_v, float scale, const char* suffix = "",
                   int decimals = 0, float step = 0.0f, bool enabled = true)
 {
@@ -4072,7 +4072,7 @@ bool blaze_slider(const char* id, float* value, float min_v, float max_v, float 
     return changed;
 }
 
-// .search-box — 310x36 radius 10, bg-input, border-control, 16px magnifier, 13px regular input.
+
 bool blaze_search_box(const char* id, char* buf, size_t buf_sz, const char* hint, float width, float height,
                       float scale, bool* out_submit = nullptr)
 {
@@ -4111,7 +4111,7 @@ bool blaze_search_box(const char* id, char* buf, size_t buf_sz, const char* hint
     return changed;
 }
 
-// .mini-badge — 10px semibold, pad 1/6, radius 5.
+
 float blaze_badge(ImDrawList* dl, ImVec2 pos, const char* text, ImU32 fg, ImU32 bg, float scale)
 {
     ImFont* font = ImGui::GetFont();
@@ -4129,7 +4129,7 @@ float blaze_badge_width(const char* text, float scale)
     return ImGui::GetFont()->CalcTextSizeA(13.0f * scale, FLT_MAX, 0.0f, text).x + 12.0f * scale;
 }
 
-// .panel-card + .panel-head (34h). Call blaze_panel_head after blaze_panel_card.
+
 void blaze_panel_card(ImDrawList* dl, ImVec2 a, ImVec2 b, float scale)
 {
     dl->AddRectFilled(a, b, kGlassCard, 12.0f * scale);
@@ -4146,10 +4146,10 @@ void blaze_panel_head(ImDrawList* dl, ImVec2 a, ImVec2 b, const char* title, flo
                        title, 1.0f * scale);
 }
 
-// ── New monochrome widgets ──────────────────────────────────────────────────
 
-// Pill switch with an eased knob. Off: charcoal track with a grey knob.
-// On: accent track with a white knob.
+
+
+
 bool draw_toggle(const char* id, bool* value, float scale)
 {
     return blaze_toggle(id, value, scale);
@@ -4160,7 +4160,7 @@ float accent_btn_width(const char* label, float scale, bool with_icon = false)
     return 14.0f * scale * 2.0f + ImGui::CalcTextSize(label).x + (with_icon ? 12.0f * scale + 7.0f * scale : 0.0f);
 }
 
-// Primary action button: accent surface with white content.
+
 bool accent_btn(const char* id, const char* label, float height, float scale, bool with_icon = false,
                 bool enabled = true)
 {
@@ -4201,7 +4201,7 @@ float ghost_btn_width(const char* label, float scale)
     return 10.0f * scale + 15.0f * scale + 7.0f * scale + ImGui::CalcTextSize(label).x + 10.0f * scale;
 }
 
-// Icon + label toolbar button; stays quiet until hovered.
+
 bool ghost_btn(const char* id, vec_icon icon, const char* label, float scale, bool danger = false)
 {
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -4252,7 +4252,7 @@ float chip_btn_width(const char* label, float scale)
     return ImGui::CalcTextSize(label).x + 24.0f * scale;
 }
 
-// Compact labelled action used inside cards and output toolbars.
+
 bool chip_btn(const char* id, const char* label, float scale, bool primary = false, bool danger = false,
               bool enabled = true)
 {
@@ -4292,7 +4292,7 @@ bool chip_btn(const char* id, const char* label, float scale, bool primary = fal
     return clicked && enabled;
 }
 
-// Subtle square icon button with an outlined surface (refresh, etc.).
+
 bool tile_icon_btn(const char* id, vec_icon icon, float size, float scale, const char* tip)
 {
     ImDrawList* dl = ImGui::GetWindowDrawList();
@@ -4347,10 +4347,10 @@ struct tree_node_t
     std::vector<int> children;
     std::string name;
     std::string class_name;
-    std::string path;     // unique internal key (clean path + instance id)
-    std::string lua_path; // clean Luau path shown/copied by the UI
+    std::string path;
+    std::string lua_path;
     uint64_t instance_id = 0;
-    uintptr_t address = 0; // direct-memory scan only; used to materialize Lua refs lazily
+    uintptr_t address = 0;
     bool truncated = false;
 };
 
@@ -4372,8 +4372,8 @@ std::atomic_bool g_tree_force_refresh{false};
 std::atomic_bool g_tree_memory_scan_running{false};
 std::atomic_bool g_tree_scan_cancel{false};
 std::thread g_tree_scan_thread;
-// Join the scan worker on module teardown so the walk cannot keep reading
-// addresses after the DLL's code is unmapped.
+
+
 struct tree_scan_join_guard_t
 {
     ~tree_scan_join_guard_t()
@@ -4399,9 +4399,9 @@ uint64_t g_tree_lua_ms = 0;
 uint64_t g_tree_parse_calls = 0;
 uint64_t g_tree_parse_ms = 0;
 
-// Instance references for the current snapshot live in the Lua registry as a
-// table keyed by 1-based tree node id. The generation guards against callbacks
-// resolving a node id against a newer tree.
+
+
+
 char g_explorer_ref_key = 0;
 char g_explorer_inst_state_key = 0;
 std::atomic<uint64_t> g_explorer_generation{0};
@@ -4409,9 +4409,9 @@ std::atomic<uint64_t> g_explorer_generation{0};
 struct prop_entry_t
 {
     std::string name;
-    std::string text;    // canonical Luau expression, used when editing
-    std::string display; // friendly label shown in the pane (Dex-style)
-    int kind = 0;        // 0 = readonly, 1 = expression, 2 = string expression, 3 = boolean
+    std::string text;
+    std::string display;
+    int kind = 0;
     bool bool_value = false;
 };
 
@@ -4461,7 +4461,7 @@ struct script_viewer_window_t
 std::vector<script_viewer_window_t> g_script_windows;
 std::atomic<int> g_script_window_count{0};
 
-// Floating Properties windows (one per instance).
+
 struct property_window_t
 {
     std::string path;
@@ -4542,9 +4542,9 @@ std::unordered_set<std::string> g_explorer_decompiling;
 
 std::shared_ptr<const tree_snapshot_t> tree_get_snapshot();
 
-// A queued action can outlive the tree snapshot it was captured from (the
-// explorer rescans every few seconds). Re-resolve the node by its stable path
-// against the current snapshot instead of failing on a stale generation.
+
+
+
 bool explorer_resolve_ref(uint64_t& generation, int& node_id, const std::string& path)
 {
     auto snap = tree_get_snapshot();
@@ -4588,9 +4588,9 @@ bool explorer_push_ref(lua_State* L, uint64_t generation, int node_id)
     bool fresh_table = !lua_istable(L, -1);
     if (!fresh_table && g_explorer_refs_built_generation.load(std::memory_order_acquire) != generation)
     {
-        // The snapshot came from the direct-memory scanner, which cannot touch
-        // the Lua VM from its worker thread; drop the previous generation's
-        // refs instead of resolving node ids against stale userdata.
+
+
+
         lua_pop(L, 1);
         fresh_table = true;
     }
@@ -4620,16 +4620,16 @@ bool explorer_push_ref(lua_State* L, uint64_t generation, int node_id)
             return false;
         }
         const tree_node_t& node = snap->nodes[node_id];
-        // Reject an address that has been recycled between scan and action.
+
         const uintptr_t descriptor = explorer_safe_read_ptr(node.address + Offsets::Instance::ClassDescriptor);
         if (!descriptor)
         {
             lua_pop(L, 1);
             return false;
         }
-        // A non-null descriptor is not enough: the slot can be reused by a new
-        // instance of another class. Re-read the class name through the same
-        // SEH-guarded path the scanner used and require it to match the snapshot.
+
+
+
         if (node.class_name.empty() || !explorer_verify_class(static_cast<uint64_t>(node.address), node.class_name))
         {
             lua_pop(L, 1);
@@ -4719,9 +4719,9 @@ bool explorer_push_instance_state(lua_State* L)
     if (lua_istable(L, -1))
         return true;
     lua_pop(L, 1);
-    lua_newtable(L); // state
-    lua_newtable(L); // ids
-    lua_newtable(L); // ids metatable
+    lua_newtable(L);
+    lua_newtable(L);
+    lua_newtable(L);
     lua_pushstring(L, "k");
     lua_setfield(L, -2, "__mode");
     lua_setmetatable(L, -2);
@@ -4978,8 +4978,8 @@ void tree_step_lua(lua_State* L)
             const auto elapsed =
                 std::chrono::duration_cast<std::chrono::microseconds>(std::chrono::steady_clock::now() - parse_started)
                     .count();
-            // Share the game thread with the Lua scan (3ms) so the Explorer
-            // snapshot lands quickly without a multi-frame freeze.
+
+
             if (elapsed >= 2500)
                 break;
         }
@@ -5089,8 +5089,8 @@ void tree_request_refresh()
         return;
     if (g_tree_memory_scan_running.exchange(true))
         return;
-    // Reap the previous worker before starting a new one instead of detaching
-    // threads that can outlive the module or race a new scan.
+
+
     if (g_tree_scan_thread.joinable())
         g_tree_scan_thread.join();
     g_tree_scan_cancel.store(false, std::memory_order_release);
@@ -5107,8 +5107,8 @@ void tree_request_refresh()
             if (!scan.ok)
             {
                 g_tree_memory_scan_running.store(false, std::memory_order_release);
-                // Offset probe failed for this client build: keep the pending
-                // flag set so the Lua scanner can run its multi-frame path.
+
+
                 module::core::graphics::ui::c_ui::queue_callback([](lua_State* L) { tree_step_lua(L); });
                 return;
             }
@@ -5140,7 +5140,7 @@ bool explorer_input_text(const char* label, std::string* str, ImGuiInputTextFlag
                             explorer_input_text_resize, str);
 }
 
-// The property display for a Color3 is "#RRGGBB"; anything else is plain text.
+
 bool explorer_hex_color(const std::string& text, ImU32* out, unsigned* rgb = nullptr)
 {
     if (text.size() != 7 || text[0] != '#')
@@ -5177,7 +5177,7 @@ int explorer_collect_props_lua(lua_State* L)
     if (!out)
         return 0;
 
-    // Embedded Lua source: EmbeddedScripts::Id::UiProperties
+
 
     const int top = lua_gettop(L);
     if (!explorer_push_ref(L, out->generation, out->node_id))
@@ -5513,7 +5513,7 @@ void explorer_queue_delete(uint64_t generation, int node_id, std::string name)
         });
 }
 
-// Embedded Lua source: EmbeddedScripts::Id::UiToolHelpers
+
 
 const char* kToolPollBody = "local inst = ...\nreturn make_state(inst)";
 
@@ -5562,7 +5562,7 @@ const char* kToolScaleBody =
     "end\n"
     "return make_state(inst)";
 
-// Embedded Lua source: EmbeddedScripts::Id::UiToolPick
+
 
 bool tool_push_selected(lua_State* L)
 {
@@ -5682,7 +5682,7 @@ bool tool_load_script(lua_State* L, int script_id, const char* body)
         lua_settop(L, top);
         return false;
     }
-    // Cache the compiled chunk in the registry keyed by script slot.
+
     lua_pushlightuserdata(L, &g_tool_script_keys[script_id]);
     lua_pushvalue(L, -2);
     lua_settable(L, LUA_REGISTRYINDEX);
@@ -6230,8 +6230,8 @@ ImU32 tree_class_color(const std::string& cls)
     return IM_COL32(180, 186, 200, 255);
 }
 
-// Explorer row icons come from the Roblox class-icon atlas (one cell per
-// ClassName); classes the pack does not cover fall back by category, then Unknown.
+
+
 void draw_tree_icon(ImDrawList* dl, ImVec2 center, float size, const std::string& cls, float scale)
 {
     using namespace module::core::graphics::ui;
@@ -6612,7 +6612,7 @@ bool explorer_context_menu(const tree_node_t& node, float scale, std::string& se
     PopStyleVar(4);
     return open;
 }
-} // namespace
+}
 
 bool module::core::graphics::ui::c_ui::has_persistent_overlay()
 {
@@ -6622,7 +6622,7 @@ bool module::core::graphics::ui::c_ui::has_persistent_overlay()
            g_script_window_count.load(std::memory_order_relaxed) > 0;
 }
 
-// ----- External UI (AurionUI) mode ------------------------------------------
+
 bool module::core::graphics::ui::IsExternalUIMode()
 {
     return g_external_ui_mode.load(std::memory_order_acquire);
@@ -6633,9 +6633,9 @@ void module::core::graphics::ui::SetExternalUIMode(bool enabled)
     g_external_ui_mode.store(enabled, std::memory_order_release);
     if (enabled)
     {
-        // Close an already-open internal panel and keep it closed: every open
-        // path (hotkey, webview toggle, bridge set_ui_visible, external
-        // settings sync) also checks IsExternalUIMode().
+
+
+
         set_ui_panel_shown(false);
     }
 }
@@ -6721,7 +6721,7 @@ void external_tool_select_path(const std::vector<std::string>& parts, const std:
             lua_settop(L, top);
         });
 }
-} // namespace
+}
 
 void module::core::graphics::ui::ExternalToolSet(int tool, const std::vector<std::string>& path_parts,
                                                  const std::vector<int>& child_indices)
@@ -6799,7 +6799,7 @@ void module::core::graphics::ui::c_ui::draw()
 {
     using namespace ImGui;
 
-    // Wire Solar icons for toast notifications (draw_solar_icon is defined below).
+
     if (!notify_host::g_draw_icon)
     {
         notify_host::g_draw_icon = [](ImDrawList* dl, int icon, ImVec2 center, float size, ImU32 col)
@@ -6810,13 +6810,13 @@ void module::core::graphics::ui::c_ui::draw()
         notify_host::g_icon_error = ICON_X;
     }
 
-    // External UI mode and the internal-ui feature gate can never show the
-    // internal main panel; Lua/tool overlays remain independent.
+
+
     const bool panel_allowed = FeatureGates::InternalUI() && !IsExternalUIMode();
     if (!panel_allowed)
         set_ui_panel_shown(false);
 
-    // Eased fade in/out; the renderer scales every vertex's alpha by ui_alpha.
+
     const bool panel_shown = ui_panel_shown();
     const float fade_target = (panel_shown && panel_allowed) ? 1.0f : 0.0f;
     const float fade_dt = ImMin(GetIO().DeltaTime, 0.1f);
@@ -6827,7 +6827,7 @@ void module::core::graphics::ui::c_ui::draw()
     if (!main_panel_visible && !has_persistent_overlay())
         return;
 
-    // Drain any files opened from the background Win32 file dialog.
+
     {
         std::deque<pending_file_open_t> opened;
         {
@@ -6863,8 +6863,8 @@ void module::core::graphics::ui::c_ui::draw()
         }
     }
 
-    static int active_view = 0;               // 0 Editor, 1 Console, 2 Settings, 3 Script Browser, 5 Explorer
-    static size_t instances_batch_offset = 0; // 0 = latest dispatch batch
+    static int active_view = 0;
+    static size_t instances_batch_offset = 0;
     static bool auto_scroll = true;
     static char log_filter[64] = "";
     static int log_min_level = 0;
@@ -6873,7 +6873,7 @@ void module::core::graphics::ui::c_ui::draw()
     static char browser_query[128] = "";
     static bool browser_loaded = false;
     static bool browser_scroll_reset = false;
-    static int browser_filter = 0; // 0 = All, 1 = Keyless, 2 = Verified, 3 = Key System
+    static int browser_filter = 0;
     static bool browser_sort_desc = false;
     static char editor_search[64] = "";
     static char settings_search[64] = "";
@@ -6897,7 +6897,7 @@ void module::core::graphics::ui::c_ui::draw()
     static std::vector<explorer_entry_t> cached_scripts;
     static auto last_scan = std::chrono::steady_clock::time_point{};
 
-    // Open scripts decompiled from the Explorer tree in separate windows.
+
     {
         std::deque<explorer_script_result_t> results;
         {
@@ -6942,9 +6942,9 @@ void module::core::graphics::ui::c_ui::draw()
     }
 
     static uint64_t last_explorer_request_tick = 0;
-    // Only scan the full DataModel while the Explorer tab is actually visible.
-    // When the UI is hidden (or another tab is open) the cached snapshot stays
-    // valid, so we avoid needless full-tree scans that stall the game thread.
+
+
+
     if (ui_panel_shown() && active_view == 5)
     {
         const uint64_t explorer_now = GetTickCount64();
@@ -6968,7 +6968,7 @@ void module::core::graphics::ui::c_ui::draw()
     }
 
     const float scale = ui_dpi_scale_value();
-    // BlazeUI geometry (tokens.json -> geometry), logical px * dpi scale.
+
     const float frame_pad = 10.0f * scale;
     const float sidebar_w = 192.0f * scale;
     const float panel_gap = 10.0f * scale;
@@ -7000,8 +7000,8 @@ void module::core::graphics::ui::c_ui::draw()
                              viewport->WorkPos.y + (viewport->WorkSize.y - desired.y) * 0.5f);
         drag_current = drag_target;
     }
-    // Ease the window toward the drag target instead of snapping it to the
-    // raw mouse delta every frame; this keeps dragging fluid.
+
+
     {
         const float k = ImMin(1.0f, ImMin(GetIO().DeltaTime, 0.1f) * 22.0f);
         drag_current.x += (drag_target.x - drag_current.x) * k;
@@ -7038,8 +7038,8 @@ void module::core::graphics::ui::c_ui::draw()
             ImGui::notify_host::g_win_y = origin.y;
             ImGui::notify_host::g_win_w = size.x;
             ImGui::notify_host::g_win_h = size.y;
-            // Border resize: raw IO hit-test because the main/sidebar child
-            // windows sit above the root window and swallow the old grip button.
+
+
             const ImVec2 mouse_pos = GetIO().MousePos;
             const float resize_band = 6.0f * scale;
             int resize_hover = 0;
@@ -7111,7 +7111,7 @@ void module::core::graphics::ui::c_ui::draw()
             else if (active_resize == (2 | 4))
                 SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
 
-            // ── BlazeUI shell: frosted glass backdrop + two inset inner panels ──
+
             if (c_ui::backdrop_blur_texture)
             {
                 const ImVec2 ds = GetIO().DisplaySize;
@@ -7146,13 +7146,13 @@ void module::core::graphics::ui::c_ui::draw()
             const float body_h = content_h - header_h;
             const float main_w = content_w;
 
-            // Inner panels
+
             dl->AddRectFilled(sb_min, sb_max, kGlassSidebar, panel_round);
             dl->AddRect(sb_min, sb_max, kBorder, panel_round, 0, 1.0f);
             dl->AddRectFilled(ct_min, ct_max, kGlassMain, panel_round);
             dl->AddRect(ct_min, ct_max, kBorder, panel_round, 0, 1.0f);
 
-            // LocalPlayer profile poll (every 2s while the UI is visible)
+
             {
                 static uint64_t last_profile_poll = 0;
                 const uint64_t now_tick = GetTickCount64();
@@ -7163,7 +7163,7 @@ void module::core::graphics::ui::c_ui::draw()
                 }
             }
 
-            // ── Sidebar inner panel: brand, nav, LocalPlayer card ──
+
             SetCursorScreenPos(sb_min);
             PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
             PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -7235,7 +7235,7 @@ void module::core::graphics::ui::c_ui::draw()
                     ny += item_h + item_gap;
                 }
 
-                // LocalPlayer profile card (real DisplayName + @username + Roblox avatar)
+
                 {
                     std::string disp, uname;
                     uint64_t uid = 0;
@@ -7296,7 +7296,7 @@ void module::core::graphics::ui::c_ui::draw()
             PopStyleColor();
             PopStyleVar();
 
-            // ── Content inner panel: per-view header + view body ──
+
             SetCursorScreenPos(ct_min);
             PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
             PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -7304,9 +7304,9 @@ void module::core::graphics::ui::c_ui::draw()
             {
                 ImDrawList* cdl = GetWindowDrawList();
                 const ImVec2 c_org = GetWindowPos();
-                // Header controls own the full header area; window dragging is
-                // handled by the sidebar brand strip so no invisible button here
-                // can steal clicks from the per-view toolbar.
+
+
+
                 const float search_w = 310.0f * scale;
                 const float search_h = 36.0f * scale;
                 const float hdr_y = c_org.y + (header_h - search_h) * 0.5f;
@@ -7771,7 +7771,7 @@ void module::core::graphics::ui::c_ui::draw()
                     }
                 }
 
-                // ── View body ──
+
                 SetCursorScreenPos(ImVec2(c_org.x, c_org.y + header_h));
                 PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0.0f, 0.0f));
                 PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
@@ -7799,7 +7799,7 @@ void module::core::graphics::ui::c_ui::draw()
                         float tx = m_org.x + pad_x;
                         int tab_to_close = -1;
 
-                        // ── Tab strip ──
+
                         for (int i = 0; i < static_cast<int>(editor_tabs.size()); ++i)
                         {
                             const std::string& label = editor_tabs[i].name;
@@ -7817,9 +7817,9 @@ void module::core::graphics::ui::c_ui::draw()
                             if (InvisibleButton(tab_id, ImVec2(tab_w, tab_h)))
                                 active_tab = i;
                             const bool tab_hov = IsItemHovered();
-                            // The close 'x' button overlaps the tab's right edge;
-                            // without this, ImGui keeps HoveredId on the tab button
-                            // and the close button can never be hovered or clicked.
+
+
+
                             SetItemAllowOverlap();
                             const float hov_t = smooth_value(tab_id, (tab_hov && !is_active) ? 1.0f : 0.0f, 20.0f);
                             const float round = 9.0f * scale;
@@ -7864,7 +7864,7 @@ void module::core::graphics::ui::c_ui::draw()
                         if (tab_to_close != -1)
                             close_tab(tab_to_close);
 
-                        // ── Editor card ──
+
                         const float ed_top = m_org.y + pad_top + tabstrip_h + gap;
                         const ImVec2 ed_min(m_org.x + pad_x, ed_top);
                         const ImVec2 ed_max(m_org.x + pad_x + inner_w, m_org.y + body_h - pad_bottom - gc_height - gap);
@@ -7886,8 +7886,8 @@ void module::core::graphics::ui::c_ui::draw()
                             static bool s_needs_monaco_push = true;
                             static uint64_t s_last_synced_tab_count = 0;
 
-                            // Monaco owns the view; the TextEditor keeps the buffer
-                            // so every caller of GetText() keeps working.
+
+
                             std::string incoming;
                             if (monaco::PollText(incoming))
                             {
@@ -7900,9 +7900,9 @@ void module::core::graphics::ui::c_ui::draw()
                             if (s_last_synced_tab != active_tab || s_last_synced_tab_count != editor_tabs.size() ||
                                 s_needs_monaco_push || editor_tabs[active_tab].editor.IsTextChanged())
                             {
-                                // TextEditor::GetText() returns the lines joined by '\n'
-                                // plus one extra trailing '\n'; strip exactly one so
-                                // Monaco does not gain a blank line every round-trip.
+
+
+
                                 std::string outgoing = editor_tabs[active_tab].editor.GetText();
                                 if (!outgoing.empty() && outgoing.back() == '\n')
                                     outgoing.pop_back();
@@ -7929,7 +7929,7 @@ void module::core::graphics::ui::c_ui::draw()
                             }
                         }
 
-                        // ── OUTPUT panel (game console) ──
+
                         {
                             const ImVec2 gc_min(m_org.x + pad_x, m_org.y + body_h - pad_bottom - gc_height);
                             const ImVec2 gc_max(gc_min.x + inner_w, gc_min.y + gc_height);
@@ -8049,7 +8049,7 @@ void module::core::graphics::ui::c_ui::draw()
                     }
                     else if (active_view == 1)
                     {
-                        // ── Console (module log_mgr only) ──
+
                         const auto log_snapshot = log_mgr.snapshot();
                         const float pad_x = 20.0f * scale;
                         const float pad_top = 8.0f * scale;
@@ -8194,7 +8194,7 @@ void module::core::graphics::ui::c_ui::draw()
                     }
                     else if (active_view == 2)
                     {
-                        // ── Settings ──
+
                         static const char* kSettingsSubtitles[] = {
                             "Overlay, keybind and diagnostic options",
                             "FPS cap, AFK rendering and server tools",
@@ -8223,7 +8223,7 @@ void module::core::graphics::ui::c_ui::draw()
                             ndl->AddRectFilled(n_org, ImVec2(n_org.x + settings_nav_w, n_org.y + body_h), kGlassDrawer);
                             ndl->AddLine(ImVec2(n_org.x + settings_nav_w - 0.5f, n_org.y),
                                          ImVec2(n_org.x + settings_nav_w - 0.5f, n_org.y + body_h), kRowLine, 1.0f);
-                            // sd-caption
+
                             blaze_text_tracked(ndl, GetFont(), 12.5f * scale,
                                                ImVec2(n_org.x + 16.0f * scale, n_org.y + 14.0f * scale), kTextDim,
                                                "SETTINGS", 1.2f * scale);
@@ -8294,7 +8294,7 @@ void module::core::graphics::ui::c_ui::draw()
                                 (settings_section >= 0 && settings_section < kSettingsTabCount) ? settings_section : 0;
                             const char* active_title = kSettingsTabs[active_section];
                             const char* active_subtitle = kSettingsSubtitles[active_section];
-                            // sec-head: 13px semibold #A8ABB9 title + 11px dim meta
+
                             sdl->AddText(GetFont(), 14.5f * scale, ImVec2(x, y + 10.0f * scale), kSecHead,
                                          active_title);
                             {
@@ -8350,7 +8350,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 0)
                             {
-                                // ── Color theme showcase (mockup .theme-showcase / .theme-grid) ──
+
                                 {
                                     sdl->AddText(GetFont(), 14.5f * scale, ImVec2(x, y + 10.0f * scale), kSecHead,
                                                  "Color theme");
@@ -8409,7 +8409,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     y += card_h * 2.0f + gap_tc + 12.0f * scale;
                                 }
 
-                                // ── Appearance: live glass sliders ──
+
                                 section_label("APPEARANCE");
                                 {
                                     const float top = y;
@@ -8439,7 +8439,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     y = top + row_h * 2.0f + 8.0f * scale;
                                 }
 
-                                // INTERFACE
+
                                 section_label("INTERFACE");
                                 {
                                     const int rows = 7;
@@ -8467,7 +8467,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         FeatureGates::SetFpsOverlayEnabled(fps_overlay);
                                     ry += row_h;
 
-                                    // Custom Toggle Keybind row
+
                                     {
                                         const bool listening =
                                             c_graphics::capturing_toggle_key.load(std::memory_order_acquire);
@@ -8532,11 +8532,11 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 1)
                             {
-                                // PERFORMANCE & SERVER TOOLS
+
                                 section_label("PERFORMANCE & SERVER TOOLS");
                                 {
                                     static bool disable_3d_render = false;
-                                    static int fps_cap_val = 0; // 0 = uncapped
+                                    static int fps_cap_val = 0;
                                     static char fps_custom_buf[16] = {};
                                     const int rows = 4;
                                     const float top = y;
@@ -8559,7 +8559,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     }
                                     ry += row_h;
 
-                                    // FPS Cap row
+
                                     {
                                         char fps_desc[64];
                                         if (fps_cap_val == 0)
@@ -8594,7 +8594,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     }
                                     ry += row_h;
 
-                                    // Custom FPS cap row
+
                                     {
                                         sdl->AddText(ImVec2(x + card_pad, ry + 13.0f * scale), kTextPrimary,
                                                      "Custom FPS cap");
@@ -8634,7 +8634,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     }
                                     ry += row_h;
 
-                                    // Quick Server Tools row
+
                                     {
                                         const auto self_info = Instances::GetSelf();
                                         sdl->AddText(ImVec2(x + card_pad, ry + 13.0f * scale), kTextPrimary,
@@ -8704,7 +8704,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 2)
                             {
-                                // SAVEINSTANCE
+
                                 section_label("SAVEINSTANCE");
                                 {
                                     static bool si_init = false;
@@ -8875,7 +8875,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         return changed;
                                     };
 
-                                    // Quick performance profiles + reset.
+
                                     {
                                         static const struct
                                         {
@@ -8897,8 +8897,8 @@ void module::core::graphics::ui::c_ui::draw()
                                             GetFont()->CalcTextSizeA(GetFontSize(), FLT_MAX, desc_w, prof_desc);
                                         const float preset_h = 26.0f * scale;
                                         const float reset_w = 112.0f * scale;
-                                        // Shrink the preset chips so Reset keeps its gap on
-                                        // narrow panels; stack Reset below only as a last resort.
+
+
                                         float preset_w = ImMin(
                                             68.0f * scale, (desc_w - reset_w - 12.0f * scale - 15.0f * scale) / 4.0f);
                                         bool reset_below = false;
@@ -8948,7 +8948,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         y = top + card_h + 8.0f * scale;
                                     }
 
-                                    // Output & naming
+
                                     {
                                         const float top = y;
                                         const float card_h = 9.0f * row_h + 8.0f * scale;
@@ -9011,7 +9011,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         y = top + card_h + 8.0f * scale;
                                     }
 
-                                    // What to save
+
                                     {
                                         const float top = y;
                                         const float card_h = 9.0f * row_h + 8.0f * scale;
@@ -9064,7 +9064,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         y = top + card_h + 8.0f * scale;
                                     }
 
-                                    // Filters
+
                                     {
                                         const float ml_row_h = 92.0f * scale;
                                         const float top = y;
@@ -9114,7 +9114,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         y = top + card_h + 8.0f * scale;
                                     }
 
-                                    // Performance & progress
+
                                     {
                                         const float top = y;
                                         const float card_h = 5.0f * row_h + 8.0f * scale;
@@ -9159,7 +9159,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 3)
                             {
-                                // AUTO-EXEC MANAGER
+
                                 section_label("AUTO-EXEC MANAGER");
                                 {
                                     const auto self_info = Instances::GetSelf();
@@ -9279,7 +9279,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 4)
                             {
-                                // LIBRARIES
+
                                 section_label("LIBRARIES");
                                 {
                                     const int rows = 3;
@@ -9315,7 +9315,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 5)
                             {
-                                // EMULATOR
+
                                 section_label("EMULATOR");
                                 const aurion::emu_api::Api* emu_api = EmuBridge::Api();
                                 if (emu_api)
@@ -9397,7 +9397,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         sep(ry);
                                     }
 
-                                    // Console controls
+
                                     {
                                         const char* close_label = "Close console";
                                         const char* open_label = "Open console";
@@ -9417,7 +9417,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         sep(ry);
                                     }
 
-                                    // HWID profile
+
                                     {
                                         static char hwid_profile[256] = {};
                                         const float apply_w = chip_btn_width("Apply", scale);
@@ -9464,7 +9464,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 6)
                             {
-                                // UPDATES
+
                                 section_label("UPDATES");
                                 {
                                     const int rows = 3;
@@ -9514,7 +9514,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 7)
                             {
-                                // BLOCKLIST
+
                                 section_label("BLOCKLIST");
                                 {
                                     static char blocklist_filter[128] = {};
@@ -9661,7 +9661,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                             if (settings_section == 8)
                             {
-                                // ABOUT
+
                                 section_label("ABOUT");
                                 const float top = y;
                                 const float card_h = 232.0f * scale;
@@ -9754,7 +9754,7 @@ void module::core::graphics::ui::c_ui::draw()
                                 break;
                             }
 
-                        // ── Left: REMOTES ──
+
                         blaze_panel_card(mdl, left_min, left_max, scale);
                         blaze_panel_head(mdl, left_min, left_max, "REMOTES", scale, 34.0f);
                         {
@@ -9781,7 +9781,7 @@ void module::core::graphics::ui::c_ui::draw()
                             const float item_h = 50.0f * scale;
                             const float item_w = left_w - 14.0f * scale;
                             float y = l_org.y + 4.0f * scale - GetScrollY();
-                            // "All remotes" entry
+
                             {
                                 const ImVec2 imin(l_org.x + 7.0f * scale, y + 3.0f * scale);
                                 const ImVec2 imax(imin.x + item_w, imin.y + item_h);
@@ -9863,7 +9863,7 @@ void module::core::graphics::ui::c_ui::draw()
                         PopStyleColor();
                         PopStyleVar(2);
 
-                        // ── Right: selected remote, table, fixed detail bar ──
+
                         blaze_panel_card(mdl, right_min, right_max, scale);
                         const float rhead_h = 40.0f * scale;
                         const float rw = right_max.x - right_min.x;
@@ -10025,7 +10025,7 @@ void module::core::graphics::ui::c_ui::draw()
                         PopStyleColor();
                         PopStyleVar(2);
 
-                        // Fixed detail bar (56h) under the table.
+
                         const RemoteSpy::CallInfo* sel_call = nullptr;
                         for (const auto& c : spy_calls)
                             if (c.id == spy_selected_call)
@@ -10095,8 +10095,8 @@ void module::core::graphics::ui::c_ui::draw()
                         static std::string last_tool_sync_path;
                         static uint64_t last_tool_pick_seen = 0;
                         static bool scroll_to_selected_pending = false;
-                        // Visible-row cache: rebuilding rows and scanning every node
-                        // for the selection on every frame made snapshot refresh hitch.
+
+
                         static std::vector<int> cached_rows;
                         static uint64_t cached_rows_gen = ~0ULL;
                         static uint64_t cached_expanded_version = 0;
@@ -10104,7 +10104,7 @@ void module::core::graphics::ui::c_ui::draw()
                         static uint64_t expanded_root_gen = 0;
                         static std::string cached_filter;
                         static uint64_t selected_check_gen = 0;
-                        // Docked properties pane, opened by double-clicking a row.
+
                         static bool props_open = true;
                         static std::string props_path;
                         static int props_node = -1;
@@ -10114,7 +10114,7 @@ void module::core::graphics::ui::c_ui::draw()
                         static std::unordered_map<std::string, bool> props_bool_overrides;
                         static std::string props_active_key;
                         static std::string props_focus_key;
-                        // ImGui color picker popup for Color3 values.
+
                         static bool props_color_request = false;
                         static std::string props_color_name;
                         static std::string props_color_path;
@@ -10133,9 +10133,9 @@ void module::core::graphics::ui::c_ui::draw()
                         auto snapshot = tree_get_snapshot();
                         const uint64_t now_tick = GetTickCount64();
 
-                        // The root path carries the snapshot's instance id, so the
-                        // hardcoded "game" seed in expanded_paths never matches.
-                        // Open the root on the first frame of each new snapshot.
+
+
+
                         if (snapshot && snapshot->valid && snapshot->generation != expanded_root_gen)
                         {
                             expanded_root_gen = snapshot->generation;
@@ -10219,7 +10219,7 @@ void module::core::graphics::ui::c_ui::draw()
                             }
                         }
 
-                        // BlazeUI split layout: DATAMODEL card + Properties card (actions live in the header).
+
                         const float pad_x = 20.0f * scale;
                         const float pad_top = 10.0f * scale;
                         const float pad_bottom = 18.0f * scale;
@@ -10281,7 +10281,7 @@ void module::core::graphics::ui::c_ui::draw()
                         }
                         const std::vector<int>& rows = cached_rows;
 
-                        // Tree pane card: DATAMODEL panel head + live node count chip.
+
                         blaze_panel_card(xdl, ImVec2(tree_x, area_y), ImVec2(tree_x + tree_w, area_y + area_h), scale);
                         blaze_panel_head(xdl, ImVec2(tree_x, area_y), ImVec2(tree_x + tree_w, area_y + area_h),
                                          "DATAMODEL", scale, 34.0f);
@@ -10331,8 +10331,8 @@ void module::core::graphics::ui::c_ui::draw()
                             }
                             else
                             {
-                                // Flat Studio-style rows flush to the pane edges; pane
-                                // background stays the panel's own (transparent child).
+
+
                                 const float row_h = 29.0f * scale;
                                 if (scroll_to_selected_pending)
                                 {
@@ -10365,8 +10365,8 @@ void module::core::graphics::ui::c_ui::draw()
                                     const bool has_children = !node.children.empty() || node.truncated;
                                     const bool selected = selected_path == node.path;
                                     y = t_org.y + 6.0f * scale - scroll_y + static_cast<float>(ri) * row_h;
-                                    // rmin/rmax must use this row's y: the name text is clipped
-                                    // against them, and a stale y clipped every child row's label.
+
+
                                     const ImVec2 rmin(row_x, y);
                                     const ImVec2 rmax(row_x + row_w, y + row_h);
                                     const float row_cy = y + row_h * 0.5f;
@@ -10515,8 +10515,8 @@ void module::core::graphics::ui::c_ui::draw()
 
                         if (props_open)
                         {
-                            // The pane follows the tree selection (Studio-style), so it
-                            // is simply always showing the selected instance.
+
+
                             if (!selected_path.empty() && props_path != selected_path)
                             {
                                 props_path = selected_path;
@@ -10610,7 +10610,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     (void)pdl;
                                     (void)pbold;
 
-                                    // Filter field inside the card.
+
                                     SetCursorScreenPos(ImVec2(porg.x + ppad, porg.y + 8.0f * scale));
                                     PushStyleVar(ImGuiStyleVar_FrameRounding, 7.0f * scale);
                                     PushStyleVar(ImGuiStyleVar_FramePadding, ImVec2(9.0f * scale, 5.0f * scale));
@@ -10793,8 +10793,8 @@ void module::core::graphics::ui::c_ui::draw()
                                                         std::string& buffer = props_buffers[entry.name];
                                                         if (props_active_key != edit_key)
                                                         {
-                                                            // Dex-style value label. For colors the swatch opens
-                                                            // an ImGui picker; the hex/text opens raw editing.
+
+
                                                             const std::string& shown =
                                                                 entry.display.empty() ? entry.text : entry.display;
                                                             float text_x = val_x + 2.0f * scale;
@@ -10917,8 +10917,8 @@ void module::core::graphics::ui::c_ui::draw()
                                                 sy += 28.0f * scale;
                                             }
                                         }
-                                        // ImGui color picker for Color3 values, opened from the
-                                        // swatch. Inline-styled popup; applies on Apply or picker edit.
+
+
                                         if (props_color_request)
                                         {
                                             OpenPopup("##props_color_popup");
@@ -10993,7 +10993,7 @@ void module::core::graphics::ui::c_ui::draw()
                     }
                     else if (active_view == 4)
                     {
-                        // ── Instances / Centralized Execution view ──
+
                         const float bar_pad = 14.0f * scale;
                         const float bar_h = 46.0f * scale;
                         const float btn_h = 26.0f * scale;
@@ -11010,7 +11010,7 @@ void module::core::graphics::ui::c_ui::draw()
                         const bool has_batch =
                             batch_count > 0 && Instances::GetBatchFromLatest(instances_batch_offset, selected_batch);
 
-                        // Toolbar: title + connected counter on the left, batch navigation/copy on the right.
+
                         ImFont* ibold = GetIO().Fonts->Fonts.Size > 2 ? GetIO().Fonts->Fonts[2] : GetFont();
                         const float ititle_sz = ibold->FontSize;
                         mdl->AddText(ibold, ititle_sz, ImVec2(m_org.x + bar_pad, m_org.y + (bar_h - ititle_sz) * 0.5f),
@@ -11177,7 +11177,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     cdl->AddRect(rp, re, is_selected ? kGreen : (info.isSelf ? kBorderStrong : kBorder),
                                                  5.0f * scale);
 
-                                    // Selection checkbox indicator
+
                                     const float cb_sz = 14.0f * scale;
                                     const ImVec2 cb_p(rp.x + 10.0f * scale, rp.y + (row_h - cb_sz) * 0.5f);
                                     cdl->AddRectFilled(cb_p, ImVec2(cb_p.x + cb_sz, cb_p.y + cb_sz),
@@ -11388,7 +11388,7 @@ void module::core::graphics::ui::c_ui::draw()
                     }
                     else
                     {
-                        // ── Script Browser (ScriptBlox) ──
+
                         const float bpad = 20.0f * scale;
                         ImDrawList* bdl = mdl;
                         const ImVec2 b_org = m_org;
@@ -11515,7 +11515,7 @@ void module::core::graphics::ui::c_ui::draw()
                                             p, e,
                                             mix_color(IM_COL32(255, 255, 255, 13), IM_COL32(255, 255, 255, 23), ht),
                                             12.0f * scale, 0, 1.0f);
-                                        // Tile: show the ScriptBlox thumbnail when fetched, else icon fallback.
+
                                         const ImVec2 tmin(p.x + 12.0f * scale, p.y + (card_h - tile) * 0.5f);
                                         const ImVec2 tmax(tmin.x + tile, tmin.y + tile);
                                         void* thumb_srv = nullptr;
@@ -11525,7 +11525,7 @@ void module::core::graphics::ui::c_ui::draw()
                                             thumb_w > 0 && thumb_h > 0;
                                         if (has_thumb)
                                         {
-                                            // Cover-fit UV crop (center) so any banner aspect fills the square tile.
+
                                             const float img_ar =
                                                 static_cast<float>(thumb_w) / static_cast<float>(thumb_h);
                                             const float tile_ar = tile / tile;
@@ -11557,7 +11557,7 @@ void module::core::graphics::ui::c_ui::draw()
                                                             ImVec2(tmin.x + tile * 0.5f, tmin.y + tile * 0.5f), icon_sz,
                                                             kAccentLight);
                                         }
-                                        // Meta
+
                                         const float mx = tmin.x + tile + 12.0f * scale;
                                         const float chev_w = 16.0f * scale + 8.0f * scale;
                                         const float mw = card_w - (mx - p.x) - chev_w - 12.0f * scale;
@@ -11568,7 +11568,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         ldl->AddText(GetFont(), tsz, ImVec2(mx, title_y), kTextPrimary,
                                                      item.title.c_str());
                                         ldl->PopClipRect();
-                                        // Sub line: game/author + badges
+
                                         const float sub_y = p.y + 34.0f * scale;
                                         ImFont* rf = blaze_reg_font();
                                         const float ssz = 14.0f * scale;
@@ -11661,7 +11661,7 @@ void module::core::graphics::ui::c_ui::draw()
                         PopStyleColor();
                         PopStyleVar(2);
 
-                        // ── Script detail modal (BlazeUI modal card) ──
+
                         if (script_modal_request)
                         {
                             script_modal_request = false;
@@ -11676,7 +11676,7 @@ void module::core::graphics::ui::c_ui::draw()
                             ImDrawList* m = GetWindowDrawList();
                             const ImVec2 disp = GetIO().DisplaySize;
                             const ImVec2 wpos = GetWindowPos();
-                            // Fullscreen blurred backdrop + dim
+
                             if (c_ui::backdrop_blur_texture)
                                 m->AddImage(reinterpret_cast<ImTextureID>(c_ui::backdrop_blur_texture), wpos,
                                             ImVec2(wpos.x + disp.x, wpos.y + disp.y), ImVec2(0.0f, 0.0f),
@@ -11695,12 +11695,12 @@ void module::core::graphics::ui::c_ui::draw()
                                 const float ch = 392.0f * scale;
                                 const ImVec2 cmin((disp.x - cw) * 0.5f + wpos.x, (disp.y - ch) * 0.5f + wpos.y);
                                 const ImVec2 cmax(cmin.x + cw, cmin.y + ch);
-                                // Card (no drop shadow)
+
                                 m->AddRectFilled(cmin, cmax, with_alpha(kGlassPopup, 1.0f), 16.0f * scale);
                                 m->AddRect(cmin, cmax, kBorder, 16.0f * scale, 0, 1.0f);
                                 const float pad = 20.0f * scale;
                                 float ty = cmin.y + pad;
-                                // Title + subtitle
+
                                 ImFont* tf = blaze_bold_font();
                                 const float tsz = 15.0f * scale;
                                 const float th = tf->CalcTextSizeA(tsz, FLT_MAX, 0.0f, item.title.c_str()).y;
@@ -11716,7 +11716,7 @@ void module::core::graphics::ui::c_ui::draw()
                                                             : item.game;
                                 m->AddText(rf, ssz, ImVec2(cmin.x + pad, ty), kTextMuted, sub.c_str());
                                 ty += ssz * 1.5f + 8.0f * scale;
-                                // Badges row
+
                                 float bx = cmin.x + pad;
                                 if (item.keyless)
                                     bx += blaze_badge(m, ImVec2(bx, ty), "Keyless", kAccentLight, kAccentSoft, scale) +
@@ -11732,7 +11732,7 @@ void module::core::graphics::ui::c_ui::draw()
                                                       IM_COL32(0x28, 0x2A, 0x34, 255), scale) +
                                           8.0f * scale;
                                 ty += 17.0f * scale + 12.0f * scale;
-                                // Code preview box
+
                                 const ImVec2 box_min(cmin.x + pad, ty);
                                 const ImVec2 box_max(cmax.x - pad, ty + 118.0f * scale);
                                 m->AddRectFilled(box_min, box_max, kEditorBg, 10.0f * scale);
@@ -11759,7 +11759,7 @@ void module::core::graphics::ui::c_ui::draw()
                                           kAccentLight);
                                 code_line("end)", " if not ok then warn(err)", kAccentLight);
                                 ty = box_max.y + 16.0f * scale;
-                                // CTA: Execute script
+
                                 const float cta_h = 38.0f * scale;
                                 const ImVec2 cta_min(cmin.x + pad, ty);
                                 const ImVec2 cta_max(cmax.x - pad, ty + cta_h);
@@ -11792,7 +11792,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     ImVec2(cta_max.x - 14.0f * scale - 10.0f * scale, cta_min.y + cta_h * 0.5f),
                                     20.0f * scale, with_alpha(kOnAccent, 0.8f));
                                 ty += cta_h + 14.0f * scale;
-                                // Secondary buttons row
+
                                 const float bw = (cta_max.x - cta_min.x - 10.0f * scale) * 0.5f;
                                 const float bh = 38.0f * scale;
                                 SetCursorScreenPos(ImVec2(cta_min.x, ty));
@@ -11824,7 +11824,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     }
                                     CloseCurrentPopup();
                                 }
-                                // Close button (top right)
+
                                 const float xb = 26.0f * scale;
                                 const ImVec2 xp(cmax.x - 16.0f * scale - xb, cmin.y + 16.0f * scale);
                                 SetCursorScreenPos(xp);
@@ -11848,7 +11848,7 @@ void module::core::graphics::ui::c_ui::draw()
             PopStyleColor();
             PopStyleVar();
 
-            // ── Resize grip (visual; input handled by raw edge hit-test above) ──
+
             {
                 const bool grip_active = resizing && resize_edges == (2 | 4);
                 const bool grip_hovered = !resizing && resize_hover == (2 | 4);
@@ -11871,7 +11871,7 @@ void module::core::graphics::ui::c_ui::draw()
                     SetMouseCursor(ImGuiMouseCursor_ResizeNESW);
             }
 
-            // Shell rim drawn last so it sits above pane and status surfaces.
+
             dl->AddRect(win_min, win_max, kBorder, shell_round, 0, 1.0f);
         }
         End();
@@ -11880,7 +11880,7 @@ void module::core::graphics::ui::c_ui::draw()
         PopStyleVar();
     }
 
-    // ---------- Floating Properties windows ----------
+
     {
         auto tree_snap = tree_get_snapshot();
         for (size_t wi = 0; wi < g_property_windows.size();)
@@ -12251,7 +12251,7 @@ void module::core::graphics::ui::c_ui::draw()
         g_property_window_count.store(static_cast<int>(g_property_windows.size()), std::memory_order_relaxed);
     }
 
-    // ---------- Floating script viewer windows ----------
+
     {
         ImFont* win_ui_font = explorer_body_font();
         ImFont* mono = explorer_window_mono_font();
@@ -12344,7 +12344,7 @@ void module::core::graphics::ui::c_ui::draw()
         g_script_window_count.store(static_cast<int>(g_script_windows.size()), std::memory_order_relaxed);
     }
 
-    // ---------- Studio-style world editing tools ----------
+
     {
         const ImVec2 mouse = GetMousePos();
         const bool ui_hovered = GetIO().WantCaptureMouse;

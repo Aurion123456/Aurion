@@ -24,8 +24,8 @@ namespace Oth
 {
 std::atomic<bool> g_inTrampoline{false};
 
-// Counter, not a flag: concurrent/nested trampoline calls must not clear
-// an outer call's game-thread state before checkcaller observes it.
+
+
 std::atomic<int> g_trampolineGameThread{0};
 thread_local int t_trampolineDepth = 0;
 struct FakeFrameInfo
@@ -470,9 +470,9 @@ static void dclean(lua_State* L, Closure* o)
     {
         s_gc.unprot(L, oi->second);
 
-        // api_hook marked the clone hidden; drop the mark and release the
-        // registry anchor so the clone can be collected instead of leaving
-        // a stale pointer in Closures::HiddenClosures
+
+
+
         Closures::UnhideClosure(L, oi->second);
         g_oc.erase(oi);
     }
@@ -1007,9 +1007,9 @@ int api_rh(lua_State* L)
     return 1;
 }
 
-// A target thread is usable only when it is a live thread of this global state
-// and lua_costatus reports it suspended: driving lua_pcall onto a running
-// thread or a finished coroutine would corrupt frames still owned by the VM.
+
+
+
 static bool is_suspended_target_thread(lua_State* L, lua_State* co)
 {
     if (!L || !co || co == L)
@@ -1032,8 +1032,8 @@ static void unref_fake_frames(lua_State* L, std::vector<FakeFrameInfo>& frames)
     frames.clear();
 }
 
-// trampoline_call(fn, fakeStack, options, ...): protected call returning
-// (success, results...). options.env/identity/thread are honoured; the first
+
+
 int tc(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TFUNCTION);
@@ -1099,7 +1099,7 @@ int tc(lua_State* L)
 
     TrampolineCallState st{};
     lua_State* targetThread = nullptr;
-    // Registry anchor for the target thread, held across the lua_pcall.
+
     int targetThreadRef = LUA_NOREF;
     st.identityThread = L;
     bool hasCustomEnv = false;
@@ -1150,18 +1150,18 @@ int tc(lua_State* L)
         }
         lua_pop(L, 1);
 
-        // The thread option is read last: every other option can raise through
-        // luaL_argerror above, and the registry anchor taken here would leak
-        // across that longjmp. Running or finished threads fall back to L.
+
+
+
         lua_rawgetfield(L, 3, "thread");
         if (lua_isthread(L, -1))
         {
             lua_State* candidate = lua_tothread(L, -1);
             if (is_suspended_target_thread(L, candidate))
             {
-                // Anchor the thread in the registry: the option value leaves
-                // L's stack before lua_pcall runs on it, so GC would otherwise
-                // be free to collect the thread mid-call.
+
+
+
                 lua_pushvalue(L, -1);
                 const int ref = lua_ref(L, -1);
                 lua_pop(L, 1);
@@ -1319,8 +1319,8 @@ int tc(lua_State* L)
     if (targetThread)
     {
         const uint8_t oldStatus = targetThread->status;
-        // Save stack offsets (not raw StkId pointers) because lua_rawcheckstack
-        // and lua_pcall may reallocate targetThread->stack.
+
+
         const ptrdiff_t oldTopOff = savestack(targetThread, targetThread->top);
         const ptrdiff_t oldBaseOff = savestack(targetThread, targetThread->base);
 
@@ -1425,4 +1425,4 @@ void ResetLibrary()
     g_activeFakeFrames.clear();
     g_trampolineCallStates.clear();
 }
-} // namespace Oth
+}

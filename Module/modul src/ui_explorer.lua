@@ -4,8 +4,8 @@ if type(state.ids) ~= "table" then state.ids = {} end
 if type(state.next_id) ~= "number" then state.next_id = 1 end
 
 local ids = state.ids
--- os.clock() is process-wide CPU time on Roblox, so wall-clock tick() is used
--- to keep each coroutine slice bounded to ~2.5ms of the game thread.
+
+
 local SLICE_SECONDS = 0.0005
 local MAX_NODES = 25000
 
@@ -211,9 +211,9 @@ end
 local co = coroutine.create(worker)
 local STEP_BUDGET = 0.003
 return function()
-    -- Multiple coroutine slices per game-thread callback: the callback queue
-    -- drains once per frame, so yielding to it for every slice would stretch a
-    -- 25k-node scan across hundreds of frames.
+    
+    
+    
     local deadline = tick() + STEP_BUDGET
     while true do
         local ok, first, second = coroutine.resume(co)

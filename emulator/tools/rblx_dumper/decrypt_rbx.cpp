@@ -1,6 +1,6 @@
-// tools/rblx_dumper/decrypt_rbx.cpp
-// C++20 / Windows x64 / MSVC
-// Update-proof native static+live-paged .text decryptor using Unicorn Engine.
+
+
+
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -272,7 +272,7 @@ static bool analyze_binaries(const std::vector<std::uint8_t>& client_bytes,
         }
     }
 
-    // Locate non-AVX rep stosb memset fallback: push rdi; mov eax, edx; mov rdi, rcx; mov rcx, r8; rep stosb
+
     static const std::uint8_t kRepMemset[] = {0x57, 0x8B, 0xC2, 0x48, 0x8B, 0xF9, 0x49, 0x8B, 0xC8, 0xF3, 0xAA};
     for (std::uint32_t p = cfg.byf_va; p + sizeof(kRepMemset) <= cfg.byf_end; ++p) {
         if (std::memcmp(h_bytes.data() + p, kRepMemset, sizeof(kRepMemset)) == 0) {
@@ -294,7 +294,7 @@ static bool analyze_binaries(const std::vector<std::uint8_t>& client_bytes,
         }
     }
 
-    // Fallback __chkstk prologues if dump_report.txt didn't supply live KuedHandler
+
     for (std::uint32_t pos = cfg.byf_va + 10; pos + 3 <= cfg.byf_end; ++pos) {
         if (h_bytes[pos] == 0x48 && h_bytes[pos + 1] == 0x29 && h_bytes[pos + 2] == 0xC4 &&
             h_bytes[pos - 10] == 0xB8 && h_bytes[pos - 5] == 0xE8) {
@@ -342,7 +342,7 @@ static std::uint32_t get_ntcontinue_ssn() {
 }
 
 static std::uint32_t patch_dynamic_rsp_traps(std::vector<std::uint8_t>& dll_img) {
-    // Dynamically neutralize all `sub rsp, imm8/imm32; jmp short` anti-tamper traps before `pushfq; and [rsp], ~0x100; popfq`
+
     static constexpr std::uint8_t kTfAnchor[10] = {0x9C, 0x48, 0x81, 0x24, 0x24, 0xFF, 0xFE, 0xFF, 0xFF, 0x9D};
     std::uint32_t patched_traps = 0;
     for (std::size_t p = 9; p + sizeof(kTfAnchor) <= dll_img.size(); ++p) {
@@ -384,7 +384,7 @@ static bool hook_insn_invalid_cb(uc_engine* uc, void* ud) {
     uc_reg_read(uc, UC_X86_REG_RIP, &rip);
     std::uint8_t b[8]{};
     if (uc_mem_read(uc, rip, b, sizeof(b)) == UC_ERR_OK) {
-        // Redirect AVX2 vinsertf128 (C4 E3 7D 18 ...) inside memset to rep stosb fallback
+
         if (b[0] == 0xC4 && b[1] == 0xE3 && b[2] == 0x7D && b[3] == 0x18 && st->cfg->rep_memset_rva != 0) {
             const std::uint64_t next_ip = st->cfg->dll_base + st->cfg->rep_memset_rva;
             uc_reg_write(uc, UC_X86_REG_RIP, &next_ip);
@@ -609,7 +609,7 @@ static bool auto_resolve_live(DecryptConfig& cfg,
             for (const auto& kv : inst.state.mapped_pages) {
                 if (kv.first <= test_rva) continue;
                 const std::uint64_t cand_secret = kv.first - test_rva;
-                if ((cand_secret & 0xFFFFULL) != 0) continue; // VirtualAlloc base is 64KB-aligned
+                if ((cand_secret & 0xFFFFULL) != 0) continue;
                 int hits = 0;
                 for (std::uint32_t off = 0; off < kClusterSize; off += 0x1000) {
                     auto it = inst.state.mapped_pages.find(cand_secret + test_rva + off);
@@ -1121,7 +1121,7 @@ static std::pair<std::uint32_t, std::uint32_t> resolve_lazy_iat(const DecryptCon
                                                                 const std::vector<std::uint8_t>& h_bytes,
                                                                 std::vector<std::uint8_t>& out_bytes,
                                                                 LivePageCache* live_cache) {
-    // Locate the .rdata IAT span (starts near text_end, contains >= 0x7FF000000000 pointers + lazy call targets)
+
     std::uint32_t iat_start = 0, iat_end = 0;
     const std::uint32_t scan_hi = std::min<std::uint32_t>(static_cast<std::uint32_t>(out_bytes.size()), cfg.text_end + 0x20000U);
     for (std::uint32_t rva = cfg.text_end; rva + 8 <= scan_hi; rva += 8) {
@@ -1134,7 +1134,7 @@ static std::pair<std::uint32_t, std::uint32_t> resolve_lazy_iat(const DecryptCon
             break;
         }
     }
-    // Also expand [iat_start, iat_end) using all FF 15 / FF 25 RIP-relative IAT references in .text
+
     {
         const std::uint32_t t_limit = std::min<std::uint32_t>(cfg.text_end, static_cast<std::uint32_t>(out_bytes.size()));
         for (std::uint32_t p = cfg.text_rva; p + 6 <= t_limit; ++p) {
@@ -1153,10 +1153,10 @@ static std::pair<std::uint32_t, std::uint32_t> resolve_lazy_iat(const DecryptCon
         }
     }
     if (iat_start == 0 || iat_end <= iat_start) return {0, 0};
-    // Include leading lazy slots just before the first resolved pointer (e.g. 0x0693B000)
+
     iat_start = (iat_start >= 0x100U) ? ((iat_start - 0x100U) & ~0xFFFU) : iat_start;
 
-    // Map slot_rva -> call/jmp/mov [slot_rva] site in decrypted .text
+
     std::unordered_map<std::uint32_t, std::uint32_t> call_sites;
     const std::uint32_t t_limit = std::min<std::uint32_t>(cfg.text_end, static_cast<std::uint32_t>(out_bytes.size()));
     for (std::uint32_t p = cfg.text_rva; p + 7 <= t_limit; ++p) {
@@ -1504,7 +1504,7 @@ static std::uint32_t rebuild_idata_after_lazy(std::vector<std::uint8_t>& img,
     return total;
 }
 
-} // namespace
+}
 
 int main(int argc, char* argv[]) {
     fs::path exe_dir = fs::path(argv[0]).parent_path();
@@ -1542,7 +1542,7 @@ int main(int argc, char* argv[]) {
         std::cout << "[+] Patched " << rsp_traps << " dynamic RSP anti-tamper trap(s).\n";
     }
 
-    // Load live KuedHandler RVA from dump_report.txt
+
     fs::path rep_path = client_path.parent_path() / "dump_report.txt";
     if (std::ifstream rep_in(rep_path); rep_in) {
         std::string line;

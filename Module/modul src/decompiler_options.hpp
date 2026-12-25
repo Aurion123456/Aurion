@@ -498,4 +498,4 @@ inline std::string ApplyDecompilerFormatting(const std::string& source, const De
         out = AppendDecompilerSemicolons(out);
     return out;
 }
-} // namespace Miscellaneous
+}

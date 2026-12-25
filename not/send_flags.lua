@@ -1,5 +1,5 @@
--- raknet send hook: print detection flags (ItemType 0x0 - 0x7+)
--- run this in your executor after the game has loaded
+
+
 
 local ITEM_NAMES = {
     [0x0] = "End",
@@ -36,7 +36,7 @@ hook = raknet.add_send_hook(function(pkt)
     local name = ITEM_NAMES[flag] or "Unknown"
     local pktHex = string.format("0x%X", pkt.PacketId or 0)
 
-    -- only spam the 0x0-0x7 detection range once each, then print interesting ones
+    
     if flag <= 0x7 then
         if not seen[flag] then
             seen[flag] = true
@@ -50,5 +50,5 @@ end)
 print("[raknet] send flag hook installed")
 print("[raknet] watching for flags 0x0 - 0x7 (and everything above)")
 
--- to remove later:
--- raknet.remove_send_hook(hook)
+
+

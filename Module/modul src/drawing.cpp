@@ -40,11 +40,11 @@ std::vector<void*> g_pendingReleases;
 std::atomic<std::uint64_t> g_nextId{1};
 
 const char* kMetaName = ("ShitaroDrawing");
-} // namespace Drawing
+}
 
 namespace Drawing
 {
-// Internal helpers and implementation
+
 
 bool ImGuiReady()
 {
@@ -58,9 +58,9 @@ ImFont* PickFont(int idx)
 {
     if (idx < 0 || idx > 3)
         idx = 0;
-    // The cached fonts can be measured from the Lua thread, where no ImGui
-    // context exists; only fall back to the global font atlas on the render
-    // thread.
+
+
+
     if (g_Fonts[idx] && g_Fonts[idx]->IsLoaded())
         return g_Fonts[idx];
     for (ImFont* candidate : g_Fonts)
@@ -81,9 +81,9 @@ void RecalcTextBounds(Object* o)
         o->textBoundsY = o->textSize;
         return;
     }
-    // Measuring walks the baked glyph table; a concurrent atlas rebuild in
-    // DrawFont.Register would invalidate it. Never block here (the caller may
-    // hold g_mutex): fall back to the estimate when the rebuild is running.
+
+
+
     std::shared_lock<std::shared_mutex> fontLock(g_fontMutex, std::try_to_lock);
     if (!fontLock.owns_lock())
     {
@@ -1020,9 +1020,9 @@ void AssignProperty(lua_State* L, const ObjectRef& ref, const char* key, int vid
             o->fontData.assign(s ? s : (""), n);
             const std::string data = o->fontData;
             const float pixelSize = o->fontPixelSize;
-            // RegisterFontBytes takes g_fontMutex exclusively and rebuilds the
-            // ImGui atlas; hk_present holds g_fontMutex shared and then takes
-            // g_mutex in RenderAll. Never hold g_mutex across this call.
+
+
+
             lk.unlock();
             ImFont* font = RegisterFontBytes(data.data(), data.size(), pixelSize);
             lk.lock();
@@ -1118,7 +1118,7 @@ ImU32 PackColor(float r, float g, float b, float a)
     };
     return IM_COL32(channel(r), channel(g), channel(b), channel(a));
 }
-} // namespace Drawing
+}
 
 namespace Drawing
 {
@@ -1582,8 +1582,8 @@ void RenderAll(ImDrawList* dl)
     {
         if (streamproofAll || o->streamproof)
             continue;
-        // Transparency is true transparency: 0 is fully opaque, 1 is fully
-        // transparent. Convert it to the alpha used by the renderer.
+
+
         float transparency = o->transparency;
         if (!std::isfinite(transparency))
             continue;
@@ -1868,8 +1868,8 @@ void register_lib(lua_State* L)
     lua_setfield(L, -2, ("Plex"));
     lua_pushinteger(L, 3);
     lua_setfield(L, -2, ("Monospace"));
-    // `Drawing.Fonts` is the standard font enum table; `Drawing.Font` is kept
-    // as an alias for implementations that expose the singular name.
+
+
     lua_pushvalue(L, -1);
     lua_setfield(L, -3, ("Fonts"));
     lua_setfield(L, -2, ("Font"));
@@ -1908,4 +1908,4 @@ void register_lib(lua_State* L)
     lua_setglobal(L, ("StreamProof"));
     SetStreamproofEnabled(false);
 }
-} // namespace Drawing
+}

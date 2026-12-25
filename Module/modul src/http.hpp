@@ -130,4 +130,4 @@ struct c_http
 };
 
 inline c_http http{};
-} // namespace module::core::environment
+}

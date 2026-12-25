@@ -8,9 +8,9 @@ namespace EmuBridge
 {
 namespace
 {
-// Written once on the emulator's loader thread, read from the script thread.
+
 std::atomic<const aurion::emu_api::Api*> g_api{nullptr};
-} // namespace
+}
 
 void Attach(const aurion::emu_api::Api* api)
 {
@@ -35,4 +35,4 @@ const aurion::emu_api::Api* Api()
     return g_api.load(std::memory_order_acquire);
 }
 
-} // namespace EmuBridge
+}

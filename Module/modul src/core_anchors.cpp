@@ -136,4 +136,4 @@ bool ScriptUnderCore(lua_State* L, int idx, const CoreAnchors& anchors)
     lua_settop(L, top);
     return false;
 }
-} // namespace Script
+}

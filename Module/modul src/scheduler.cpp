@@ -72,17 +72,17 @@ static bool IsExecutableAddress(uintptr_t Address)
     return (Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0;
 }
 
-// Heavy hooking (e.g. spy tooling) can make the client's Luau JIT call a
-// native target that has since been freed, which faults as an execute access
-// violation. Instead of taking the whole game down, emulate a return from that
-// stray call so execution continues at the caller.
+
+
+
+
 static LONG CALLBACK SkipExecuteFault(PEXCEPTION_POINTERS Info)
 {
     auto* Rec = Info ? Info->ExceptionRecord : nullptr;
     auto* Ctx = Info ? Info->ContextRecord : nullptr;
     if (!Rec || !Ctx || Rec->ExceptionCode != EXCEPTION_ACCESS_VIOLATION)
         return EXCEPTION_CONTINUE_SEARCH;
-    if (Rec->NumberParameters < 2 || Rec->ExceptionInformation[0] != 8) // 8 == execute fault
+    if (Rec->NumberParameters < 2 || Rec->ExceptionInformation[0] != 8)
         return EXCEPTION_CONTINUE_SEARCH;
     if (g_skippedExecuteFaults.load(std::memory_order_relaxed) > 512)
         return EXCEPTION_CONTINUE_SEARCH;
@@ -109,15 +109,15 @@ static LONG CALLBACK SkipExecuteFault(PEXCEPTION_POINTERS Info)
     Ctx->Rax = 0;
     return EXCEPTION_CONTINUE_EXECUTION;
 }
-} // namespace
+}
 
 extern std::atomic<uint64_t> g_LastUserScriptActivityMs;
 extern std::atomic<uint32_t> g_ActiveYieldResumptions;
 
 namespace
 {
-// Raw job/context read with SEH. Kept free of unwinding objects so MSVC
-// does not reject the __try block with C2712.
+
+
 bool ReadScriptContextRaw(uintptr_t Job, uintptr_t DataModel, uintptr_t& ContextOut, uintptr_t& ContextDataModelOut)
 {
     ContextOut = 0;
@@ -168,7 +168,7 @@ uintptr_t LookupScriptContextUncached(uintptr_t DataModel)
     }
     return Context;
 }
-} // namespace
+}
 
 void task_scheduler::SetProtoCapabilities(Proto* Root, uintptr_t* Capabilities)
 {
@@ -298,13 +298,13 @@ inline lua_State* GetLuaStateForInstance(uintptr_t sc)
     }
 }
 
-// Scoped ScriptContext require bypass. The client-wide byte that lets a
-// sandboxed thread require a game module is flipped on only while one of our
-// own threads (identity 8) is inside require(), then restored to whatever it
-// was. Between calls the byte reads clear, so memory-sampling integrity checks
-// never see a lifted flag. The wrapper is a C function-pointer swap on the
-// shared `require` closure, so it survives yielding/deferred callbacks that a
-// per-thread Lua wrapper never saw, and it stays a C closure to reflection.
+
+
+
+
+
+
+
 static lua_CFunction g_OriginalRequireFunction = nullptr;
 static uintptr_t g_RequireScriptContext = 0;
 
@@ -387,8 +387,8 @@ static void InvokeExecutionCallback(const Execution::ResultCallback& Callback, c
     }
 }
 
-// Per-request SEH wrappers (POD frames only): one faulting script must
-// not lose the rest of the drained batch or strand its callback.
+
+
 static bool SafeExecuteBytecode(lua_State* L, const std::string* bytecode, const Execution::CompileInfo* compile)
 {
     __try
@@ -437,8 +437,8 @@ static Execution::Result MakeFailedResult(const char* message)
     return result;
 }
 
-// Whole queue per tick: handing out one script per step made a batch of N
-// scripts cost N frames before the last one even loaded.
+
+
 static void DrainExecutionQueue(lua_State* L)
 {
     std::vector<std::string> PendingSource;
@@ -650,8 +650,8 @@ static bool TryDumpLuaStateStack(uintptr_t cand, char* out, size_t outSize)
     }
 }
 
-// Captures stack text only; caller logs after ResumeThread so no log/heap lock is
-// taken while the target thread is suspended.
+
+
 static bool DumpLuaStackFromContext(const CONTEXT& ctx, char* out, size_t outSize)
 {
     if (!out || outSize == 0)
@@ -713,8 +713,8 @@ static void StartHangWatchdogOnce()
             while (true)
             {
                 Sleep(1000);
-                // Stack-sampling every process thread is diagnostic-only and can
-                // stall a big game while it loads; require an explicit marker.
+
+
                 if (watchdogMarker[0] == L'\0' || GetFileAttributesW(watchdogMarker) == INVALID_FILE_ATTRIBUTES ||
                     !FeatureGates::Logs() || !Shared::IsInitializedOnGame || Shared::JobStepLocked)
                 {
@@ -785,8 +785,8 @@ static void StartHangWatchdogOnce()
                      (rip != 0 && rip == rip2) ? "[STUCK/BLOCKED]" : "[SPINNING]",
                      static_cast<unsigned long long>(rsp));
 
-                // Dump any thread in this process that is spinning outside ntdll/win32u
-                // OR has a return address inside Module.dll on its stack.
+
+
                 HMODULE selfMod = nullptr;
                 GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
                                        GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -975,10 +975,10 @@ void Reset(const char* Reason = "unknown")
     Shared::RobloxState = nullptr;
     Shared::ScriptContext = 0;
     g_RequireScriptContext = 0;
-    // The pcall ref belonged to the dying state's registry: drop it without
-    // lua_unref. initalizeEnvironment re-creates it on the new thread;
-    // unref'ing the stale ref number against the new registry faults there
-    // and locked the whole step hook after a teleport.
+
+
+
+
     Shared::RobloxPcallRef = LUA_NOREF;
 
     {
@@ -1016,7 +1016,7 @@ void Reset(const char* Reason = "unknown")
     Raknet::ResetHook(false);
     Net::ResetLibraryState(nullptr);
 
-    // ImGui belongs to the render thread; this runs on the game thread.
+
     module::core::graphics::ui::c_ui::queue_toast("Teleport Handler", "Cleanup done");
 }
 
@@ -1148,8 +1148,8 @@ static void RefreshInstanceSessionInfo(lua_State* L, uint64_t* outPlaceId)
     Instances::UpdateSelfSession(username, placeId, jobId);
 }
 
-// Health helpers keep std::string temporaries out of the SEH guarded
-// initialization functions (MSVC C2712: __try + object unwinding).
+
+
 static bool CheckVersionGuard()
 {
     Health::SetPhase("version guard");
@@ -1164,8 +1164,8 @@ static bool CheckVersionGuard()
              version.supportedVersion.c_str());
     ReportSchedulerError(message);
     Health::SetComponent("Scheduler", false, message);
-    // Keep retries off for this DataModel; Reset() clears the lock when the
-    // player joins another game and the guard is re-evaluated.
+
+
     Shared::JobStepLocked = true;
     return false;
 }
@@ -1275,8 +1275,8 @@ static bool InitializeGameImpl()
     RefreshInstanceSessionInfo(Shared::ExploitThread, &currentPlaceId);
     EmitGameInitEvent(currentPlaceId);
 
-    // Run auto-exec files only after the environment and any queued init
-    // scripts are in place. This happens once per game/DataModel.
+
+
     AutoExec::RunForCurrentGame(currentPlaceId);
 
     return true;
@@ -1313,9 +1313,9 @@ static bool InitializeGame()
     }
 }
 
-// Per-phase SEH isolation: a recurring fault in an early phase must not
-// starve later phases (notably Yielding::RunYield, which resumes yielded
-// scripts) for every subsequent step.
+
+
+
 static bool RunPhaseGuarded(void (*fn)())
 {
     __try
@@ -1336,22 +1336,22 @@ static void PhaseDrainExecutionQueue()
 
 static void PhaseDelayedFires()
 {
-    // Burst-paced delayed signal fires (internal queue, one drain/frame).
-    // Also resets the per-step immediate-fire counter in Signals; without
-    // this drain the delayed queue grows unbounded and no fire dispatches.
+
+
+
     Signals::ProcessDelayedFires(Shared::ExploitThread);
 }
 
 static void PhaseRunPendingCallbacks()
 {
-    // UI callbacks are queued by the render thread and run here, on the thread
-    // that owns the Lua state.
+
+
     module::core::graphics::ui::c_ui::run_pending_callbacks(Shared::ExploitThread);
 }
 
 static void PhaseLuauiRender()
 {
-    // Immediate-mode ImGui: the Lua callback rebuilds this frame's widgets.
+
     Luaui::run_on_render(Shared::ExploitThread);
 }
 
@@ -1445,10 +1445,10 @@ static uintptr_t stepHook(uintptr_t Job, uintptr_t Stats)
     return res;
 }
 
-// Leaving an experience frees the hybrid job while TeleportHandler may be
-// mid-install: every read/write of the job/vtable words goes through SEH
-// so a freed-but-unmapped page becomes a clean failure instead of a crash,
-// and the vptr swap revalidates the DataModel right before writing.
+
+
+
+
 static bool SafeReadWord(uintptr_t address, uintptr_t& out)
 {
     __try
@@ -1567,14 +1567,14 @@ void task_scheduler::TeleportHandler()
             Shared::OriginalStepFunction = reinterpret_cast<Shared::JobStep_t>(newVFtable[8]);
             newVFtable[8] = reinterpret_cast<uintptr_t>(&stepHook);
 
-            // Keep the previous vtable alive: a live job may still hold its
-            // vptr until the assignment below swaps it.
+
+
             Shared::HybridJobVtable = newVFtable;
         }
 
-        // Revalidate immediately before the swap: leaving the experience
-        // frees the job (and its DataModel) at any point in the window
-        // above, and writing our vptr into freed heap corrupts the pool.
+
+
+
         {
             uintptr_t currentVptr = 0;
             const bool stillValid = task_scheduler::GetDataModel() == Shared::LastDataModel &&
@@ -1615,9 +1615,9 @@ void task_scheduler::TeleportHandler()
                 break;
             }
 
-            // 10Hz is plenty to notice a DataModel change/leave (the
-            // checks above are two pointer derefs); 100Hz here only added
-            // permanent wakeups on this thread for the whole session.
+
+
+
             Sleep(100);
         }
     }
@@ -1674,13 +1674,13 @@ class CompileWorkerPool
 
 CompileWorkerPool& CompilePool()
 {
-    // Heap singleton intentionally never destroyed: static destruction would
-    // destroy joinable worker threads and call std::terminate during DLL/process
-    // teardown. The OS reclaims the pool and its threads on exit.
+
+
+
     static CompileWorkerPool* pool = new CompileWorkerPool();
     return *pool;
 }
-} // namespace
+}
 
 void task_scheduler::RequestExecution(std::string Script)
 {
@@ -1689,7 +1689,7 @@ void task_scheduler::RequestExecution(std::string Script)
 
     Shared::AnyUserScriptRequested.store(true, std::memory_order_release);
     g_LastUserScriptActivityMs.store(GetTickCount64(), std::memory_order_release);
-    // Compile off the game thread so large scripts never stall a render/step frame.
+
     const uint64_t gen = Shared::StateGeneration.load(std::memory_order_acquire);
     auto payload = std::make_shared<std::pair<std::string, uint64_t>>(std::move(Script), gen);
     CompilePool().Enqueue(
@@ -1710,10 +1710,10 @@ void task_scheduler::RequestExecutionSync(std::string Script)
     if (Script.empty())
         return;
 
-    // Synchronous variant for environment init scripts: enqueue order must
-    // match call order and precede any user payload, otherwise a payload
-    // whose compile finishes first overtakes still-compiling init scripts
-    // and runs against a half-initialized environment.
+
+
+
+
     Execution::CompileInfo info;
     std::string bytecode = Execution::CompileScriptTracked(std::move(Script), 1, info);
     std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
@@ -1747,8 +1747,8 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
             std::string& src = job->script;
             const uint64_t gen = job->gen;
             Execution::ResultCallback& callback = job->callback;
-            // A compiler allocation failure must not terminate the process:
-            // every dispatcher target owns its own result callback.
+
+
             try
             {
                 Execution::CompileInfo info;

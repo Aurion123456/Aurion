@@ -1,17 +1,17 @@
--- Blox Fruits quest UI shim for Banana Hub (and similar hubs).
---
--- Current Blox Fruits clients render the active quest under
--- PlayerGui.HUDRoot.Root.HUD.CoreSafeArea.QuestWindow, but Banana Hub's
--- quest detection reads the legacy paths PlayerGui.Main.Quest and
--- PlayerGui.TrackedQuestFrame, which no longer exist. The autofarm loop
--- therefore never sees the taken quest, never targets the mobs, and sits
--- at the quest NPC re-issuing StartQuest forever (works on no executor
--- with the current game UI; the hub was written against the old paths).
---
--- This shim recreates those legacy objects in PlayerGui and mirrors the
--- real QuestWindow's visibility/title into them a few times per second.
--- Run it BEFORE loading the hub. It is idempotent and client-local only:
--- it creates only missing instances and never touches existing game GUI.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 local Players = game:GetService("Players")
 local player = Players.LocalPlayer
@@ -63,13 +63,13 @@ local function ensureChild(parent, className, name)
     return child
 end
 
--- Marker so re-running the shim is a no-op (checked above via pg).
+
 local marker = Instance.new("Frame")
 marker.Name = "__aurion_quest_shim"
 marker.Visible = false
 marker.Parent = pg
 
--- Legacy Main.Quest hierarchy: Quest > Container > QuestTitle > Title
+
 local main = pg:FindFirstChild("Main")
 if not main then
     main = Instance.new("ScreenGui")
@@ -82,7 +82,7 @@ local container = ensureChild(quest, "Frame", "Container")
 local questTitle = ensureChild(container, "Frame", "QuestTitle")
 local titleLabel = ensureChild(questTitle, "TextLabel", "Title")
 
--- Legacy TrackedQuestFrame: ScreenGui > Frame > header > textLabel
+
 local tracked = pg:FindFirstChild("TrackedQuestFrame")
 if not tracked then
     tracked = Instance.new("ScreenGui")

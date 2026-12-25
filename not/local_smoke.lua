@@ -1,6 +1,6 @@
--- Deterministic local smoke suite. No network access, no external downloads.
--- Run in the executor UI or via: python not/ci_smoke.py --live
--- Writes orion_smoke_result.json into the Orion workspace.
+
+
+
 
 local HttpService = game:GetService("HttpService")
 

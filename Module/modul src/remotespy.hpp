@@ -49,12 +49,12 @@ void SetRemoteBlocked(uint64_t id, bool blocked);
 void SetRemoteIgnored(uint64_t id, bool ignored);
 void SetPaused(bool paused);
 bool IsPaused();
-// Remote Spy is off by default; hooks are only installed and calls only
-// recorded while the user explicitly enables it.
+
+
 void SetEnabled(bool enabled);
 bool IsEnabled();
 std::string FormatCallForCopy(const CallInfo& call);
 std::string GenerateCode(const CallInfo& call);
 std::string BuildHtml();
 void RequestExecute(const std::string& code);
-} // namespace RemoteSpy
+}

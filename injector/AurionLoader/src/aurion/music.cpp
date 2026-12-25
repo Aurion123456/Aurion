@@ -15,7 +15,7 @@ namespace
 {
 constexpr int kSampleRate = 22050;
 constexpr int kSeconds = 4;
-constexpr DWORD kAlias = 0; // alias is aurionbg
+constexpr DWORD kAlias = 0;
 constexpr const wchar_t* kAliasName = L"aurionbg";
 
 bool g_open = false;
@@ -49,8 +49,8 @@ void WriteLe32(std::string& out, uint32_t value)
     out.push_back(static_cast<char>((value >> 24) & 0xFF));
 }
 
-// Seamless loop: every partial completes an integer number of cycles across
-// four seconds, and the slow envelope has one full period over the same span.
+
+
 bool EnsureAmbienceFile()
 {
     const std::filesystem::path path(AmbiencePath());
@@ -69,8 +69,8 @@ bool EnsureAmbienceFile()
     WriteLe32(wav, 36 + dataBytes);
     wav += "WAVEfmt ";
     WriteLe32(wav, 16);
-    WriteLe16(wav, 1); // PCM
-    WriteLe16(wav, 1); // mono
+    WriteLe16(wav, 1);
+    WriteLe16(wav, 1);
     WriteLe32(wav, kSampleRate);
     WriteLe32(wav, kSampleRate * 2);
     WriteLe16(wav, 2);
@@ -84,10 +84,10 @@ bool EnsureAmbienceFile()
         const double t = static_cast<double>(i) / static_cast<double>(kSampleRate);
         const double env = 0.55 + 0.45 * std::sin(twoPi * 0.25 * t - 1.2);
         double sample = 0.0;
-        sample += 0.50 * std::sin(twoPi * 220.0 * t);   // 880 cycles
-        sample += 0.32 * std::sin(twoPi * 277.0 * t);   // 1108 cycles
-        sample += 0.22 * std::sin(twoPi * 330.0 * t);   // 1320 cycles
-        sample += 0.14 * std::sin(twoPi * 440.0 * t);   // detuned shimmer
+        sample += 0.50 * std::sin(twoPi * 220.0 * t);
+        sample += 0.32 * std::sin(twoPi * 277.0 * t);
+        sample += 0.22 * std::sin(twoPi * 330.0 * t);
+        sample += 0.14 * std::sin(twoPi * 440.0 * t);
         sample *= 0.085 * env;
         const int value = static_cast<int>(std::lround(sample * 32767.0));
         const uint16_t pcm = static_cast<uint16_t>(value < 0 ? value + 65536 : value);
@@ -139,7 +139,7 @@ bool OpenAlias()
     ApplyVolume();
     return true;
 }
-} // namespace
+}
 
 void Refresh(bool enabled, int volume, bool muteWhenUnfocused, bool windowFocused)
 {
@@ -192,4 +192,4 @@ void Shutdown()
     g_enabled = false;
     g_hasApplied = false;
 }
-} // namespace AurionMusic
+}

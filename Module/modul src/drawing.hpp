@@ -38,7 +38,7 @@ struct Object
     bool destroyed = false;
     bool streamproof = false;
     float r = 1.0f, g = 1.0f, b = 1.0f;
-    // 0 = fully opaque, 1 = fully transparent (sUNC semantics).
+
     float transparency = 0.0f;
     float thickness = 1.0f;
     int zindex = 0;
@@ -54,7 +54,7 @@ struct Object
     float outR = 0.0f, outG = 0.0f, outB = 0.0f;
     float posX = 0.0f, posY = 0.0f;
     int font = 0;
-    // Set by assigning a DrawFont to Text.Font; wins over `font` when set.
+
     ImFont* customFont = nullptr;
     float customFontSize = 0.0f;
     float textBoundsX = 0.0f, textBoundsY = 0.0f;
@@ -80,13 +80,13 @@ struct Object
     int texH = 0;
     bool texDirty = false;
 
-    // Drawing.new("Font") payload (Potassium compatibility).
+
     std::string fontData;
     float fontPixelSize = 24.0f;
     ImFont* drawingFont = nullptr;
     bool fontDirty = false;
 
-    // Drawing.new("Shader") payload (Potassium compatibility).
+
     std::string shaderVertex;
     std::string shaderPixel;
     std::vector<uint8_t> shaderVS;
@@ -98,7 +98,7 @@ struct Object
     bool shaderHasRect = false;
     float shaderPosX = 0.0f, shaderPosY = 0.0f;
     float shaderSizeX = 0.0f, shaderSizeY = 0.0f;
-    // Source font drawing id for Text.Font readback.
+
     std::uint64_t fontSourceId = 0;
 };
 
@@ -120,9 +120,9 @@ extern float g_dpiScale;
 
 extern ImFont* g_Fonts[4];
 
-// Guards the ImGui font atlas. The render thread holds it shared for the whole
-// ImGui frame (ImGui_ImplDX11_NewFrame .. RenderDrawData); DrawFont.Register
-// takes it exclusively to add a font and rebuild the atlas.
+
+
+
 extern std::shared_mutex g_fontMutex;
 
 struct PendingImage
@@ -133,8 +133,8 @@ struct PendingImage
 extern std::mutex g_pendingMutex;
 extern std::vector<PendingImage> g_pending;
 
-// Textures are created by the renderer but may be detached from the Lua
-// thread; releases are deferred to the render thread.
+
+
 extern std::mutex g_releaseMutex;
 extern std::vector<void*> g_pendingReleases;
 
@@ -149,20 +149,20 @@ struct UdataPayload
 
 static int funcnameinc = 0;
 
-// Public interface
+
 bool ImGuiReady();
 void PushVector2(lua_State* L, float x, float y);
 void ClearAll();
 void DrainPendingImages();
 void PushPendingImage(std::uint64_t id, std::string bytes);
-// True while any Drawing object exists or a pending upload/release still has
-// to be drained on the render thread. Used by the renderer to take its idle
-// fast path when nothing can possibly draw.
+
+
+
 bool HasActiveWork();
 void RenderAll(ImDrawList* dl);
 void RenderShaders(void* device, void* context, int width, int height, float time);
 
-// Lua-facing functions
+
 int L_New(lua_State* L);
 int L_Destroy(lua_State* L);
 int L_ToString(lua_State* L);
@@ -175,4 +175,4 @@ int L_SetRenderProperty(lua_State* L);
 
 void ResetLibraryState();
 void register_lib(lua_State* L);
-} // namespace Drawing
+}

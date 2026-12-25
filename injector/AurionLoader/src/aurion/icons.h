@@ -1,4 +1,4 @@
-// Vector icon set drawn with Direct2D geometry (24x24 viewbox).
+
 #pragma once
 #include "gfx.h"
 

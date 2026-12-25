@@ -88,7 +88,7 @@ static bool load_raw_pe(const std::vector<std::uint8_t>& raw, std::uint64_t new_
         }
     }
 
-    // Apply DIR64 relocations
+
     const std::int64_t delta = static_cast<std::int64_t>(new_base - out.orig_base);
     const auto& rel = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_BASERELOC];
     if (delta != 0 && rel.VirtualAddress != 0 && rel.Size >= sizeof(IMAGE_BASE_RELOCATION)) {
@@ -116,7 +116,7 @@ static bool load_raw_pe(const std::vector<std::uint8_t>& raw, std::uint64_t new_
         }
     }
 
-    // Read TLS callbacks (already relocated by DIR64 pass above!)
+
     const auto& tls_dd = nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_TLS];
     if (tls_dd.VirtualAddress != 0 && tls_dd.VirtualAddress + sizeof(IMAGE_TLS_DIRECTORY64) <= out.size_of_image) {
         IMAGE_TLS_DIRECTORY64 tls{};
@@ -260,7 +260,7 @@ static bool dispatch_dll_seh(uc_engine* uc,
     for (int depth = 0; depth < 16; ++depth) {
         const auto* rf = find_rf(cur_rva);
         if (!rf || rf->UnwindInfoAddress + 4 > img.size()) {
-            // Leaf function: return address is at [cur_rsp]
+
             std::uint64_t ret_va = 0;
             if (uc_mem_read(uc, cur_rsp, &ret_va, 8) != UC_ERR_OK) return false;
             if (ret_va < kDllBase || ret_va >= kDllBase + img.size()) return false;
@@ -517,7 +517,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
     }
     if (idx >= st->stubs.size()) return;
     if (from_sys_dll && !from_ntdll_stub) {
-        std::uint64_t ret_ip = addr + 5; // points to C3 (ret)
+        std::uint64_t ret_ip = addr + 5;
         uc_reg_write(uc, UC_X86_REG_RIP, &ret_ip);
     }
     const std::string fn = st->stubs[idx].name;
@@ -530,7 +530,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
     uc_reg_read(uc, UC_X86_REG_R9, &r9);
     uc_reg_read(uc, UC_X86_REG_RSP, &rsp);
     if (g_log_after_winsta && fn != "HeapAlloc" && fn != "HeapFree" && fn != "RtlAllocateHeap" && fn != "RtlFreeHeap") {
-        // quiet for speed; unhandled stubs still log below
+
     }
 
     auto arg5 = [&]() -> std::uint64_t {
@@ -667,7 +667,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
                     ret = nb;
                     if (m == "winsta.dll") g_log_after_winsta = true;
                 } else {
-                    st->last_error = 126; // ERROR_MOD_NOT_FOUND
+                    st->last_error = 126;
                     ret = 0;
                 }
             }
@@ -789,7 +789,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
     } else if (fn == "GetStdHandle") {
         ret = 0x100;
     } else if (fn == "GetFileType") {
-        ret = 2; // FILE_TYPE_CHAR
+        ret = 2;
     } else if (fn == "GetACP" || fn == "GetOEMCP" || fn == "GetConsoleOutputCP") {
         ret = 65001;
     } else if (fn == "IsValidCodePage") {
@@ -801,7 +801,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
         }
         ret = 1;
     } else if (fn == "MultiByteToWideChar") {
-        // rcx=cp, rdx=flags, r8=src, r9=srclen, arg5=dst, arg6=dstlen
+
         std::uint64_t dst = arg5(), dstlen = 0;
         uc_mem_read(uc, rsp + 0x30, &dstlen, 8);
         std::string s = read_cstr(uc, r8, (static_cast<std::int64_t>(r9) < 0) ? 512 : static_cast<std::size_t>(r9));
@@ -837,14 +837,14 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
         if (rdx != 0) uc_mem_write(uc, rdx, &base, 8);
         ret = base;
     } else if (fn == "memset") {
-        // rcx=dst, rdx=val, r8=size
+
         if (rcx != 0 && r8 > 0 && r8 <= 0x4000000ULL) {
             std::vector<std::uint8_t> buf(static_cast<std::size_t>(r8), static_cast<std::uint8_t>(rdx & 0xFF));
             uc_mem_write(uc, rcx, buf.data(), buf.size());
         }
         ret = rcx;
     } else if (fn == "memcpy" || fn == "memmove") {
-        // rcx=dst, rdx=src, r8=size
+
         if (rcx != 0 && rdx != 0 && r8 > 0 && r8 <= 0x4000000ULL) {
             std::vector<std::uint8_t> buf(static_cast<std::size_t>(r8));
             uc_mem_read(uc, rdx, buf.data(), buf.size());
@@ -852,7 +852,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
         }
         ret = rcx;
     } else if (fn == "NtAllocateVirtualMemory") {
-        // rcx=proc, rdx=*base, r8=zero, r9=*size
+
         std::uint64_t req_sz = 0;
         if (r9 != 0) uc_mem_read(uc, r9, &req_sz, 8);
         std::uint64_t base = emu_alloc(*st, req_sz ? req_sz : 0x1000, true);
@@ -861,7 +861,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
             std::uint64_t aligned = (req_sz + 0xFFFULL) & ~0xFFFULL;
             uc_mem_write(uc, r9, &aligned, 8);
         }
-        ret = 0; // STATUS_SUCCESS
+        ret = 0;
     } else if (fn == "NtProtectVirtualMemory") {
         std::uint64_t old_p = 0x20;
         std::uint64_t out_ptr = arg5();
@@ -870,7 +870,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
     } else if (fn == "NtFreeVirtualMemory") {
         ret = 0;
     } else if (fn == "NtQuerySystemInformation" || fn == "NtQueryVirtualMemory" || fn == "NtQueryInformationProcess") {
-        ret = 0xC0000002ULL; // STATUS_NOT_IMPLEMENTED (safe fallback for queries unless needed)
+        ret = 0xC0000002ULL;
     } else if (fn == "ExitProcess" || fn == "TerminateProcess" || fn == "NtTerminateProcess" || fn == "RaiseException") {
         std::cout << "[!] Stub " << fn << " called (code=0x" << std::hex << rcx << std::dec << "), stopping.\n";
         uc_emu_stop(uc);
@@ -883,7 +883,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
         std::cout << std::dec << "\n";
         ret = 0;
     } else if (fn == "RtlLookupFunctionEntry") {
-        // rcx=ControlPc, rdx=*ImageBase, r8=HistoryTable
+
         std::uint64_t mod_base = 0;
         for (const auto& kv : st->mod_bases) {
             if (rcx >= kv.first && rcx < kv.first + 0x2000000ULL) {
@@ -895,7 +895,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
         if (mod_base == 0 && rcx >= kExeBase && rcx < kExeBase + 0xB000000ULL) mod_base = kExeBase;
         if (rdx != 0) uc_mem_write(uc, rdx, &mod_base, 8);
         if (mod_base != 0) {
-            // Return a valid dummy RUNTIME_FUNCTION inside mod_base (.rdata / scratch)
+
             static thread_local std::unordered_map<std::uint64_t, std::uint64_t> rf_cache;
             std::uint64_t& rf_va = rf_cache[mod_base];
             if (rf_va == 0) {
@@ -904,7 +904,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
                 std::uint32_t rva = static_cast<std::uint32_t>(rcx - mod_base);
                 rf[0] = (rva > 0x100) ? (rva - 0x10) : rva;
                 rf[1] = rva + 0x40;
-                rf[2] = 0; // UnwindData RVA (or 0)
+                rf[2] = 0;
                 uc_mem_write(uc, rf_va, rf, sizeof(rf));
             }
             ret = rf_va;
@@ -922,7 +922,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
         if (rdx != 0) uc_mem_write(uc, rdx, &sz, 4);
         ret = 0;
     } else if (fn == "EnumDisplayDevicesW") {
-        // rcx=lpDevice, rdx=iDevNum, r8=lpDisplayDevice, r9=dwFlags
+
         if (rdx == 0 && r8 != 0) {
             DISPLAY_DEVICEW dd{};
             std::uint32_t cb = 0;
@@ -930,7 +930,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
             dd.cb = cb ? cb : sizeof(DISPLAY_DEVICEW);
             wcscpy_s(dd.DeviceName, L"\\\\.\\DISPLAY1");
             wcscpy_s(dd.DeviceString, L"NVIDIA GeForce RTX 3060");
-            dd.StateFlags = 0x5; // DISPLAY_DEVICE_ATTACHED_TO_DESKTOP | DISPLAY_DEVICE_PRIMARY_DEVICE
+            dd.StateFlags = 0x5;
             wcscpy_s(dd.DeviceID, L"PCI\\VEN_10DE&DEV_2504&SUBSYS_00000000&REV_A1");
             const std::size_t wlen = std::min<std::size_t>(dd.cb, sizeof(DISPLAY_DEVICEW));
             uc_mem_write(uc, r8, &dd, wlen);
@@ -941,7 +941,7 @@ static void hook_stub_cb(uc_engine* uc, std::uint64_t addr, std::uint32_t, void*
     } else if (fn == "LdrAddRefDll") {
         ret = 0;
     } else if (fn == "LdrResSearchResource") {
-        // rcx=DllHandle, rdx=ResourcePath, r8=PathLen, r9=Flags, [rsp+0x28]=*Resource, [rsp+0x30]=*Size
+
         static std::uint64_t ntdll_ver_va = 0;
         static std::uint32_t ntdll_ver_sz = 0;
         if (ntdll_ver_va == 0) {
@@ -1112,7 +1112,7 @@ static void hook_kued_write_cb(uc_engine* uc, uc_mem_type, std::uint64_t addr, i
     auto* st = reinterpret_cast<EmuState*>(ud);
     std::cout << "[KUED PATCH] addr=0x" << std::hex << addr << " size=" << std::dec << size
               << " val=0x" << std::hex << value << std::dec << "\n";
-    // Check if jmp [rip+0] or mov rax, imm64; jmp rax was written at ntdll_kued_va
+
     std::uint8_t b[16]{};
     uc_mem_read(uc, st->ntdll_kued_va, b, 16);
     if (b[0] == 0xFF && b[1] == 0x25) {
@@ -1135,7 +1135,7 @@ static void hook_cpuid_cb(uc_engine* uc, void*) {
     } else {
         __cpuidex(cpu, static_cast<int>(leaf), static_cast<int>(subleaf));
         if (leaf == 1) {
-            cpu[2] &= ~(1 << 31); // Clear HypervisorPresent bit
+            cpu[2] &= ~(1 << 31);
         }
     }
     std::uint64_t r_eax = static_cast<std::uint32_t>(cpu[0]);
@@ -1191,7 +1191,7 @@ static void hook_intr_cb(uc_engine* uc, std::uint32_t intno, void* ud) {
         if (uc_mem_read(uc, rip, op4, 4) == UC_ERR_OK && op4[0] == 0x8E && op4[2] == 0x0F && op4[3] == 0xA2) {
             std::uint64_t ef = 0;
             uc_reg_read(uc, UC_X86_REG_EFLAGS, &ef);
-            ef &= ~0x100ULL; // clear TF
+            ef &= ~0x100ULL;
             uc_reg_write(uc, UC_X86_REG_EFLAGS, &ef);
             hook_cpuid_cb(uc, nullptr);
             st->resume_rip = rip + 4ULL;
@@ -1206,7 +1206,7 @@ static void hook_intr_cb(uc_engine* uc, std::uint32_t intno, void* ud) {
             if (intno == 3 && st->dll_int3_seh_dst != 0 &&
                 op4[0] == 0xCC && op4[1] == 0x90 && op4[2] == 0x58 && op4[3] == 0xC3) {
                 std::uint64_t new_rsp = rsp + 16;
-                std::uint64_t ex_code = 0x80000003ULL; // EXCEPTION_BREAKPOINT
+                std::uint64_t ex_code = 0x80000003ULL;
                 uc_reg_write(uc, UC_X86_REG_RSP, &new_rsp);
                 uc_reg_write(uc, UC_X86_REG_RAX, &ex_code);
                 st->resume_rip = kDllBase + st->dll_int3_seh_dst;
@@ -1218,7 +1218,7 @@ static void hook_intr_cb(uc_engine* uc, std::uint32_t intno, void* ud) {
             }
             if (st->dll_ss_int3_dst != 0 && op4[1] == 0x8E && op4[2] == 0x15) {
                 std::uint64_t new_rsp = rsp + 8;
-                std::uint64_t ex_code = 0x80000003ULL; // EXCEPTION_BREAKPOINT
+                std::uint64_t ex_code = 0x80000003ULL;
                 uc_reg_write(uc, UC_X86_REG_RSP, &new_rsp);
                 uc_reg_write(uc, UC_X86_REG_RAX, &ex_code);
                 st->resume_rip = kDllBase + st->dll_ss_int3_dst;
@@ -1317,7 +1317,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                   << " rip=0x" << rip << std::dec << "\n";
     }
 
-    std::uint64_t ret = 0xC0000002ULL; // STATUS_NOT_IMPLEMENTED
+    std::uint64_t ret = 0xC0000002ULL;
     if (fn == "NtAllocateVirtualMemory" || fn == "ZwAllocateVirtualMemory") {
         std::uint64_t req_sz = 0;
         if (r9 != 0) uc_mem_read(uc, r9, &req_sz, 8);
@@ -1361,9 +1361,9 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         ret = 0;
     } else if (fn == "NtSetInformationThread" || fn == "ZwSetInformationThread") {
         if (r10 == ~0ULL) {
-            ret = 0xC0000024ULL; // STATUS_OBJECT_TYPE_MISMATCH
+            ret = 0xC0000024ULL;
         } else if (rdx == 0x11 && (r8 != 0 || r9 != 0)) {
-            ret = 0xC0000004ULL; // STATUS_INFO_LENGTH_MISMATCH
+            ret = 0xC0000004ULL;
         } else {
             if (rdx == 0x11) st->thread_hidden = true;
             ret = 0;
@@ -1382,7 +1382,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
     } else if (fn == "NtQueryInformationThread" || fn == "ZwQueryInformationThread") {
         std::uint64_t ret_len_ptr = 0;
         uc_mem_read(uc, rsp + 0x28, &ret_len_ptr, 8);
-        if (rdx == 0x11) { // ThreadHideFromDebugger
+        if (rdx == 0x11) {
             if (r9 < 1 || r8 == 0) {
                 ret = 0xC0000004ULL;
             } else {
@@ -1392,13 +1392,13 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 if (ret_len_ptr != 0) uc_mem_write(uc, ret_len_ptr, &wrote, 4);
                 ret = 0;
             }
-        } else if (rdx == 9 && r8 != 0 && r9 >= 8) { // ThreadQuerySetWin32StartAddress
+        } else if (rdx == 9 && r8 != 0 && r9 >= 8) {
             std::uint64_t start_va = kExeBase + 0x1000;
             uc_mem_write(uc, r8, &start_va, 8);
             std::uint32_t wrote = 8;
             if (ret_len_ptr != 0) uc_mem_write(uc, ret_len_ptr, &wrote, 4);
             ret = 0;
-        } else if (rdx == 0 && r8 != 0 && r9 >= 48) { // ThreadBasicInformation
+        } else if (rdx == 0 && r8 != 0 && r9 >= 48) {
             std::uint64_t tbi[6]{};
             tbi[1] = kTebBase;
             tbi[2] = 0x1234;
@@ -1425,7 +1425,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         if (r10 == 76 && rdx != 0 && r8 >= 0x10) {
             std::uint32_t hdr[4]{};
             uc_mem_read(uc, rdx, hdr, sizeof(hdr));
-            if (hdr[0] == 0x41435049 && hdr[1] == 0) { // ACPI Enumerate -> only 1 table ('FACP') for speed
+            if (hdr[0] == 0x41435049 && hdr[1] == 0) {
                 const std::uint32_t need = 0x14;
                 if (r8 < need) {
                     hdr[3] = 4;
@@ -1435,7 +1435,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 } else {
                     hdr[3] = 4;
                     uc_mem_write(uc, rdx, hdr, sizeof(hdr));
-                    std::uint32_t tid = 0x50434146U; // 'FACP'
+                    std::uint32_t tid = 0x50434146U;
                     uc_mem_write(uc, rdx + 0x10, &tid, 4);
                     if (r9 != 0) uc_mem_write(uc, r9, &need, 4);
                     ret = 0;
@@ -1451,18 +1451,18 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 if (r9 != 0) uc_mem_write(uc, r9, &ret_len, 4);
                 ret = static_cast<std::uint32_t>(st_nt);
             }
-        } else if (r10 == 35) { // SystemKernelDebuggerInformation
+        } else if (r10 == 35) {
             const std::uint32_t need = 2;
             if (r8 < need || rdx == 0) {
                 if (r9 != 0) uc_mem_write(uc, r9, &need, 4);
                 ret = 0xC0000004ULL;
             } else {
-                const std::uint8_t kd[2] = {0, 1}; // KernelDebuggerEnabled=0, KernelDebuggerNotPresent=1
+                const std::uint8_t kd[2] = {0, 1};
                 uc_mem_write(uc, rdx, kd, 2);
                 if (r9 != 0) uc_mem_write(uc, r9, &need, 4);
                 ret = 0;
             }
-        } else if (r10 == 57) { // SystemExtendedProcessInformation
+        } else if (r10 == 57) {
             const std::uint32_t need = 0x180;
             if (r8 < need || rdx == 0) {
                 if (r9 != 0) uc_mem_write(uc, r9, &need, 4);
@@ -1473,21 +1473,21 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 std::memcpy(spi.data() + 0x04, &nthr, 4);
                 std::uint64_t pid = 0x1234, tid = 0x5678;
                 std::memcpy(spi.data() + 0x50, &pid, 8);
-                // SYSTEM_EXTENDED_THREAD_INFORMATION at +0x100
+
                 std::uint64_t start_va = kExeBase + 0x1000;
                 std::uint64_t stk_top = kStackBase + 0x100000ULL, stk_lim = kStackBase, teb_va = kTebBase;
-                std::memcpy(spi.data() + 0x130, &start_va, 8); // StartAddress
-                std::memcpy(spi.data() + 0x138, &pid, 8);      // ClientId.UniqueProcess
-                std::memcpy(spi.data() + 0x140, &tid, 8);      // ClientId.UniqueThread
-                std::memcpy(spi.data() + 0x150, &stk_top, 8);  // StackBase
-                std::memcpy(spi.data() + 0x158, &stk_lim, 8);  // StackLimit
-                std::memcpy(spi.data() + 0x160, &start_va, 8); // Win32StartAddress
-                std::memcpy(spi.data() + 0x168, &teb_va, 8);   // TebBase
+                std::memcpy(spi.data() + 0x130, &start_va, 8);
+                std::memcpy(spi.data() + 0x138, &pid, 8);
+                std::memcpy(spi.data() + 0x140, &tid, 8);
+                std::memcpy(spi.data() + 0x150, &stk_top, 8);
+                std::memcpy(spi.data() + 0x158, &stk_lim, 8);
+                std::memcpy(spi.data() + 0x160, &start_va, 8);
+                std::memcpy(spi.data() + 0x168, &teb_va, 8);
                 uc_mem_write(uc, rdx, spi.data(), spi.size());
                 if (r9 != 0) uc_mem_write(uc, r9, &need, 4);
                 ret = 0;
             }
-        } else if (r10 == 77) { // SystemModuleInformationEx
+        } else if (r10 == 77) {
             using NtQsiFn = LONG(NTAPI*)(ULONG, PVOID, ULONG, PULONG);
             static auto real_ntqsi = reinterpret_cast<NtQsiFn>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "NtQuerySystemInformation"));
             std::vector<std::uint8_t> buf(static_cast<std::size_t>(std::max<std::uint64_t>(r8, 8)), 0);
@@ -1497,7 +1497,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             if (r9 != 0) uc_mem_write(uc, r9, &ret_len, 4);
             ret = static_cast<std::uint32_t>(st_nt);
         } else if (r10 == 103 && rdx != 0 && r8 >= 8) {
-            std::uint32_t ci[2] = {8, 1}; // Length=8, CODEINTEGRITY_OPTION_ENABLED=1
+            std::uint32_t ci[2] = {8, 1};
             uc_mem_write(uc, rdx, ci, sizeof(ci));
             std::uint32_t wrote = 8;
             if (r9 != 0) uc_mem_write(uc, r9, &wrote, 4);
@@ -1505,7 +1505,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         } else if (r8 == 0 || rdx == 0) {
             std::uint32_t need = 0x40;
             if (r9 != 0) uc_mem_write(uc, r9, &need, 4);
-            ret = 0xC0000004ULL; // STATUS_INFO_LENGTH_MISMATCH
+            ret = 0xC0000004ULL;
         } else {
             const std::size_t zs = std::min<std::size_t>(static_cast<std::size_t>(r8), 0x10000);
             std::vector<std::uint8_t> z(zs, 0);
@@ -1534,10 +1534,10 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         std::uint32_t need = (rdx == 1) ? 0x20U : 4U;
         if (r9 < need || r8 == 0) {
             if (ret_len_ptr != 0) uc_mem_write(uc, ret_len_ptr, &need, 4);
-            ret = 0xC0000023ULL; // STATUS_BUFFER_TOO_SMALL
+            ret = 0xC0000023ULL;
         } else {
             std::vector<std::uint8_t> z(std::min<std::size_t>(static_cast<std::size_t>(r9), 0x1000), 0);
-            if (rdx == 1 && z.size() >= 0x20) { // TokenUser
+            if (rdx == 1 && z.size() >= 0x20) {
                 std::uint64_t sid_ptr = r8 + 0x10;
                 std::memcpy(z.data(), &sid_ptr, 8);
                 const std::uint8_t sid[12] = {0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05, 0x12, 0x00, 0x00, 0x00};
@@ -1616,7 +1616,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
     } else if (fn == "NtUnmapViewOfSection" || fn == "ZwUnmapViewOfSection") {
         ret = 0;
     } else if (fn == "NtOpenMutant" || fn == "ZwOpenMutant") {
-        ret = 0xC0000034ULL; // STATUS_OBJECT_NAME_NOT_FOUND
+        ret = 0xC0000034ULL;
     } else if (fn == "NtCreateMutant" || fn == "ZwCreateMutant") {
         static std::uint64_t next_mut = 0x500;
         std::uint64_t h = next_mut++;
@@ -1637,7 +1637,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         std::cout << "[SYSCALL] " << fn << "(start=0x" << std::hex << start_routine
                   << ", arg=0x" << arg << ", flags=0x" << flags << ") -> h=0x" << h << std::dec << "\n";
     } else if (fn == "NtSystemDebugControl" || fn == "ZwSystemDebugControl") {
-        ret = 0xC0000354ULL; // STATUS_DEBUGGER_INACTIVE
+        ret = 0xC0000354ULL;
     } else if (fn == "NtOpenFile" || fn == "ZwOpenFile") {
         std::uint64_t ustr = 0, buf = 0;
         std::uint16_t len = 0;
@@ -1664,7 +1664,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             g_trace_blocks = true;
             ret = 0;
         } else {
-            ret = 0xC0000034ULL; // STATUS_OBJECT_NAME_NOT_FOUND
+            ret = 0xC0000034ULL;
         }
     } else if (fn == "NtCreateFile" || fn == "ZwCreateFile") {
         std::uint64_t ustr = 0, buf = 0;
@@ -1710,7 +1710,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 st->owned_sec_bufs.push_back(std::move(raw));
                 st->file_data[h] = &st->owned_sec_bufs.back();
             } else if (lp.rfind("\\system32\\", 0) == 0 || lp.rfind("\\systemroot\\", 0) == 0) {
-                ret = 0xC0000034ULL; // STATUS_OBJECT_NAME_NOT_FOUND
+                ret = 0xC0000034ULL;
             }
         }
         if (ret == 0xC0000034ULL) {
@@ -1718,7 +1718,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         } else {
             if (r10 != 0) uc_mem_write(uc, r10, &h, 8);
             if (r9 != 0) {
-                std::uint64_t iosb[2] = {0, 1}; // STATUS_SUCCESS, FILE_OPENED
+                std::uint64_t iosb[2] = {0, 1};
                 uc_mem_write(uc, r9, iosb, sizeof(iosb));
             }
             ret = 0;
@@ -1738,13 +1738,13 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         }
         auto fit = st->file_data.find(r10);
         if (fit == st->file_data.end() || !fit->second) {
-            ret = 0xC0000008ULL; // STATUS_INVALID_HANDLE
+            ret = 0xC0000008ULL;
         } else if (static_cast<std::size_t>(off) >= fit->second->size()) {
             if (iosb_ptr != 0) {
                 std::uint64_t iosb[2] = {0xC0000011ULL, 0};
                 uc_mem_write(uc, iosb_ptr, iosb, sizeof(iosb));
             }
-            ret = 0xC0000011ULL; // STATUS_END_OF_FILE
+            ret = 0xC0000011ULL;
         } else {
             const std::size_t avail = fit->second->size() - static_cast<std::size_t>(off);
             const std::size_t to_read = std::min<std::size_t>(avail, req_len);
@@ -1761,11 +1761,11 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
     } else if (fn == "NtQueryObject" || fn == "ZwQueryObject") {
         std::uint64_t ret_len_ptr = 0;
         uc_mem_read(uc, rsp + 0x28, &ret_len_ptr, 8);
-        if (rdx == 0 && r8 != 0 && r9 >= 56) { // ObjectBasicInformation
+        if (rdx == 0 && r8 != 0 && r9 >= 56) {
             std::uint32_t obi[14]{};
-            obi[1] = 0x001F0001U; // GrantedAccess
-            obi[2] = 1;           // HandleCount
-            obi[3] = 2;           // PointerCount
+            obi[1] = 0x001F0001U;
+            obi[2] = 1;
+            obi[3] = 2;
             uc_mem_write(uc, r8, obi, sizeof(obi));
             std::uint32_t wrote = 56;
             if (ret_len_ptr != 0) uc_mem_write(uc, ret_len_ptr, &wrote, 4);
@@ -1802,7 +1802,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         if (it_fs != st->file_sizes.end() && it_fs->second > 0) fsz = it_fs->second;
         std::cout << "[ZwQueryInformationFile] h=0x" << std::hex << r10 << " cls=" << std::dec << cls
                   << " len=" << r9 << " fsz=0x" << std::hex << fsz << std::dec << "\n";
-        if (cls == 5 && r8 != 0 && r9 >= 24) { // FileStandardInformation
+        if (cls == 5 && r8 != 0 && r9 >= 24) {
             struct Fsi {
                 std::uint64_t AllocationSize;
                 std::uint64_t EndOfFile;
@@ -1817,12 +1817,12 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             uc_mem_write(uc, r8, &fsi, sizeof(fsi));
             if (rdx != 0) { std::uint64_t iosb[2] = {0, sizeof(fsi)}; uc_mem_write(uc, rdx, iosb, sizeof(iosb)); }
             ret = 0;
-        } else if (cls == 6 && r8 != 0 && r9 >= 8) { // FileInternalInformation
+        } else if (cls == 6 && r8 != 0 && r9 >= 8) {
             std::uint64_t idx = 0x10000ULL + r10;
             uc_mem_write(uc, r8, &idx, 8);
             if (rdx != 0) { std::uint64_t iosb[2] = {0, 8}; uc_mem_write(uc, rdx, iosb, sizeof(iosb)); }
             ret = 0;
-        } else if (cls == 14 && r8 != 0 && r9 >= 8) { // FilePositionInformation
+        } else if (cls == 14 && r8 != 0 && r9 >= 8) {
             std::uint64_t pos = 0;
             uc_mem_write(uc, r8, &pos, 8);
             if (rdx != 0) { std::uint64_t iosb[2] = {0, 8}; uc_mem_write(uc, rdx, iosb, sizeof(iosb)); }
@@ -1834,7 +1834,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         std::uint32_t ioctl = 0;
         uc_mem_read(uc, rsp + 0x30, &ioctl, 4);
         std::cout << "[ZwFsControlFile] h=0x" << std::hex << r10 << " ioctl=0x" << ioctl << std::dec << "\n";
-        ret = 0xC0000010ULL; // STATUS_INVALID_DEVICE_REQUEST
+        ret = 0xC0000010ULL;
     } else if (fn == "NtOpenSection" || fn == "ZwOpenSection") {
         std::uint64_t ustr = 0, buf = 0;
         std::uint16_t len = 0;
@@ -1878,19 +1878,19 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 ret = 0xC0000034ULL;
             }
         } else {
-            ret = 0xC0000034ULL; // STATUS_OBJECT_NAME_NOT_FOUND
+            ret = 0xC0000034ULL;
         }
     } else if (fn == "NtQuerySection" || fn == "ZwQuerySection") {
         std::uint64_t rlen_ptr = 0;
         uc_mem_read(uc, rsp + 0x28, &rlen_ptr, 8);
         auto sit = st->sections.find(r10);
         const std::uint64_t sz = (sit != st->sections.end()) ? sit->second : 0x40000ULL;
-        if (rdx == 0 && r8 != 0 && r9 >= 24) { // SectionBasicInformation
+        if (rdx == 0 && r8 != 0 && r9 >= 24) {
             std::uint64_t sbi[3] = {0, 0x1000000ULL, sz};
             uc_mem_write(uc, r8, sbi, sizeof(sbi));
             if (rlen_ptr != 0) { std::uint64_t w = 24; uc_mem_write(uc, rlen_ptr, &w, 8); }
             ret = 0;
-        } else if (rdx == 1 && r8 != 0 && r9 >= 0x40) { // SectionImageInformation
+        } else if (rdx == 1 && r8 != 0 && r9 >= 0x40) {
             std::vector<std::uint8_t> sii(static_cast<std::size_t>(r9), 0);
             std::uint64_t xfer = kNtdllBase + 0x1000;
             std::uint32_t subsys = 3;
@@ -1910,7 +1910,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             std::memcpy(sii.data() + 0x20, &subsys, 4);
             std::memcpy(sii.data() + 0x2C, &img_chars, 4);
             std::memcpy(sii.data() + 0x32, &mach, 2);
-            sii[0x34] = 1; // ImageContainsCode
+            sii[0x34] = 1;
             std::memcpy(sii.data() + 0x3C, &fsz, 4);
             uc_mem_write(uc, r8, sii.data(), sii.size());
             if (rlen_ptr != 0) { std::uint64_t w = r9; uc_mem_write(uc, rlen_ptr, &w, 8); }
@@ -1962,7 +1962,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         } else {
             std::uint32_t rlen = 0;
             if (retlen_ptr != 0) uc_mem_write(uc, retlen_ptr, &rlen, 4);
-            ret = 0x8000001AULL; // STATUS_NO_MORE_ENTRIES
+            ret = 0x8000001AULL;
         }
     } else if (fn == "NtOpenKey" || fn == "ZwOpenKey" || fn == "NtOpenKeyEx" || fn == "ZwOpenKeyEx") {
         std::uint64_t ustr = 0, buf = 0;
@@ -2000,10 +2000,10 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             const std::uint32_t need = data_off + sizeof(val);
             if (rlen_ptr != 0) uc_mem_write(uc, rlen_ptr, &need, 4);
             if (r9 == 0 || len < need) {
-                ret = 0xC0000023ULL; // STATUS_BUFFER_TOO_SMALL
+                ret = 0xC0000023ULL;
             } else {
                 std::vector<std::uint8_t> buf(need, 0);
-                std::uint32_t type = 1; // REG_SZ
+                std::uint32_t type = 1;
                 std::uint32_t dlen = sizeof(val);
                 std::memcpy(buf.data() + 4, &type, 4);
                 std::memcpy(buf.data() + 8, &data_off, 4);
@@ -2015,7 +2015,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 ret = 0;
             }
         } else {
-            ret = 0xC0000034ULL; // STATUS_OBJECT_NAME_NOT_FOUND
+            ret = 0xC0000034ULL;
         }
     } else if (fn == "NtConvertBetweenAuxiliaryCounterAndPerformanceCounter" ||
                fn == "ZwConvertBetweenAuxiliaryCounterAndPerformanceCounter") {
@@ -2086,8 +2086,8 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                     mbi.AllocationBase = 0;
                     mbi.AllocationProtect = 0;
                     mbi.RegionSize = 0x10000000ULL;
-                    mbi.State = 0x10000; // MEM_FREE
-                    mbi.Protect = 0x01;  // PAGE_NOACCESS
+                    mbi.State = 0x10000;
+                    mbi.Protect = 0x01;
                     mbi.Type = 0;
                 }
             }
@@ -2097,7 +2097,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 uc_mem_write(uc, retlen_ptr, &rl, 8);
             }
             ret = 0;
-        } else if (r8 == 2) { // MemoryMappedFilenameInformation
+        } else if (r8 == 2) {
             std::wstring dev_path;
             if (rdx >= kDllBase && rdx < kDllBase + st->dll_image_size) {
                 dev_path = L"\\Device\\HarddiskVolume1\\Roblox\\RobloxPlayerBeta.dll";
@@ -2114,14 +2114,14 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 }
             }
             if (dev_path.empty()) {
-                ret = 0xC0000141ULL; // STATUS_INVALID_ADDRESS
+                ret = 0xC0000141ULL;
             } else {
                 const std::uint16_t b_len = static_cast<std::uint16_t>(dev_path.size() * 2);
                 const std::uint16_t b_max = b_len + 2;
                 const std::uint64_t need = 0x10ULL + b_max;
                 if (retlen_ptr != 0) uc_mem_write(uc, retlen_ptr, &need, 8);
                 if (r9 == 0 || len < need) {
-                    ret = 0xC0000004ULL; // STATUS_INFO_LENGTH_MISMATCH
+                    ret = 0xC0000004ULL;
                 } else {
                     std::vector<std::uint8_t> buf(static_cast<std::size_t>(need), 0);
                     const std::uint64_t str_ptr = r9 + 0x10ULL;
@@ -2141,12 +2141,12 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 if (i == 0) {
                     std::cout << "[ZwQueryVirtualMemory] cls=4 cnt=" << cnt << " va[0]=0x" << std::hex << va << std::dec << "\n";
                 }
-                std::uint64_t attrs = 0; // Valid=0 (not faulted into working set)
+                std::uint64_t attrs = 0;
                 uc_mem_write(uc, r9 + i * 16 + 8, &attrs, 8);
             }
             if (retlen_ptr != 0) uc_mem_write(uc, retlen_ptr, &len, 8);
             ret = 0;
-        } else if (r8 == 14 && r9 != 0 && len >= 24) { // MemoryImageInformation
+        } else if (r8 == 14 && r9 != 0 && len >= 24) {
             std::uint64_t img_base = 0, img_sz = 0;
             if (rdx >= kDllBase && rdx < kDllBase + st->dll_image_size) {
                 img_base = kDllBase;
@@ -2165,7 +2165,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
                 }
             }
             if (img_base == 0) {
-                ret = 0xC0000141ULL; // STATUS_INVALID_ADDRESS
+                ret = 0xC0000141ULL;
             } else {
                 std::uint64_t mii[3] = {img_base, img_sz, 0};
                 uc_mem_write(uc, r9, mii, sizeof(mii));
@@ -2179,7 +2179,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             std::cout << "[ZwQueryVirtualMemory] unhandled cls=" << std::dec << r8
                       << " base=0x" << std::hex << rdx << " len=0x" << len
                       << " rip=0x" << rip << std::dec << "\n";
-            ret = 0xC0000004ULL; // STATUS_INFO_LENGTH_MISMATCH
+            ret = 0xC0000004ULL;
         }
     } else if (fn == "NtOpenProcess" || fn == "ZwOpenProcess") {
         std::uint64_t pid = 0;
@@ -2205,15 +2205,15 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
         std::uint32_t need = 0x20;
         if (need_ptr != 0) uc_mem_write(uc, need_ptr, &need, 4);
         if (r8 == 0 || r9 < need) {
-            ret = 0xC0000023ULL; // STATUS_BUFFER_TOO_SMALL
+            ret = 0xC0000023ULL;
         } else {
             std::uint8_t sd[0x20]{};
-            sd[0] = 1; // Revision
-            sd[2] = 0x04; sd[3] = 0x80; // SE_DACL_PRESENT | SE_SELF_RELATIVE
+            sd[0] = 1;
+            sd[2] = 0x04; sd[3] = 0x80;
             std::uint32_t dacl_off = 20;
             std::memcpy(sd + 16, &dacl_off, 4);
-            sd[20] = 2; // AclRevision
-            sd[22] = 8; // AclSize
+            sd[20] = 2;
+            sd[22] = 8;
             uc_mem_write(uc, r8, sd, sizeof(sd));
             ret = 0;
         }
@@ -2224,7 +2224,7 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             std::cout << "[ZwQueryInformationProcess] cls=" << std::dec << rdx << " len=" << r9
                       << " rip=0x" << std::hex << rip << std::dec << "\n";
         }
-        if (rdx == 0 && r8 != 0 && r9 >= 48) { // ProcessBasicInformation
+        if (rdx == 0 && r8 != 0 && r9 >= 48) {
             std::uint64_t pbi[6]{};
             pbi[1] = kPebBase;
             pbi[4] = 0x1234;
@@ -2232,19 +2232,19 @@ static void hook_syscall_cb(uc_engine* uc, void* ud) {
             uc_mem_write(uc, r8, pbi, sizeof(pbi));
             if (rlen_ptr != 0) { std::uint32_t w = 48; uc_mem_write(uc, rlen_ptr, &w, 4); }
             ret = 0;
-        } else if (rdx == 7 && r8 != 0 && r9 >= 8) { // ProcessDebugPort
+        } else if (rdx == 7 && r8 != 0 && r9 >= 8) {
             std::uint64_t z = 0;
             uc_mem_write(uc, r8, &z, 8);
             if (rlen_ptr != 0) { std::uint32_t w = 8; uc_mem_write(uc, rlen_ptr, &w, 4); }
             ret = 0;
-        } else if (rdx == 30) { // ProcessDebugObjectHandle
-            ret = 0xC0000353ULL; // STATUS_PORT_NOT_SET
-        } else if (rdx == 31 && r8 != 0 && r9 >= 4) { // ProcessDebugFlags
-            std::uint32_t one = 1; // NoDebugInherit = TRUE
+        } else if (rdx == 30) {
+            ret = 0xC0000353ULL;
+        } else if (rdx == 31 && r8 != 0 && r9 >= 4) {
+            std::uint32_t one = 1;
             uc_mem_write(uc, r8, &one, 4);
             if (rlen_ptr != 0) { std::uint32_t w = 4; uc_mem_write(uc, rlen_ptr, &w, 4); }
             ret = 0;
-        } else if (rdx == 36 && r8 != 0 && r9 >= 4) { // ProcessCookie
+        } else if (rdx == 36 && r8 != 0 && r9 >= 4) {
             std::uint32_t ck = 0x12345678;
             uc_mem_write(uc, r8, &ck, 4);
             if (rlen_ptr != 0) { std::uint32_t w = 4; uc_mem_write(uc, rlen_ptr, &w, 4); }
@@ -2645,7 +2645,7 @@ static void build_fake_sys_dll(uc_engine* uc, EmuState& st, std::uint64_t base, 
             st.ntdll_kued_va = base + code_off;
         } else if (is_ntdll && st.name_to_ssn.count(sym)) {
             const std::uint32_t ssn = st.name_to_ssn[sym];
-            // mov r10, rcx; mov eax, ssn; syscall; ret
+
             pe[code_off + 0] = 0x4C;
             pe[code_off + 1] = 0x8B;
             pe[code_off + 2] = 0xD1;
@@ -2659,7 +2659,7 @@ static void build_fake_sys_dll(uc_engine* uc, EmuState& st, std::uint64_t base, 
             const std::size_t sidx = static_cast<std::size_t>((stub_va - kStubBase) / 16ULL);
             st.va_to_stub[base + code_off] = sidx;
             st.va_to_export.emplace(base + code_off, std::make_pair(dll_name, sym));
-            // Clean non-hook prologue: mov [rsp+8], rbx; ret (intercepted by hook_stub_cb at code_off)
+
             pe[code_off + 0] = 0x48;
             pe[code_off + 1] = 0x89;
             pe[code_off + 2] = 0x5C;
@@ -3042,8 +3042,8 @@ struct ClonedRegion {
 
 struct MainSnapshot {
     std::vector<ClonedRegion> regions;
-    std::uint64_t regs[18]{}; // RAX..R15, RIP, EFLAGS
-    std::uint16_t segs[4]{};  // CS, SS, DS, ES
+    std::uint64_t regs[18]{};
+    std::uint16_t segs[4]{};
     uc_x86_mmr gdtr{};
     std::uint64_t gs_base = 0;
 };
@@ -3428,7 +3428,7 @@ static std::uint32_t recover_int3_branches(const EmuState& main_st,
                     continue;
                 }
 
-                // len == 2 or 6
+
                 std::uint64_t target = (r0 != fallthrough) ? r0 : 0;
                 bool all_fallthrough = (r0 == fallthrough);
                 std::uint32_t cand_mask = 0x1FFFFU;
@@ -3551,7 +3551,7 @@ static std::uint32_t recover_int3_branches(const EmuState& main_st,
     return patched.load();
 }
 
-} // namespace
+}
 
 int main(int argc, char* argv[]) {
     std::setvbuf(stdout, nullptr, _IONBF, 0);
@@ -3625,7 +3625,7 @@ int main(int argc, char* argv[]) {
     uc_mem_write(uc, kTebBase + 0x40, &val, 8);
     val = 0x5678;
     uc_mem_write(uc, kTebBase + 0x48, &val, 8);
-    // TEB+0x58 ThreadLocalStoragePointer -> array of per-module TLS blocks
+
     std::uint64_t tls_arr = kTebBase + 0x1000;
     std::uint64_t tls_blk = kTebBase + 0x2000;
     uc_mem_write(uc, kTebBase + 0x58, &tls_arr, 8);
@@ -3640,7 +3640,7 @@ int main(int argc, char* argv[]) {
     val = kHeapBase;
     uc_mem_write(uc, kPebBase + 0x30, &val, 8);
     {
-        std::uint32_t heap_flags = 2; // HEAP_GROWABLE
+        std::uint32_t heap_flags = 2;
         uc_mem_write(uc, kHeapBase + 0x70, &heap_flags, 4);
     }
     {
@@ -3665,7 +3665,7 @@ int main(int argc, char* argv[]) {
         uc_mem_write(uc, kRetStop, &ret_op, 1);
     }
     build_fake_sys_dll(uc, st, kNtdllBase, "ntdll.dll");
-    // Populate PEB_LDR_DATA + initial 6 LDR_DATA_TABLE_ENTRYs
+
     {
         struct ModDesc { std::uint64_t base; std::uint32_t sz; const wchar_t* full; const wchar_t* name; };
         const ModDesc mods[] = {
@@ -3680,13 +3680,13 @@ int main(int argc, char* argv[]) {
             link_ldr_module(uc, st, m.base, m.sz, m.full, m.name);
         }
     }
-    // Setup Windows x64 GDT so Heaven's Gate (jmp far 0x23:addr <-> 0x33:addr) works natively
+
     {
         const std::uint64_t gdt_base = kTebBase + 0x4000ULL;
         std::uint64_t gdt[8]{};
-        gdt[4] = 0x00CFFA000000FFFFULL; // 0x23: 32-bit ring3 code
-        gdt[5] = 0x00CFF2000000FFFFULL; // 0x2B: ring3 data
-        gdt[6] = 0x00AFFA000000FFFFULL; // 0x33: 64-bit ring3 code
+        gdt[4] = 0x00CFFA000000FFFFULL;
+        gdt[5] = 0x00CFF2000000FFFFULL;
+        gdt[6] = 0x00AFFA000000FFFFULL;
         uc_mem_write(uc, gdt_base, gdt, sizeof(gdt));
         uc_x86_mmr gdtr{};
         gdtr.base = gdt_base;
@@ -3703,7 +3703,7 @@ int main(int argc, char* argv[]) {
 
     build_fake_ntdll(uc, st);
 
-    // Find RobloxPlayerBeta.dll!run export
+
     auto* d_dos = reinterpret_cast<IMAGE_DOS_HEADER*>(dll_pe.image.data());
     auto* d_nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(dll_pe.image.data() + d_dos->e_lfanew);
     const auto& exp_dd = d_nt->OptionalHeader.DataDirectory[IMAGE_DIRECTORY_ENTRY_EXPORT];
@@ -3724,7 +3724,7 @@ int main(int argc, char* argv[]) {
     resolve_pe_imports(uc, st, kDllBase, dll_pe.image);
     resolve_pe_imports(uc, st, kExeBase, exe_pe.image);
     {
-        // Dynamically neutralize all `sub rsp, imm8/imm32; jmp short` anti-tamper traps before `pushfq; and [rsp], ~0x100; popfq`
+
         static constexpr std::uint8_t kTfAnchor[10] = {0x9C, 0x48, 0x81, 0x24, 0x24, 0xFF, 0xFE, 0xFF, 0xFF, 0x9D};
         static constexpr std::uint8_t kNops[7] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
         std::uint32_t patched_traps = 0;
@@ -3814,7 +3814,7 @@ int main(int argc, char* argv[]) {
 
     if (st.secret_base != 0) {
         st.quiet = true;
-        // Silence noisy hooks during batch decryption
+
         uc_hook_del(uc, h5);
         uc_hook_del(uc, h7);
         uc_hook_del(uc, h8);
@@ -3918,7 +3918,7 @@ int main(int argc, char* argv[]) {
             run_kued_va(kued_rva, kExeBase + rva, 0, 8ULL, ~0ULL - 1ULL);
         };
 
-        // Locate .text section in RobloxPlayerBeta.exe
+
         auto* e_dos = reinterpret_cast<IMAGE_DOS_HEADER*>(raw_exe.data());
         auto* e_nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(raw_exe.data() + e_dos->e_lfanew);
         auto* e_sec = IMAGE_FIRST_SECTION(e_nt);
@@ -3935,7 +3935,7 @@ int main(int argc, char* argv[]) {
             }
         }
 
-        // Auto-resolve KuedHandler RVA from .byfron __chkstk prologues
+
         std::vector<std::uint32_t> kued_cands;
         if (st.kued_target >= kDllBase && st.kued_target < kDllBase + dll_pe.size_of_image) {
             kued_cands.push_back(static_cast<std::uint32_t>(st.kued_target - kDllBase));
@@ -4007,7 +4007,7 @@ int main(int argc, char* argv[]) {
                       << " SecretBase=0x" << st.secret_base << std::dec
                       << " | Encrypted pages (>7.2): " << before_enc << "/" << total_pages << "\n";
 
-            // Extract original .pdata decrypted by Hyperion DllMain in heap/virt
+
             std::uint32_t pd_rva = 0, pd_sz = 0;
             for (WORD i = 0; i < e_nt->FileHeader.NumberOfSections; ++i) {
                 if (e_sec[i].Name[0] == '\0' && e_sec[i].Misc.VirtualSize > 0x10000) {
@@ -4056,7 +4056,7 @@ int main(int argc, char* argv[]) {
             }
             const auto t0 = std::chrono::steady_clock::now();
 
-            // Pass 1: 32KB (8-page) cluster decryption
+
             std::vector<std::uint32_t> clusters;
             for (std::uint32_t c = text_rva; c < text_end; c += 0x8000U) {
                 bool need = false;
@@ -4160,7 +4160,7 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            // Pass 2: isolated retry on any remaining high-entropy pages
+
             std::vector<std::uint32_t> missed;
             for (std::uint32_t rva = text_rva; rva + 0x1000U <= text_end; rva += 0x1000U) {
                 if (calc_entropy(decrypted_text.data() + (rva - text_rva), 0x1000) > 7.2) missed.push_back(rva);
@@ -4170,7 +4170,7 @@ int main(int argc, char* argv[]) {
                 for (std::uint32_t rva : missed) run_kued(kued_rva, rva);
             }
 
-            // Pass 3: sub-page offset retry for any still-encrypted pages
+
             for (std::uint32_t rva = text_rva; rva + 0x1000U <= text_end; rva += 0x1000U) {
                 if (calc_entropy(decrypted_text.data() + (rva - text_rva), 0x1000) > 7.2) {
                     run_kued(kued_rva, rva + 0x100U);
@@ -4180,7 +4180,7 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            // Pass 4: multi-threaded INT3 branch trap recovery (clone main UC state)
+
             if (!dt.orig_pages.empty()) {
                 for (const auto& kv : dt.orig_pages) uc_mem_write(uc, kv.first, kv.second.data(), 0x1000);
                 dt.orig_pages.clear();
@@ -4203,7 +4203,7 @@ int main(int argc, char* argv[]) {
                 if (calc_entropy(decrypted_text.data() + (rva - text_rva), 0x1000) > 7.2) ++after_enc;
             }
 
-            // Sync non-.text pages (e.g. .rdata/.data/IAT) from SecretBase view into out_bytes & kExeBase
+
             if (h_dirty) { uc_hook_del(uc, h_dirty); h_dirty = 0; }
             if (h_stop_exe) { uc_hook_del(uc, h_stop_exe); h_stop_exe = 0; }
             if (!dt.orig_pages.empty()) {
@@ -4220,7 +4220,7 @@ int main(int argc, char* argv[]) {
             st.heap_ptr = snap_heap;
             st.virt_ptr = snap_virt;
 
-            // Build flat-mapped PE image from Unicorn memory + decrypted .text + SecretBase non-.text
+
             std::vector<std::uint8_t> out_bytes(exe_pe.size_of_image, 0);
             uc_mem_read(uc, kExeBase, out_bytes.data(), out_bytes.size());
             if (text_rva + decrypted_text.size() <= out_bytes.size()) {
@@ -4244,7 +4244,7 @@ int main(int argc, char* argv[]) {
                 }
             }
 
-            // Resolve lazy IAT tokens in .rdata via KuedHandler
+
             std::uint32_t rdata_rva = text_end;
             for (WORD i = 0; i < out_nt->FileHeader.NumberOfSections; ++i) {
                 if (std::strncmp(reinterpret_cast<const char*>(out_sec[i].Name), ".rdata", 6) == 0) {
@@ -4316,7 +4316,7 @@ int main(int argc, char* argv[]) {
                         }
                     }
 
-                    // Write decrypted .text to kExeBase so KuedHandler can inspect callsites, and stop if it jumps to kExeBase
+
                     uc_mem_write(uc, kExeBase + text_rva, decrypted_text.data(), decrypted_text.size());
                     uc_hook h_stop_lazy_exe = 0;
                     uc_hook_add(uc, &h_stop_lazy_exe, UC_HOOK_CODE,
@@ -4330,7 +4330,7 @@ int main(int argc, char* argv[]) {
                         return st.va_to_export.find(v) != st.va_to_export.end();
                     };
 
-                    // Snapshot kStackBase, kTebBase, kPebBase, and writable sections of RobloxPlayerBeta.dll
+
                     std::vector<std::uint8_t> snap_stack(0x100000, 0);
                     std::vector<std::uint8_t> snap_teb(0x30000, 0);
                     std::vector<std::uint8_t> snap_peb(0x10000, 0);

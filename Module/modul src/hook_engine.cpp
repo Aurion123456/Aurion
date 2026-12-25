@@ -29,7 +29,7 @@ namespace Oth
 int tc(lua_State* L);
 lua_State* GetOriginalThread(lua_State* L);
 bool TryGetFakeFrame(lua_State* L, int level, std::string& outName, int& outLine, int* outFuncRef = nullptr);
-} // namespace Oth
+}
 
 namespace Closures
 {
@@ -122,11 +122,11 @@ bool LayerHasHandle(lua_State* L, const HookLayer& layer, int handleIndex)
     return equal;
 }
 
-// HiddenClosures holds raw Closure*. Without an anchor a hidden function
-// can be collected and its address reused by an unrelated closure, which
-// silently hides the wrong frame on the next trace. The registry ref pins
-// the exact closure for as long as it stays marked hidden; UnhideClosure
-// releases it.
+
+
+
+
+
 inline std::unordered_map<Closure*, int> HiddenClosureRefs;
 
 struct BuiltinPcallFrameItem
@@ -143,9 +143,9 @@ void ResetLibraryState(bool releaseRefs)
         std::lock_guard<std::mutex> lk(g_builtinPcallMutex);
         g_builtinPcallFrames.clear();
     }
-    // Registry refs can be shared between records (clone_closure copies
-    // NewCClosureRefs::FunctionRef and HookRecord snapshots share layer refs),
-    // so release every distinct ref exactly once before dropping the maps.
+
+
+
     std::unordered_set<int> registryRefs;
     auto collectRef = [&registryRefs](int ref)
     {
@@ -181,10 +181,10 @@ void ResetLibraryState(bool releaseRefs)
             collectRef(entry.second);
         LuaHookDispatcherRefs.clear();
     }
-    // The collections below are mutated by hook dispatch on other threads
-    // (game thread is paused by g_StepHookMutex during Reset, but yield
-    // workers and the render thread are not): hold the hook-write lock for
-    // the whole collect-and-clear sequence.
+
+
+
+
     std::lock_guard<std::recursive_mutex> writeLk(g_hookWriteMutex);
     for (const auto& entry : HookedProtos)
     {
@@ -239,10 +239,10 @@ void ResetLibraryState(bool releaseRefs)
     HardenedErrorFrames.clear();
     ProtectedClosures.clear();
 
-    // releaseRefs=false when the owning global_State is being torn down
-    // (scheduler Reset after a DataModel change): the refs die with that
-    // registry, and lua_unref against a possibly-freed state faults the
-    // whole client. Same rationale as Signals::ResetLibraryState.
+
+
+
+
     if (releaseRefs)
     {
         lua_State* L = Shared::ExploitThread ? Shared::ExploitThread : Shared::RobloxState;
@@ -259,16 +259,16 @@ void HideClosure(lua_State* L, Closure* cl)
     if (!cl)
         return;
     if (!HiddenClosures.insert(cl).second)
-        return; // already hidden, anchor already held
+        return;
 
     luaC_threadbarrier(L);
     setclvalue(L, L->top, cl);
     incr_top(L);
     HiddenClosureRefs[cl] = lua_ref(L, -1);
     lua_pop(L, 1);
-    // Keep the closure's environment untouched: a hidden function still has
-    // to run with its arguments and return values intact (setstackhidden docs).
-    // Only its stack frames are hidden, via HiddenClosures / frame filters.
+
+
+
 }
 
 void HideClosure(lua_State* L, Closure* hidden, Closure*)
@@ -292,16 +292,16 @@ void UnhideClosure(lua_State* L, Closure* cl)
     }
 }
 
-// lua_FrameHiddenFn implementation installed into the VM.
-// Returns 1 when the activation record at 'level' should be omitted.
-// Consulted by lua_debugtrace and luaL_traceback; debug.info answers
-// through debug_info_wrapper instead, which walks the same set.
+
+
+
+
 int FrameHiddenFilter(lua_State* L, int level)
 {
     if (!L || level < 0)
         return 0;
 
-    // same bound lua_getinfo uses: level 0 .. ci - base_ci - 1
+
     if (unsigned(level) >= unsigned(L->ci - L->base_ci))
         return 0;
 
@@ -342,9 +342,9 @@ void push_closure(lua_State* L, Closure* closure)
     incr_top(L);
 }
 
-// A chained hook captures the previous layer's body in an upvalue. When a
-// middle layer is removed by its GUID handle, every later layer that captured
-// that body has to be rewired to the removed layer's own previous body.
+
+
+
 static void RepointHookUpvalues(lua_State* L, Closure* hook, Closure* from, Closure* to)
 {
     if (!hook || !from || !to || from == to)
@@ -382,16 +382,16 @@ static void RepointHookUpvalues(lua_State* L, Closure* hook, Closure* from, Clos
     lua_pop(L, 1);
 }
 
-// Closure::c.debugname is a GC object (TString*), not a char*. Every
-// collection cycle traverseclosure() runs stringmark() over it and
-// lgcdebug validates it as a real object reference, so it MUST be an
-// interned string owned by this state. A reinterpret_cast'd C literal
-// makes the VM read a fake GC header at a .rdata address: the mark bit
-// lands on unrelated memory, the string table gets walked through a
-// bogus pointer, and closure metadata comes out corrupted.
-//
-// luaS_new interns the bytes into a proper TString; the barrier keeps
-// that string alive when the target closure is already black.
+
+
+
+
+
+
+
+
+
+
 static inline void set_closure_debugname(lua_State* L, Closure* cl, const char* name)
 {
     if (!cl || !cl->isC || !name)
@@ -446,9 +446,9 @@ bool RestoreNamecallAtom(lua_State* L)
         return false;
     }
     {
-        // A nested namecall can enter the restored __namecall target while the
-        // outer hooked namecall is still on the stack. The VM has just placed
-        // the inner call's atom on L; do not overwrite it with the outer one.
+
+
+
         const int depth = int(L->ci - L->base_ci);
         const auto& top = frames.back();
         if (top.Depth < depth && L->namecall && L->ci && L->ci->func && ttisfunction(L->ci->func) &&
@@ -555,13 +555,13 @@ static bool PopBuiltinPcallFrameIfMatch(lua_State* L, int ciDepth)
     if (it == g_builtinPcallFrames.end() || it->second.empty())
         return false;
     const uint64_t generation = Shared::StateGeneration.load(std::memory_order_acquire);
-    // Search from the back for this depth instead of requiring back():
-    // builtin-pcall frames are pushed after the yield unwinds, so nested
-    // yields leave the vector [inner, ..., outer] while resumes run
-    // innermost-first — back-only matching would miss every nested frame
-    // and skip the status-bool strip, shifting returns by one. Entries
-    // from a dead generation are stale (their thread died yielded) and
-    // are dropped instead of matching a later thread at the same depth.
+
+
+
+
+
+
+
     for (auto rit = it->second.rbegin(); rit != it->second.rend(); ++rit)
     {
         if (rit->generation != generation)
@@ -626,20 +626,20 @@ int DispatchContinuation(lua_State* L, int status)
         if (!ok)
             ThrowFormattedDispatcherError(L);
     }
-    // No strip here: when a yielded inner frame resumes, luau_poscall has
-    // already copied its results into this frame's func slot and popped
-    // to this depth (ldo.cpp resume_continue) — the stack at continuation
-    // time is results-only. Subtracting recorded arg counts here would
-    // double-strip and eat real returns.
+
+
+
+
+
     return lua_gettop(L);
 }
 
-// Continuation kept on a hooked C closure that gets restored while it is
-// still executing. Restoring its original continuation mid-call would make
-// the VM run that continuation against the dispatcher's stack and mangle
-// the return value / error. Keep the dispatcher-compatible continuation for
-// this activation and only swap the original continuation back once the VM
-// has finished the call.
+
+
+
+
+
+
 static int DeferredRestoreContinuation(lua_State* L, int status)
 {
     EndNamecallFrame(L);
@@ -710,9 +710,9 @@ struct BuiltinPcallDepthGuard
 
 int call_referenced_function(lua_State* L, int ref, bool allowBuiltinPcall, int callerWhereLevel)
 {
-    // If the next C->Lua transition would reach LUAI_MAXCCALLS, raise from the
-    // dispatcher with the caller's source:line so Luau stack walkers do not lose
-    // the invoking frame (pusherror omits location when L->ci is a C frame).
+
+
+
     if (L->nCcalls >= LUAI_MAXCCALLS - 1)
     {
         EndNamecallFrame(L);
@@ -798,7 +798,7 @@ Closure* clone_closure(lua_State* L, Closure* source)
     else
     {
         if (!source->l.p)
-            return source; // proto-less Lua closure: identity fallback beats a corrupt clone
+            return source;
         clone = luaF_newLclosure(L, source->nupvalues, source->env, source->l.p);
         clone->stacksize = source->stacksize;
         clone->preload = source->preload;
@@ -810,9 +810,9 @@ Closure* clone_closure(lua_State* L, Closure* source)
     auto active = HookRecords.find(source);
     if (active != HookRecords.end() && active->second.HookRef != LUA_NOREF)
     {
-        // A cloned dispatcher must own a snapshot of its bindings. Its
-        // closure pointer differs from the source, and the source can
-        // be rehooked or restored independently after cloning.
+
+
+
         HookRecord snapshot = active->second;
         push_closure(L, clone);
         snapshot.TargetRef = lua_ref(L, -1);
@@ -1015,10 +1015,10 @@ inline int HookCDispatcher(lua_State* L)
 
 int HookLuaDispatcher(lua_State* L)
 {
-    // The caller frame is the hooked Lua closure itself (its Proto was replaced
-    // by a per-target dispatcher chunk: `return __lunarium_hookfunction_dispatch(...)`).
-    // Keying off (L->ci - 1)->func directly avoids calling debug.info(1, "f") and
-    // shifting every argument with lua_remove(L, 1) on every hooked call.
+
+
+
+
     if (L->ci > L->base_ci)
     {
         TValue* callerValue = (L->ci - 1)->func;
@@ -1059,14 +1059,14 @@ static const std::string& HookDispatcherBytecode()
     return bytecode;
 }
 
-// Builds a fresh dispatcher proto for one hooked Lua target. Every target
-// gets its own Proto so the debugname can mirror the original function:
-// debug.info(f, "n") resolves through getfuncname -> proto->debugname, and
-// a shared dispatcher proto would report the dispatcher's name instead of
-// the hooked function's name (Function Type Conversion detection).
-//
-// The luau_load closure is left on the stack: the caller must install
-// target->l.p before popping it so the proto stays reachable.
+
+
+
+
+
+
+
+
 static Proto* ensure_lua_hook_dispatcher_proto(lua_State* L)
 {
     int existingRef = LUA_NOREF;
@@ -1103,11 +1103,11 @@ static Proto* ensure_lua_hook_dispatcher_proto(lua_State* L)
     return proto;
 }
 
-// Fresh dispatcher proto for one hooked Lua closure. Loading the cached
-// bytecode gives it its own GC-owned Proto, and the original proto's
-// debugname is attached so debug.info(f, "n") reports the pre-hook name
-// natively (Function Type Conversion detection) with no debug.info
-// interception and no per-call overhead.
+
+
+
+
+
 static Proto* make_hook_dispatcher_proto(lua_State* L, Proto* nameSource)
 {
     const std::string& bytecode = HookDispatcherBytecode();
@@ -1126,33 +1126,33 @@ static Proto* make_hook_dispatcher_proto(lua_State* L, Proto* nameSource)
         luaC_objbarrier(L, proto, proto->debugname);
     }
 
-    // loader closure stays on the stack so 'proto' is reachable;
-    // caller assigns it to the target and pops afterwards
+
+
     return proto;
 }
 
-// hookmetamethod trampoline
-//
-// Function Environment[3] Metamethods - DIRECT does
-//     debug.info(2, "f")     inside the xpcall message handler
-// then getfenv of the frame that raised the error. For a function value
-// getfenv is cl->env, so the erroring frame must carry a bare keyless
-// table with NO metatable: no script keys in it, and no __index chain
-// that could forward the probe's lookup into the script environment.
 
-// fresh keyless table, no metatable - indexing it can only ever miss
+
+
+
+
+
+
+
+
+
 static void set_bare_env(lua_State* L, int absIdx)
 {
     lua_newtable(L);
     lua_setfenv(L, absIdx);
 }
 
-// The frames that can sit directly under the message handler when
-// debug.info(2, "f") runs (the VM walks back to the protected call
-// before invoking the handler, so the pcall/xpcall frame or error/assert
-// itself can be what the probe resolves to). None of them read globals
-// through their own env, so pinning them to an empty table costs nothing
-// and stops those frames echoing the script environment back.
+
+
+
+
+
+
 void HardenErrorFrameLibs(lua_State* L)
 {
     static const char* const names[] = {"xpcall", "pcall", "error", "assert"};
@@ -1176,53 +1176,53 @@ void HardenErrorFrameLibs(lua_State* L)
     lua_settop(L, top);
 }
 
-// Lua original metamethod: runs the real closure (its globals resolve
-// through its own env, untouched) protected, then rethrows the original
-// error object unchanged. The rethrow lands on THIS closure - a C frame
-// whose env is the empty table we installed - so getfenv of the erroring
-// frame in the handler comes back empty.
+
+
+
+
+
 static int ProtectedMetamethodTrampoline(lua_State* L)
 {
-    int nargs = lua_gettop(L); // for a C closure this counts args only
+    int nargs = lua_gettop(L);
 
-    lua_pushvalue(L, lua_upvalueindex(1)); // original, real env intact
-    lua_insert(L, 1);                      // [orig, a1..aN]
+    lua_pushvalue(L, lua_upvalueindex(1));
+    lua_insert(L, 1);
 
     if (lua_pcall(L, nargs, LUA_MULTRET, 0) != LUA_OK)
     {
-        lua_error(L); // error object sits on top; this CI is now deepest
+        lua_error(L);
     }
 
     return lua_gettop(L);
 }
 
-// hands the hook a stand-in for the original metamethod instead of the
-// original itself.
+
+
 static int PushOldTrampoline(lua_State* L, int oldIdx)
 {
     Closure* original = clvalue(index2addr(L, oldIdx));
 
-    // a hookfunction'd C target runs HookCDispatcher, which resolves its
-    // hook through HookRecords keyed by the exact closure pointer — a
-    // clone would miss that lookup and error with "missing hook". those
-    // go through the protected trampoline below, which calls the
-    // original value as-is.
+
+
+
+
+
     if (original->isC && !HookRecords.contains(original))
     {
-        // C metamethod (Roblox __namecall, class __index, ...): resolves
-        // globals through the thread, never its own env - so a clone with
-        // an empty env behaves exactly like the original while reading
-        // back as a provably clean environment. The clone, never the
-        // shared original, becomes the frame that raises the error.
+
+
+
+
+
         Closure* clone = clone_closure(L, original);
         push_closure(L, clone);
         set_bare_env(L, lua_gettop(L));
         return 1;
     }
 
-    // Lua original: keep it as-is (a bare env would break its own
-    // GETIMPORT/GETGLOBAL) and hide the error behind our C frame instead.
-    lua_pushvalue(L, oldIdx); // upvalue 1 = original
+
+
+    lua_pushvalue(L, oldIdx);
     lua_pushcclosurek(L, ProtectedMetamethodTrampoline, ("hookmetamethod"), 1, DispatchContinuation);
 
     int trampIdx = lua_gettop(L);
@@ -1245,10 +1245,10 @@ int clonefunction(lua_State* L)
     return 1;
 }
 
-// target/hook are passed as explicit stack indices so callers outside
-// the plain hookfunction(a, b) shape (hookmetamethod hands us the
-// metamethod it pulled out of the middle of the stack) can drive the
-// exact same hook logic. nothing is skipped or dropped.
+
+
+
+
 
 void ensure_debug_traceback_hook(lua_State* L);
 inline void ensure_error_hook(lua_State* L);
@@ -1266,9 +1266,9 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
         return 1;
     }
 
-    // Hooking a C builtin requires disabling safeenv fastcalls on this thread's
-    // globals and active Lua frames so LOP_FASTCALL routes through the hooked
-    // closure instead of the VM's inline builtin table.
+
+
+
     if (target->isC)
     {
         lua_setsafeenv(L, LUA_GLOBALSINDEX, false);
@@ -1285,8 +1285,8 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
         }
     }
 
-    // Lazily install debug.info / debug.traceback wrappers in-place so game
-    // scripts cannot see hook frames without changing closure identity or C-stack depth.
+
+
     ensure_debug_info_hook(L);
     ensure_debug_traceback_hook(L);
     ensure_fenv_globals(L);
@@ -1428,8 +1428,8 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
 
         lua_pop(L, 1);
 
-        // hookfunction returns the body present at the moment of this
-        // hook, while restorefunction retains the first unhooked body.
+
+
         if (record.HookRef != LUA_NOREF && (!target->isC || target->c.f == HookCDispatcher))
         {
             lua_getref(L, record.HookRef);
@@ -1448,7 +1448,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
             record.Layers.back().ForwardBody = previousBody;
         if (!target->isC && target->l.p)
             HookProtoRecords.erase(target->l.p);
-        // The old hook stays anchored in its layer until that layer is removed.
+
     }
 
     lua_pushvalue(L, hookIndex);
@@ -1479,9 +1479,9 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
 
     if (target->isC)
     {
-        // A compatible C body can run in the target's own activation.
-        // Keep external wrapper bindings separate from inline upvalues;
-        // a zero-upvalue native allocation cannot hold a wrapper's slot.
+
+
+
         {
             std::unique_lock<std::shared_mutex> ncLk(NewCClosureMutex);
             auto installed = NewCClosureRefs.find(target);
@@ -1539,9 +1539,9 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
     }
     else
     {
-        // own dispatcher proto per target, carrying the original proto's
-        // debugname so debug.info(f, "n") matches the pre-hook name
-        // natively (Function Type Conversion) with zero interception
+
+
+
         lua_getref(L, record.OriginalRef);
         Closure* original = to_closure(L, -1);
         Proto* nameSource = original->isC ? nullptr : original->l.p;
@@ -1558,7 +1558,7 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
         luaC_objbarrier(L, target, L->gt);
         luaC_objbarrier(L, target, dispatcher);
 
-        lua_pop(L, 1); // loader closure
+        lua_pop(L, 1);
     }
 
     {
@@ -1579,8 +1579,8 @@ int hookfunction(lua_State* L, int targetIndex, int hookIndex)
     return 2;
 }
 
-// plain lua_CFunction entry point for the hookfunction/hookfunc/
-// replaceclosure globals — target at 1, hook at 2.
+
+
 int hookfunction(lua_State* L)
 {
 
@@ -1609,7 +1609,7 @@ int restorefunction(lua_State* L)
                 break;
         }
 
-        // A handle whose layer was already removed is a successful no-op.
+
         if (!record)
         {
             lua_pushboolean(L, false);
@@ -1808,11 +1808,11 @@ int newcclosure(lua_State* L)
 
     const char* debugname = lua_isstring(L, 2) ? lua_tostring(L, 2) : ("newcclosure");
 
-    // Zero upvalues: the dispatcher resolves the target through
-    // NewCClosureRefs keyed by closure pointer, so the wrapper carries no
-    // upvalue (debug.info(fn, "u") == 0, like other executors' newcclosure).
-    // C closures are wrapped too: returning them unchanged made
-    // isnewcclosure(newcclosure(cfn)) false.
+
+
+
+
+
     lua_pushcclosurek(L, NewCClosureDispatcher, debugname, 0, DispatchContinuation);
 
     Closure* wrapper = clvalue(index2addr(L, -1));
@@ -1898,13 +1898,13 @@ inline int FinishLoadstring(lua_State* L, const std::string& Bytecode, const cha
     return 1;
 }
 
-// Client chunks (e.g. the string getscriptbytecode returns for a game
-// script) start with a bytecode version byte (3..31, currently 10..14 on
-// the supported client) and opcode-encoded instructions. The vendored
-// luau_load in FinishLoadstring only understands plain Luau bytecode, so
-// it rejects or misparses those chunks as source text. Load them through
-// the client's own LuaVMLoad behind the 8-byte plain marker, exactly like
-// getscriptclosure does, on a fresh sandbox thread at identity 8.
+
+
+
+
+
+
+
 inline bool LooksLikeClientBytecode(const std::string& source)
 {
     if (source.size() < 4)
@@ -1912,10 +1912,10 @@ inline bool LooksLikeClientBytecode(const std::string& source)
     const auto version = static_cast<std::uint8_t>(source[0]);
     if (version < 3 || version > 31)
         return false;
-    // v7+ chunks carry a bytecode types version (1..3) as the second byte.
-    // Requiring it keeps source text that merely starts with a control
-    // character (leading newline/tab indentation, e.g. MCP job chunks and
-    // test snippets) out of the native loader path.
+
+
+
+
     if (version >= 7)
     {
         const auto types = static_cast<std::uint8_t>(source[1]);
@@ -1925,10 +1925,10 @@ inline bool LooksLikeClientBytecode(const std::string& source)
     return true;
 }
 
-// SEH-guarded native load: the client loader must only ever see a chunk
-// whose version byte matches its body (mismatched headers misparse inside
-// RobloxPlayerBeta.exe and surface as a process access violation, seen in
-// crash logs), and even then a fault becomes nil+error, never a crash.
+
+
+
+
 static int CallLuaVMLoadNative(lua_State* thread, const char* data, size_t size, const char* chunkName)
 {
     alignas(16) BytecodeSpan span{data, size};
@@ -1942,8 +1942,8 @@ static int CallLuaVMLoadNative(lua_State* thread, const char* data, size_t size,
     }
 }
 
-// Returns the luau_load result, or -2 when the parser faulted (the thread
-// is then poisoned and must be discarded, never reused for the native try).
+
+
 static int CallVendoredLoad(lua_State* thread, const char* data, size_t size, const char* chunkName)
 {
     __try
@@ -1958,8 +1958,8 @@ static int CallVendoredLoad(lua_State* thread, const char* data, size_t size, co
 
 inline int FinishLoadstringClientBytecode(lua_State* L, const std::string& Bytecode, const char* ChunkName)
 {
-    // 1605 .rdata marker; see getscriptclosure in script.cpp (0x6BC2388 is
-    // zero padding on this build and produced kick 268).
+
+
     const uint64_t magic = *reinterpret_cast<const uint64_t*>(REBASE(0x6BC23F0));
 
     lua_State* thread = lua_newthread(L);
@@ -1977,9 +1977,9 @@ inline int FinishLoadstringClientBytecode(lua_State* L, const std::string& Bytec
     std::string lastError = ("failed to load client bytecode");
     bool loaded = false;
     {
-        // Genuine standard bytecode loads through the bounds-checked
-        // vendored loader; untouched client chunks fail cleanly there and
-        // fall through to the single version-matched native attempt below.
+
+
+
         const int vendored = CallVendoredLoad(thread, Bytecode.data(), Bytecode.size(), ChunkName);
         if (vendored == LUA_OK && lua_isLfunction(thread, -1))
             loaded = true;
@@ -1993,8 +1993,8 @@ inline int FinishLoadstringClientBytecode(lua_State* L, const std::string& Bytec
             lua_settop(thread, 0);
             if (vendored == -2)
             {
-                // Parser faulted: discard the poisoned thread entirely and
-                // start the native attempt on a fresh one.
+
+
                 lua_unref(L, thread_ref);
                 thread = lua_newthread(L);
                 if (!thread)
@@ -2101,8 +2101,8 @@ int PushLoadstringWrapper(lua_State* L, const std::string& Source, const std::st
 
     if (FinishLoadstring(L, Bytecode, ChunkName.c_str()) == 2)
     {
-        lua_remove(L, -4); // source
-        lua_remove(L, -3); // chunk name
+        lua_remove(L, -4);
+        lua_remove(L, -3);
         return 2;
     }
 
@@ -2193,17 +2193,17 @@ int loadstring(lua_State* L)
     return FinishLoadstring(L, Bytecode, ChunkName.c_str());
 }
 
-// detection fix: Function Type Conversion
-//
-// hookfunction swaps the proto of a Lua target, which changes what
-// debug.info(f, "n") reports. The wrapper resolves name lookups for
-// hooked functions against the saved original closure instead.
-//
-// setstackhidden rides the same wrapper: db_info walks levels straight
-// off the CallInfo chain, so the VM-side filter never sees it. The
-// wrapper rewrites the level to skip frames that were marked hidden,
-// which makes a hidden frame indistinguishable from one that does not
-// exist to anything querying through debug.info.
+
+
+
+
+
+
+
+
+
+
+
 
 static inline int frame_is_hidden_ci(lua_State* L1, CallInfo* ci)
 {
@@ -2212,9 +2212,9 @@ static inline int frame_is_hidden_ci(lua_State* L1, CallInfo* ci)
     Closure* cl = clvalue(ci->func);
     if (HiddenClosures.contains(cl))
         return 1;
-    // If this frame is a hooked target trampoline AND its saved original body
-    // is active higher on the same stack, hide the trampoline so callers see
-    // the exact original stack depth (no extra frame).
+
+
+
     auto it = HookRecords.find(cl);
     if (it != HookRecords.end() && it->second.OriginalClosure && L1)
     {
@@ -2246,20 +2246,20 @@ static inline int frame_is_hidden_ci(lua_State* L1, CallInfo* ci)
     return 0;
 }
 
-// Maps the caller's stack level onto the level the real db_info must be
-// handed so it lands on the same visible frame the caller asked for.
-// Returns -1 when no visible frame is left at that depth.
-//
-// db_info resolves level 0 as its own C frame, level 1 as the function
-// that called debug.info - the dispatcher proto relies on that by using
-// debug.info(1, "f") to fetch itself.
+
+
+
+
+
+
+
 static inline int remap_debug_info_level(lua_State* L, lua_State* L1, int level)
 {
     if (level < 0)
         return -1;
 
-    // level 0 is the debug.info frame itself: no caller-visible state,
-    // never hidden, and it does not shift when this wrapper appears.
+
+
     if (level == 0)
         return 0;
 
@@ -2269,10 +2269,10 @@ static inline int remap_debug_info_level(lua_State* L, lua_State* L1, int level)
 
     if (L1 == L)
     {
-        // OrigDebugInfoFn is invoked directly in this C frame, so frame j
-        // below us is level j with zero extra C-frame shift.
-        // Frame 1 is the caller itself - never skipped (the hook dispatcher
-        // queries its own frame).
+
+
+
+
         for (int j = 1; j < maxLevel; ++j)
         {
             if (j > 1 && frame_is_hidden_ci(L, L->ci - j))
@@ -2283,9 +2283,9 @@ static inline int remap_debug_info_level(lua_State* L, lua_State* L1, int level)
         return -1;
     }
 
-    // Another thread: the wrapper frame lives on L, not on L1, so the
-    // caller's levels line up with L1's directly - no +1. Level 0 on a
-    // foreign thread is that thread's running function.
+
+
+
     for (int n = 0; n < maxLevel; ++n)
     {
         if (n > 0 && frame_is_hidden_ci(L1, L1->ci - n))
@@ -2301,11 +2301,11 @@ static int debug_info_wrapper(lua_State* L)
     const int top = lua_gettop(L);
     Closure* frameIdentity = nullptr;
 
-    // An OTH hook callback runs on an isolated hook thread, but stack-level
-    // queries from that callback must observe the original calling thread.
-    // Level 1 there is the intercepted C closure (the hook frame), so the
-    // callback's level N maps to original-thread level N - 1. Native db_info
-    // already supports inspecting another thread and restores its stack top.
+
+
+
+
+
     if (!lua_isthread(L, 1) && lua_isnumber(L, 1))
     {
         lua_State* OriginalThread = Oth::GetOriginalThread(L);
@@ -2324,7 +2324,7 @@ static int debug_info_wrapper(lua_State* L)
                 L->top->value.gc = reinterpret_cast<GCObject*>(OriginalThread);
                 L->top->tt = LUA_TTHREAD;
                 ++L->top;
-                lua_insert(L, 1); // [thread, level, options...]
+                lua_insert(L, 1);
                 lua_pushinteger(L, requested - 1);
                 lua_replace(L, 2);
 
@@ -2346,7 +2346,7 @@ static int debug_info_wrapper(lua_State* L)
         }
     }
 
-    // ProtoProxy: inactive protos answer debug.info directly.
+
     if (lua_type(L, 1) == LUA_TUSERDATA && Debug::debug_is_proto_proxy(L, 1))
     {
         const char* options = lua_type(L, 2) == LUA_TSTRING ? lua_tostring(L, 2) : "";
@@ -2368,14 +2368,14 @@ static int debug_info_wrapper(lua_State* L)
     {
         Closure* fn = clvalue(index2addr(L, fnIdx));
 
-        // a closure hidden by setstackhidden must not resolve at all;
-        // answer exactly like db_info does for an out-of-range value
+
+
         if (HiddenClosures.contains(fn))
             return 0;
 
-        // A loadstring wrapper is a C closure around the real chunk; resolve
-        // info against the chunk so source/what/name describe the chunk, and
-        // let frameIdentity restore the wrapper for any function result.
+
+
+
         if (Closure* inner = loadstring_inner_closure(fn))
         {
             frameIdentity = fn;
@@ -2431,10 +2431,10 @@ static int debug_info_wrapper(lua_State* L)
                     if (frame->func && ttisfunction(frame->func))
                     {
                         Closure* body = clvalue(frame->func);
-                        // Calling a metamethod's saved body from its hook is
-                        // still an activation of that same shared metamethod.
-                        // Resolve its identity through the active caller only;
-                        // standalone calls to the saved clone keep their identity.
+
+
+
+
                         for (CallInfo* caller = frame - 1; caller > L1->base_ci; --caller)
                         {
                             if (!caller->func || !ttisfunction(caller->func))
@@ -2457,8 +2457,8 @@ static int debug_info_wrapper(lua_State* L)
         }
     }
 
-    // Invoke native db_info directly in this C frame so L->nCcalls and
-    // level 0 identity remain 100% identical to unhooked Roblox.
+
+
     int results = 0;
     if (OrigDebugInfoFn)
     {
@@ -2547,20 +2547,20 @@ static int debug_info_wrapper(lua_State* L)
     return results;
 }
 
-// setstackhidden -> debug.traceback
-//
-// The VM-side filter only reaches tracebacks built by the copy of Luau
-// that ships in this module. Scripts run on the game's state, whose
-// luaL_traceback has no such hook, so hiding has to happen on the way
-// back out of the original debug.traceback.
-//
-// luaL_traceback emits exactly one line per non-C frame in start-level
-// order, after an optional "message\n" header. The wrapper walks the same
-// frames, records which of them are hidden, then drops those lines from
-// the returned string - but only after every surviving frame line is
-// verified against the text the original produced. If the layout does
-// not match what this walk predicted, the original string is handed back
-// untouched rather than mutilated.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 static int debug_traceback_wrapper(lua_State* L)
 {
     const int top = lua_gettop(L);
@@ -2570,7 +2570,7 @@ static int debug_traceback_wrapper(lua_State* L)
     const int levelIdx = threadArg + 2;
     const bool sameThread = (L1 == L);
 
-    // level exactly as db_traceback would read it
+
     int requested = sameThread ? 1 : 0;
     if (levelIdx <= top && !lua_isnoneornil(L, levelIdx) && lua_isnumber(L, levelIdx))
         requested = (int)lua_tointeger(L, levelIdx);
@@ -2597,11 +2597,11 @@ static int debug_traceback_wrapper(lua_State* L)
     if (lua_type(L, retIdx) != LUA_TSTRING)
         return results;
 
-    // frames the original is about to print, in output order. Only the
-    // "source[:line]" part of each line is recorded - the name segment
-    // depends on getfuncname, which does not have to agree between this
-    // copy of the VM and the one the game runs, and it plays no part in
-    // alignment anyway.
+
+
+
+
+
     std::vector<std::string> prefixes;
     std::vector<std::string> formattedLines;
     std::vector<bool> hidden;
@@ -2657,9 +2657,9 @@ static int debug_traceback_wrapper(lua_State* L)
     const char* raw = lua_tolstring(L, retIdx, &len);
     const std::string original(raw, len);
 
-    // Roblox's native debug.traceback omits executor loadstring frames and returns
-    // "Stack Begin\nStack End" with no frames in between. Fill them in from Luau
-    // frame info while still filtering out any hidden closures.
+
+
+
     static const char EmptyStackMarker[] = "Stack Begin\nStack End";
     const size_t markerPos = original.find(EmptyStackMarker);
     if (markerPos != std::string::npos && !formattedLines.empty())
@@ -2704,16 +2704,16 @@ static int debug_traceback_wrapper(lua_State* L)
         }
     }
     if (!lines.empty() && lines.back().empty())
-        lines.pop_back(); // artefact of the terminating newline
+        lines.pop_back();
 
     const size_t frameCount = prefixes.size();
     if (lines.size() < frameCount)
         return results;
 
-    // every frame line has to be our prefix, optionally followed by
-    // " function <name>". Anything else means the layout is not the one
-    // this walk predicted, and the original string is returned untouched
-    // rather than have the wrong lines deleted.
+
+
+
+
     static const char FunctionTag[] = " function ";
     const size_t firstFrameLine = lines.size() - frameCount;
     for (size_t k = 0; k < frameCount; ++k)
@@ -2850,7 +2850,7 @@ static int error_hidden_wrapper(lua_State* L)
                 lua_pop(L, 1);
                 if (cl && HiddenClosures.contains(cl))
                 {
-                    // Error raised at a hidden frame: keep the message exactly as written.
+
                     lua_pushvalue(L, 1);
                     lua_error(L);
                     return 0;
@@ -2859,8 +2859,8 @@ static int error_hidden_wrapper(lua_State* L)
         }
     }
 
-    // Call the original C function directly in this C frame so stack levels
-    // stay identical to unhooked Roblox (no extra wrapper frame to compensate).
+
+
     if (OrigErrorFn)
         return OrigErrorFn(L);
 
@@ -2876,8 +2876,8 @@ inline void ensure_error_hook(lua_State* L)
 {
     const int top = lua_gettop(L);
 
-    // Patch the native error closure in place so captured references and game
-    // scripts see the hidden-frame filtering without adding a call frame.
+
+
     auto patchErrorClosure = [&](Closure* cl)
     {
         if (!cl || !cl->isC || cl->c.f == error_hidden_wrapper)
@@ -2903,9 +2903,9 @@ inline void ensure_error_hook(lua_State* L)
     }
 }
 
-// Resolves argument 1 onto the top of the stack as a function value,
-// the way the base library's getfunc does. 'opt' makes the level
-// argument optional and defaults it to 1 - the frame that called us.
+
+
+
 static void resolve_fenv_target(lua_State* L, bool opt)
 {
     if (lua_isfunction(L, 1))
@@ -2930,11 +2930,11 @@ inline int getfenv(lua_State* L)
 {
     const bool directArg = lua_isfunction(L, 1);
     const int level = directArg ? -1 : luaL_optinteger(L, 1, 1);
-    resolve_fenv_target(L, true); // [.., fn]
+    resolve_fenv_target(L, true);
 
-    // Level zero explicitly names the thread's globals. Every other
-    // query names a function/frame and returns that function's actual
-    // environment, including native C frames.
+
+
+
     if (level == 0)
     {
         lua_pushvalue(L, LUA_GLOBALSINDEX);
@@ -2976,22 +2976,22 @@ inline int getfenv(lua_State* L)
 inline int setfenv(lua_State* L)
 {
     luaL_checktype(L, 2, LUA_TTABLE);
-    resolve_fenv_target(L, false); // [.., fn] - level required, no default
+    resolve_fenv_target(L, false);
 
-    lua_pushvalue(L, 2);          // [.., fn, env]
-    lua_setsafeenv(L, -1, false); // env leaves here uncacheable
+    lua_pushvalue(L, 2);
+    lua_setsafeenv(L, -1, false);
 
     if (lua_isnumber(L, 1) && lua_tonumber(L, 1) == 0)
     {
-        // level 0 retargets the running thread's globals
+
         lua_pushthread(L);
         lua_insert(L, -2);
         lua_setfenv(L, -2);
         return 0;
     }
 
-    // A loadstring wrapper is a C closure around a Lua chunk; set the env on
-    // the chunk it calls so the wrapper runs with the new environment.
+
+
     if (lua_isfunction(L, -2))
     {
         if (Closure* inner = loadstring_inner_closure(clvalue(index2addr(L, -2))))
@@ -3007,17 +3007,17 @@ inline int setfenv(lua_State* L)
     return 1;
 }
 
-// Installs our getfenv / setfenv pair over the base-library pair.
-// Idempotent: re-registration runs it again on the same state, and
-// re-pushing every time would hand every live script a new closure
-// identity for the same global.
+
+
+
+
 void ensure_fenv_globals(lua_State* L)
 {
     const int top = lua_gettop(L);
 
-    // Retain Roblox's getfenv closure and its native frame semantics.
-    // Native exports keep separate environments; scripts inherit the
-    // shared executor globals through their own sandbox tables.
+
+
+
 
     lua_getglobal(L, "getfenv");
     if (lua_isfunction(L, -1))
@@ -3066,12 +3066,12 @@ void EnsureInvokeSecurityHook(lua_State* L)
 {
     int top = lua_gettop(L);
 
-    // Instance is a library table, never a callable: resolve Instance.new
-    // and build a throwaway BindableFunction to reach the class's shared
-    // Invoke closure. Every BindableFunction — including the game's own
-    // probe object — dispatches through that one closure, so swapping its
-    // C function in place intercepts the probe with no extra frame, no
-    // identity change and no debugname change.
+
+
+
+
+
+
     lua_getglobal(L, "Instance");
     if (lua_istable(L, -1))
     {
@@ -3095,9 +3095,9 @@ void EnsureInvokeSecurityHook(lua_State* L)
                         InvokeHookInstalled = true;
                     }
                 }
-                lua_pop(L, 1); // Invoke
+                lua_pop(L, 1);
 
-                // discard the probe instance
+
                 lua_getfield(L, inst, "Destroy");
                 if (lua_isfunction(L, -1))
                 {
@@ -3136,13 +3136,13 @@ inline void* SignalKey(lua_State* L, int index)
     return payload;
 }
 
-// upvalue 1: SignalRecords key (light userdata)
-// upvalue 2: table of the arguments the signal fired with
+
+
 inline int SignalCallOriginal(lua_State* L)
 {
     int nargs = lua_gettop(L);
 
-    // called with no arguments -> replay what the signal fired with
+
     if (nargs == 0)
     {
         lua_pushvalue(L, lua_upvalueindex(2));
@@ -3169,8 +3169,8 @@ inline int SignalCallOriginal(lua_State* L)
     const int funcsIdx = lua_gettop(L);
     const int count = (int)lua_objlen(L, funcsIdx);
 
-    // run every saved handler; remember the first error but let the
-    // rest of them run, exactly like the engine would have
+
+
     char firstError[1024] = {};
     for (int i = 1; i <= count; ++i)
     {
@@ -3199,7 +3199,7 @@ inline int SignalCallOriginal(lua_State* L)
     return 0;
 }
 
-// upvalue 1: SignalRecords key (light userdata)
+
 inline int SignalDispatcher(lua_State* L)
 {
     const int nargs = lua_gettop(L);
@@ -3216,8 +3216,8 @@ inline int SignalDispatcher(lua_State* L)
         return 0;
     }
 
-    // Snapshot the fired arguments: the protected calls below must not be
-    // able to disturb the engine's own stack slots.
+
+
     lua_createtable(L, nargs, 0);
     const int argsIdx = lua_gettop(L);
     for (int i = 1; i <= nargs; ++i)
@@ -3240,7 +3240,7 @@ inline int SignalDispatcher(lua_State* L)
         }
         const int fnIdx = lua_gettop(L);
 
-        // info = { Function = <the connected handler>, Index = <fire order> }
+
         lua_createtable(L, 0, 2);
         const int infoIdx = lua_gettop(L);
         lua_pushvalue(L, fnIdx);
@@ -3248,7 +3248,7 @@ inline int SignalDispatcher(lua_State* L)
         lua_pushnumber(L, (double)(i - 1));
         lua_setfield(L, infoIdx, "Index");
 
-        // hook(info, firedArgs...) -> truthy lets the handler run
+
         lua_getref(L, it->second.CallbackRef);
         if (!lua_isfunction(L, -1))
         {
@@ -3260,8 +3260,8 @@ inline int SignalDispatcher(lua_State* L)
         for (int a = 1; a <= nargs; ++a)
             lua_rawgeti(L, argsIdx, a);
 
-        // A callback that errors must not silently swallow the handler:
-        // fall through to running the original, as the engine would.
+
+
         bool allow = true;
         if (lua_pcall(L, 1 + nargs, LUA_MULTRET, 0) != LUA_OK)
         {
@@ -3289,13 +3289,13 @@ inline int SignalDispatcher(lua_State* L)
     return 0;
 }
 
-// hooksignal / restoresignal
-//
-// hooksignal snapshots every live connection on the signal, disconnects
-// them and connects the callback in their place. restoresignal drops the
-// callback and reconnects the original handlers.
-// issignalhooked(signal) -> boolean. Hooked signals live in
-// SignalRecords, keyed exactly as hooksignal/restoresignal key them.
+
+
+
+
+
+
+
 int issignalhooked(lua_State* L)
 {
     luaL_checkany(L, 1);
@@ -3323,7 +3323,7 @@ int restoresignal(lua_State* L)
 
     int top = lua_gettop(L);
 
-    // reconnect the original handlers
+
     if (rec.FunctionsRef != LUA_NOREF)
     {
         lua_getref(L, rec.FunctionsRef);
@@ -3331,14 +3331,14 @@ int restoresignal(lua_State* L)
         int n = (int)lua_objlen(L, funcsIdx);
         for (int i = 1; i <= n; ++i)
         {
-            lua_rawgeti(L, funcsIdx, i); // [funcs][fn]
+            lua_rawgeti(L, funcsIdx, i);
             if (lua_isfunction(L, -1))
             {
-                lua_getfield(L, 1, "Connect"); // [funcs][fn][Connect]
+                lua_getfield(L, 1, "Connect");
                 if (lua_isfunction(L, -1))
                 {
-                    lua_pushvalue(L, 1);            // [funcs][fn][Connect][self]
-                    lua_pushvalue(L, funcsIdx + 1); // [funcs][fn][Connect][self][fn]
+                    lua_pushvalue(L, 1);
+                    lua_pushvalue(L, funcsIdx + 1);
                     if (lua_pcall(L, 2, 0, 0) != LUA_OK)
                         lua_pop(L, 1);
                 }
@@ -3347,12 +3347,12 @@ int restoresignal(lua_State* L)
                     lua_pop(L, 1);
                 }
             }
-            lua_pop(L, 1); // fn
+            lua_pop(L, 1);
         }
-        lua_pop(L, 1); // funcs
+        lua_pop(L, 1);
     }
 
-    // disconnect the hook callback
+
     if (rec.HookRef != LUA_NOREF)
     {
         lua_getref(L, rec.HookRef);
@@ -3367,7 +3367,7 @@ int restoresignal(lua_State* L)
         {
             lua_pop(L, 1);
         }
-        lua_pop(L, 1); // connection
+        lua_pop(L, 1);
     }
 
     if (rec.ConnectionsRef != LUA_NOREF)
@@ -3518,9 +3518,9 @@ static int ty8hs(lua_State* s)
     return 0;
 }
 
-// True when the value at 'index' is an RBXScriptSignal userdata. The old
-// gate wanted a table with a "Connections" field, which no caller ever
-// passes, so hooksignal raised on every valid signal.
+
+
+
 static bool IsSignalValue(lua_State* L, int index)
 {
     if (lua_type(L, index) != LUA_TUSERDATA)
@@ -3530,12 +3530,12 @@ static bool IsSignalValue(lua_State* L, int index)
     return typeName && strcmp(typeName, "RBXScriptSignal") == 0;
 }
 
-// hooksignal(signal, callback)
-//
-// Snapshots the signal's live handlers, disconnects them and installs one
-// dispatcher in their place. Each fire calls callback(info, ...args) once
-// per saved handler; a truthy return lets that handler run. The record is
-// what issignalhooked and restoresignal read.
+
+
+
+
+
+
 int hooksignal(lua_State* L)
 {
     if (!IsSignalValue(L, 1))
@@ -3546,7 +3546,7 @@ int hooksignal(lua_State* L)
     void* key = SignalKey(L, 1);
     if (!key || SignalRecords.find(key) != SignalRecords.end())
     {
-        // No stable key, or already hooked: do not stack a second hook.
+
         lua_pushboolean(L, false);
         return 1;
     }
@@ -3580,8 +3580,8 @@ int hooksignal(lua_State* L)
         }
         const int eIdx = lua_gettop(L);
 
-        // A connection belonging to another Lua state cannot be replayed
-        // from here, so leave it alone.
+
+
         lua_getfield(L, eIdx, "ForeignState");
         const bool foreign = lua_toboolean(L, -1) != 0;
         lua_pop(L, 1);
@@ -3599,11 +3599,11 @@ int hooksignal(lua_State* L)
         }
 
         ++saved;
-        lua_rawseti(L, funcsIdx, saved); // pops the handler
+        lua_rawseti(L, funcsIdx, saved);
 
-        // getconnections entries expose the connection's methods on the
-        // entry itself (there is no "Connection" field), so the entry is
-        // the receiver.
+
+
+
         lua_getfield(L, eIdx, "Disconnect");
         if (lua_isfunction(L, -1))
         {
@@ -3615,7 +3615,7 @@ int hooksignal(lua_State* L)
         {
             lua_pop(L, 1);
         }
-        lua_pop(L, 1); // entry
+        lua_pop(L, 1);
     }
 
     lua_pushlightuserdata(L, key);
@@ -3651,7 +3651,7 @@ int hooksignal(lua_State* L)
     rec.CallbackRef = lua_ref(L, -1);
     lua_pop(L, 1);
 
-    rec.HookRef = lua_ref(L, -1); // the connection Connect just returned
+    rec.HookRef = lua_ref(L, -1);
     lua_pop(L, 1);
 
     SignalRecords[key] = rec;
@@ -3759,8 +3759,8 @@ auto is_executor_closure(lua_State* rl) -> int
 
 int gettenv(lua_State* L)
 {
-    // With no argument the calling thread's environment is returned, which is
-    // what getfenv(0) gives. A finished thread still reports its environment.
+
+
     lua_State* thread = L;
     if (lua_isthread(L, 1))
     {
@@ -3845,9 +3845,9 @@ int setstackhidden(lua_State* L)
             ensure_debug_info_hook(L);
             ensure_debug_traceback_hook(L);
             ensure_error_hook(L);
-            // No library wrappers: lua_getinfo / luaL_traceback /
-            // luaL_where consult the frame filter inside the VM, so a
-            // captured reference to debug.info is filtered too.
+
+
+
             HideClosure(L, cl);
             HiddenLevels.push_back({L, level, cl});
         }
@@ -3957,4 +3957,4 @@ int newlclosure(lua_State* L)
     lua_call(L, 1, 1);
     return 1;
 }
-} // namespace Closures
+}

@@ -1,5 +1,5 @@
-// rblx_kdrv_ioctl.h
-// Shared IOCTL definitions between rblx_kdrv.sys (kdmapper-compatible) and rblx_dumper.exe.
+
+
 #pragma once
 
 #ifdef _KERNEL_MODE
@@ -38,12 +38,12 @@ struct RblxReadMemReq {
 struct RblxDumpPageReq {
     unsigned long long pid;
     unsigned long long page_va;
-    unsigned int size; // <= 4096
+    unsigned int size;
     unsigned int allow_unprotect;
 };
 
 struct RblxDumpPageResp {
-    unsigned int status_tag; // 0 = direct, 1 = unprotected, 2 = failed
+    unsigned int status_tag;
     unsigned int bytes_read;
     unsigned char data[4096];
 };

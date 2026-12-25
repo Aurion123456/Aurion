@@ -348,7 +348,7 @@ void fire_signal(lua_State* L, int signalRef, const uint8_t* data, uint32_t size
         lua_settop(L, top);
         return;
     }
-    lua_pushvalue(L, -2); // Signal as self
+    lua_pushvalue(L, -2);
     push_packet(L, data, size, channel);
     if (lua_pcall(L, 2, 0, 0) != LUA_OK)
         lua_pop(L, 1);
@@ -401,7 +401,7 @@ int net_receive(lua_State* L)
     return 0;
 }
 
-} // namespace
+}
 
 bool ShouldQueue(bool isSend)
 {
@@ -482,13 +482,13 @@ void register_lib(lua_State* L)
         lua_setfield(L, channelTableIdx, kChannels[i].name);
     }
     g_channelItemsRef = lua_ref(L, itemsIdx);
-    lua_pop(L, 1); // items array
+    lua_pop(L, 1);
 
     lua_pushcfunction(L, channel_get_enum_items, "ChannelId.GetEnumItems");
     lua_setfield(L, channelTableIdx, "GetEnumItems");
     lua_pushvalue(L, channelTableIdx);
     lua_setglobal(L, "ChannelId");
-    lua_pop(L, 1); // channel table
+    lua_pop(L, 1);
 
     lua_newtable(L);
     const int netIdx = lua_gettop(L);
@@ -505,4 +505,4 @@ void register_lib(lua_State* L)
     lua_setglobal(L, "net");
 }
 
-} // namespace Net
+}

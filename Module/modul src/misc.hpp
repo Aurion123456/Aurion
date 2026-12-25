@@ -35,4 +35,4 @@ int getobjectreferences(lua_State* L);
 int getfunctionreferences(lua_State* L);
 void register_lib(lua_State* L);
 void ResetLibraryState();
-} // namespace Miscellaneous
+}

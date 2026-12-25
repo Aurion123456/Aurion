@@ -13,7 +13,7 @@
 
 #include <cstring>
 
-// Global EnvironmentAPI instance
+
 EnvironmentAPI _g_Environment;
 EnvironmentAPI* Environment = &_g_Environment;
 void EnvironmentAPI::TrackClosure(Closure* c)
@@ -42,9 +42,9 @@ static void PushNativeFunction(lua_State* L, lua_CFunction func, const char* deb
 {
     lua_pushcclosure(L, func, debugname, 0);
 
-    // Native exports use thread globals through the API, not their own
-    // environment. Keep that metadata separate from both script sandboxes
-    // and the mutable client globals.
+
+
+
     lua_newtable(L);
     lua_setfenv(L, -2);
 }
@@ -60,13 +60,13 @@ void EnvironmentAPI::make_table_function(lua_State* L, const char* name, lua_CFu
     TrackClosure(clvalue(index2addr(L, -1)));
     lua_setfield(L, -2, name);
 }
-// Signal and other environment libraries used to be assigned through
-// getgenv(), which now returns the calling script's sandbox. Write them into
-// the executor's shared globals so every script sees the same library.
 
-// Scoped ScriptContext require bypass: enabled only while one of our own
-// scripts is inside require(), so the client-wide byte reads clear to
-// integrity scanners between calls.
+
+
+
+
+
+
 static int SetRequireBypass(lua_State* L)
 {
     const bool Enable = lua_toboolean(L, 1) != 0;
@@ -88,8 +88,8 @@ static int SetSharedGlobal(lua_State* L)
     lua_pop(L, 1);
     return 0;
 }
-// LogService output is shown in the editor Console panel (MCP get_console),
-// not in the module Console tab, which must only carry module logs.
+
+
 void EnvironmentAPI::make_aliases(lua_State* L, lua_CFunction func, int id, std::initializer_list<const char*> aliases)
 {
     for (const char* alias : aliases)
@@ -179,22 +179,22 @@ namespace Signals = ::Signals;
 namespace Websocket = ::Websocket;
 namespace Luaui = ::Luaui;
 namespace Actor = ::Actor;
-} // namespace module::core::environment
+}
 LUAU_FASTFLAG(LuauCIProto)
 LUAU_FASTFLAG(LuauExperimentalIfLocalSyntax)
 LUAU_FASTFLAG(LuauExperimentalWhileLocalSyntax)
 void ApplyLuauFlags()
 {
-    // The dump marks its FFlags read-only, so writing is only legal when the
-    // vendored Luau was built with writable flags.
+
+
 #if defined(LUAU_FFLAG_WRITABLE)
     FFlag::LuauCIProto.value = true;
 #endif
-    // Current Luau syntax: if/while bindings with local/const.
+
     FFlag::LuauExperimentalIfLocalSyntax.value = true;
     FFlag::LuauExperimentalWhileLocalSyntax.value = true;
 }
-// Client Luau FFlag mirror
+
 LUAU_FASTFLAG(LuauBufferCage)
 LUAU_FASTFLAG(LuauBufferSweep)
 LUAU_FASTFLAG(LuauCageSplitData)
@@ -223,8 +223,8 @@ enum class ClientFlagKind
     Boolean,
     Integer,
 };
-// Small POD-only readers: MSVC forbids __try in functions that need object	// unwinding, so nothing here may hold a
-// std::string or other RAII type.
+
+
 bool SafeReadFlag(uintptr_t Address, void* Out, size_t Size)
 {
     if (!Address || !Out || !Size)
@@ -244,7 +244,7 @@ bool SafeReadFlag(uintptr_t Address, void* Out, size_t Size)
         return false;
     }
 }
-// The registry stores each flag name as an MSVC std::string at NodeKey.
+
 bool ReadFlagKey(uintptr_t Node, char* Out, size_t OutSize)
 {
     if (!Out || OutSize < 2)
@@ -264,8 +264,8 @@ bool ReadFlagKey(uintptr_t Node, char* Out, size_t OutSize)
     Out[Size] = '\0';
     return true;
 }
-// Walks the client's FFlag registry (the same structure getfflag reads) and
-// resolves a flag name to the address of its value storage.
+
+
 uintptr_t FindClientFlagStorage(const char* Name, ClientFlagKind& Kind)
 {
     Kind = ClientFlagKind::Unknown;
@@ -312,21 +312,21 @@ uintptr_t FindClientFlagStorage(const char* Name, ClientFlagKind& Kind)
     }
     return 0;
 }
-} // namespace
-// Direct flag storage in the client image. The registry scan below cannot
-// see every flag (some are optimised out of the FFlag registry), so the VM-
-// critical ones are read from their storage bytes instead.
+}
+
+
+
 namespace LuauClientFlags
 {
-// 0.751.0.7511602 (version-c1f9d027352b4852) Luau fast-flag storage bytes.
-// In this build each flag value sits at the start of its record with the name
-// pointer at +0x8 (the previous 0.751 build's storage addresses were 0x10
-// lower). SaltedInterningTable is enabled in the client; the module's string
-// code must use the same salted string-table path or name lookups against
-// client-created tables (globals such as task/game) fail nondeterministically.
-// IsYieldableSimplify / LoadExplicitGcDisable are not exposed by the 0.751
-// dumps; keep them at their compile defaults instead of reading stale 0.750
-// addresses.
+
+
+
+
+
+
+
+
+
 static uintptr_t SaltedInterningTable = REBASE(0x872A970);
 static uintptr_t BufferCage = REBASE(0x8729B00);
 static uintptr_t IsYieldableSimplify = 0;
@@ -334,7 +334,7 @@ static uintptr_t LoadExplicitGcDisable = 0;
 static uintptr_t GcTraceUdata = REBASE(0x8729B60);
 static uintptr_t RuntimeFeedback = REBASE(0x8729B40);
 static uintptr_t GcHeapShrinkFix = REBASE(0x8729B20);
-} // namespace LuauClientFlags
+}
 
 static bool ReadLuauClientFlag(uintptr_t Address)
 {
@@ -462,7 +462,7 @@ struct InstanceFastPathInfo
     bool Cleared = false;
     unsigned long FaultCode = 0;
 };
-// POD-only helper: MSVC forbids C++ unwinding in a function that uses __try.
+
 static void ClearInstanceFastPathsImpl(lua_State* L, InstanceFastPathInfo* Info)
 {
     lua_getglobal(L, "game");
@@ -473,8 +473,8 @@ static void ClearInstanceFastPathsImpl(lua_State* L, InstanceFastPathInfo* Info)
     __try
     {
 
-        // Keep the VM's rooted metamethod values and native property paths.
-        // Instance method calls need metatable dispatch for explicit hooks.
+
+
         auto& direct = L->global->udatadirect[Info->Tag];
         Info->Index = reinterpret_cast<void*>(direct.index);
         Info->NewIndex = reinterpret_cast<void*>(direct.newindex);
@@ -499,8 +499,8 @@ static void ClearInstanceFastPaths(lua_State* L)
         LOGF("Environment", "ClearInstanceFastPaths: cleared tag %d index=%p newindex=%p namecall=%p", Info.Tag,
              Info.Index, Info.NewIndex, Info.Namecall);
 }
-// twice (writefile and write_file, mouse1click and mouse1_click). Scripts written against those names simply fail here,
-// so each existing global is mirrored under its snake_case spelling.
+
+
 static void RegisterSnakeCaseAliases(lua_State* L)
 {
     static const char* kAliases[][2] = {
@@ -642,10 +642,10 @@ static void RegisterSnakeCaseAliases(lua_State* L)
         lua_setglobal(L, alias[0]);
     }
 }
-// The sandbox proxy created by luaL_sandboxthread only reaches the client's
-// globals through its __index metatable. Copying the keys over makes the
-// executor environment independent of that chain (and survives hashing
-/// atom differences between our VM build and the client's).
+
+
+
+
 int EnvironmentAPI::ImportClientGlobals(lua_State* L, LuaTable* Source)
 {
     if (!L || !Source || L->gt == Source)
@@ -653,7 +653,7 @@ int EnvironmentAPI::ImportClientGlobals(lua_State* L, LuaTable* Source)
     luaC_threadbarrier(L);
     lua_checkstack(L, 4);
 
-    // Push the real client global table: LUA_GLOBALSINDEX is the proxy now.
+
     sethvalue(L, L->top, Source);
     L->top++;
     int Imported = 0;
@@ -662,7 +662,7 @@ int EnvironmentAPI::ImportClientGlobals(lua_State* L, LuaTable* Source)
     while (lua_next(L, -2) != 0)
     {
 
-        // stack: source, key, value
+
         const char* KeyName = (lua_type(L, -2) == LUA_TSTRING) ? lua_tostring(L, -2) : nullptr;
         const bool Excluded =
             KeyName && (strcmp(KeyName, "_G") == 0 || strcmp(KeyName, "_ENV") == 0 || strcmp(KeyName, "script") == 0);
@@ -674,13 +674,13 @@ int EnvironmentAPI::ImportClientGlobals(lua_State* L, LuaTable* Source)
         {
             lua_pop(L, 1);
 
-            // drop nil result
+
             lua_pushvalue(L, -2);
 
-            // key
+
             lua_insert(L, -2);
 
-            // key, value
+
             lua_rawset(L, LUA_GLOBALSINDEX);
             Imported++;
         }
@@ -688,13 +688,13 @@ int EnvironmentAPI::ImportClientGlobals(lua_State* L, LuaTable* Source)
         {
             lua_pop(L, 2);
 
-            // drop result and value, keep key for lua_next
+
             Skipped++;
         }
     }
     lua_pop(L, 1);
 
-    // drop source table
+
     LOGF("Environment", "Imported %d client global(s) into executor proxy (skipped %d)", Imported, Skipped);
     return Imported;
 }
@@ -762,12 +762,12 @@ void EnvironmentAPI::initalizeEnvironment(lua_State* L)
     RemoteSpy::RegisterLua(LuaState);
     LOGF("Environment", "initalizeEnvironment: hooks done");
 
-    // debug.info must recognize ProtoProxy inactive protos; patch native db_info.
+
     Closures::ensure_debug_info_hook(LuaState);
-    // getfenv/setfenv must resolve loadstring chunks from the first call, not
-    // only after hookfunction/newcclosure happens to install them.
+
+
     Closures::ensure_fenv_globals(LuaState);
-    // _G is its own shared table, not the executor environment itself.
+
     lua_newtable(L);
     lua_setglobal(L, ("_G"));
     lua_newtable(L);
@@ -776,38 +776,38 @@ void EnvironmentAPI::initalizeEnvironment(lua_State* L)
     lua_setglobal(L, ("__orion_set_shared"));
     lua_pushcclosure(L, SetRequireBypass, ("__orion_require_bypass"), 0);
     lua_setglobal(L, ("__orion_require_bypass"));
-    // Signal library (Lua bootstrap)
-    // Embedded Lua source: EmbeddedScripts::Id::EnvSignal
-    // Embedded Lua source: EmbeddedScripts::Id::EnvWebsocket
 
-    // Embedded Lua source: EmbeddedScripts::Id::EnvJson
 
-    // Embedded Lua source: EmbeddedScripts::Id::EnvActorEvents
 
-    // Embedded Lua source: EmbeddedScripts::Id::EnvTimeFilter
 
-    // Game (LogService) output is read by the editor Console panel through
-    // MCP get_console; it is not mirrored into the module Console tab.
 
-    // Injected last so it runs after the libraries above exist: prints a
-    // one-line banner whenever the module (re)initialises on a place, so the
-    // console shows the executor is alive without needing to run a script.
-    // Embedded Lua source: EmbeddedScripts::Id::EnvBanner
 
-    // Input through Roblox's own VirtualInputManager. Raw SendInput can only
-    // reach a foreground window, and Windows refuses to let a background
-    // process steal focus (SetForegroundWindow returns FALSE), so every click
-    // and key press landed in whatever app the user had in front. VirtualInput-
-    // Manager feeds the client's input pipeline directly: IsMouseButtonPressed
-    // turns true, InputBegan fires and GetMouseLocation reports the exact
-    // position, all while the client sits behind another window.
-    // Embedded Lua source: EmbeddedScripts::Id::EnvInput
 
-    // getloadedmodules' GCO pass only sees modules with an executor closure.
-    // Add the engine-loaded PlayerModule at call time. Do NOT keep a table of
-    // every ModuleScript in _G: that roots thousands of instances from the old
-    // DataModel across a teleport and turns the next teardown into a UAF crash.
-    // Embedded Lua source: EmbeddedScripts::Id::EnvLoadedModules
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
     RegisterSnakeCaseAliases(L);
     LOGF("Environment", "initalizeEnvironment: aliases done");
     task_scheduler::RequestExecutionSync(EmbeddedScripts::Get(EmbeddedScripts::Id::EnvInput));

@@ -17,8 +17,8 @@ namespace
 constexpr size_t K_NAME_MAX = 48;
 constexpr size_t K_STATUS_MAX = 4096;
 
-// The ABI takes a null-terminated name and the flag table is matched exactly, so
-// a name that does not fit the buffer is a typo, not a lookup.
+
+
 bool name_arg(lua_State* L, int idx, char (&out)[K_NAME_MAX])
 {
     size_t len = 0;
@@ -35,7 +35,7 @@ const char* effect_name(aurion::emu_api::Effect effect)
     return effect == aurion::emu_api::Effect::NextAttach ? "next_attach" : "live";
 }
 
-// Static for the life of the process: the emulator owns the array.
+
 const FlagInfo* find_flag(const Api* api, const char* name)
 {
     for (uint32_t i = 0; i < api->flag_count; i++)
@@ -296,7 +296,7 @@ int l_build(lua_State* L)
     lua_pushstring(L, (api && api->build) ? api->build : "");
     return 1;
 }
-} // namespace
+}
 
 void register_lib(lua_State* L)
 {
@@ -319,4 +319,4 @@ void register_lib(lua_State* L)
 
     LOGF("Emu", "register_lib: attached=%d", EmuBridge::Api() ? 1 : 0);
 }
-} // namespace Emu
+}

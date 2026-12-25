@@ -9,14 +9,14 @@ namespace RConsole
 {
 static int funcnameinc = 0;
 
-// State
+
 inline HANDLE ConsoleHandle = INVALID_HANDLE_VALUE;
 inline HANDLE ConsoleInputHandle = INVALID_HANDLE_VALUE;
 inline HMENU ConsoleMenu = nullptr;
 inline bool ConsoleVisible = true;
 inline bool ConsoleTopmost = false;
 
-// Registration
+
 int rconsolecreate(lua_State* L);
 int rconsoledestroy(lua_State* L);
 int rconsoleclear(lua_State* L);
@@ -31,11 +31,11 @@ int rconsolehide(lua_State* L);
 int rconsoletoggle(lua_State* L);
 int rconsoletop(lua_State* L);
 
-// Helpers
+
 void WriteToConsole(const char* text, WORD color);
 DWORD ParseColorToken(const char*& text, DWORD& currentColor);
 bool EnsureConsole();
 
 void register_lib(lua_State* L);
 void ResetLibraryState();
-} // namespace RConsole
+}

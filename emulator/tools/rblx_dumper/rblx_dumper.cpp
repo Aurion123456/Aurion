@@ -1,6 +1,6 @@
-// rblx_dumper.cpp
-// C++20 / Windows x64 / MSVC (cl /std:c++20 /O2 /W4 /EHsc rblx_dumper.cpp)
-// Runtime PE, RTTI vtable, and engine anchor dumper for RobloxPlayerBeta.exe.
+
+
+
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -92,7 +92,7 @@ struct InstanceCandidate {
 };
 
 static std::string demangle_rtti_name(const std::string& mangled) {
-    // Strip leading '.' from ".?AV..." / ".?AU..." and try UnDecorateSymbolName first.
+
     if (mangled.size() > 4 && mangled[0] == '.' && mangled[1] == '?') {
         char buf[512]{};
         std::string sym = "??_R0" + mangled.substr(1) + "@8";
@@ -102,9 +102,9 @@ static std::string demangle_rtti_name(const std::string& mangled) {
             if (res.rfind(prefix, 0) == 0) res.erase(0, prefix.size());
             if (!res.empty() && res != "<unknown>" && res.find("?A") == std::string::npos) return res;
         }
-        // Fallback: simple namespace reversal for .?AVClass@Ns@RBX@@ -> RBX::Ns::Class
+
         std::string_view sv(mangled);
-        sv.remove_prefix(4); // drop .?AV or .?AU
+        sv.remove_prefix(4);
         std::vector<std::string_view> parts;
         while (!sv.empty()) {
             auto pos = sv.find('@');
@@ -151,7 +151,7 @@ static std::uintptr_t find_ldrp_vector_handler_list() {
     const auto* fn = reinterpret_cast<const std::uint8_t*>(GetProcAddress(nt, "RtlAddVectoredExceptionHandler"));
     if (!fn) return 0;
 
-    // Follow jmp rel32 inside RtlAddVectoredExceptionHandler (within first 16 bytes)
+
     const std::uint8_t* sub = nullptr;
     for (int i = 0; i < 16; ++i) {
         if (fn[i] == 0xE9) {
@@ -163,7 +163,7 @@ static std::uintptr_t find_ldrp_vector_handler_list() {
     }
     if (!sub) sub = fn;
 
-    // First lea reg, [rip + disp32] in RtlpAddVectoredHandler points to LdrpVectorHandlerList
+
     for (int i = 0; i < 0x80; ++i) {
         if ((sub[i] == 0x4C || sub[i] == 0x48) && sub[i + 1] == 0x8D && (sub[i + 2] & 0xC7) == 0x05) {
             std::int32_t disp = 0;
@@ -185,7 +185,7 @@ static std::vector<std::uintptr_t> read_remote_veh_handlers(HANDLE proc_handle) 
     if (!nt_qip) return out;
 
     std::uint32_t cookie = 0;
-    if (nt_qip(proc_handle, 36 /*ProcessCookie*/, &cookie, sizeof(cookie), nullptr) < 0 || cookie == 0) {
+    if (nt_qip(proc_handle, 36 , &cookie, sizeof(cookie), nullptr) < 0 || cookie == 0) {
         return out;
     }
 
@@ -194,7 +194,7 @@ static std::vector<std::uintptr_t> read_remote_veh_handlers(HANDLE proc_handle) 
         return ReadProcessMemory(proc_handle, reinterpret_cast<LPCVOID>(addr), &val, sizeof(val), &n) && n == sizeof(val);
     };
 
-    const std::uintptr_t list_head = veh_list_base + 8; // skip SRWLOCK
+    const std::uintptr_t list_head = veh_list_base + 8;
     std::uint64_t cur = 0;
     if (!rpm_u64(list_head, cur) || cur == 0) return out;
 
@@ -300,7 +300,7 @@ public:
         return ok && n == size;
     }
 
-    // External page-aware dump with VirtualProtectEx fallback for guarded/noaccess pages.
+
     std::vector<std::uint8_t> dump_region_external(std::uintptr_t base, std::uint32_t size,
                                                    DumpStats& stats) const {
         std::vector<std::uint8_t> image(size, 0);
@@ -687,7 +687,7 @@ static bool dump_via_pic_stub(DWORD pid,
     params.enable_exec_fault = enable_exec_fault ? 1U : 0U;
     params.saved_ctx_offset = params_aligned;
 
-    // Collect candidate threads of target PID
+
     HandleGuard snap(CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0));
     if (!snap) {
         VirtualFreeEx(proc.handle, remote_mem, 0, MEM_RELEASE);
@@ -726,7 +726,7 @@ static bool dump_via_pic_stub(DWORD pid,
     bool started = false;
     bool entered_stub = false;
     DWORD active_tid = 0;
-    // Try newest threads first (active worker/render threads are usually later in the list)
+
     std::reverse(tids.begin(), tids.end());
     const std::size_t max_try = std::min<std::size_t>(tids.size(), 32);
 
@@ -762,7 +762,7 @@ static bool dump_via_pic_stub(DWORD pid,
                     flag_val == 0x1337) {
                     entered_stub = true;
                 } else {
-                    // Diagnostic: test if a signed MEM_IMAGE APC (kernel32!SetEvent) is delivered
+
                     HandleGuard test_evt(CreateEventW(nullptr, TRUE, FALSE, nullptr));
                     HANDLE dup_evt = nullptr;
                     if (test_evt && DuplicateHandle(GetCurrentProcess(), test_evt.handle, proc.handle, &dup_evt, 0, FALSE, DUPLICATE_SAME_ACCESS)) {
@@ -819,7 +819,7 @@ static bool dump_via_pic_stub(DWORD pid,
         }
         ResumeThread(th.handle);
 
-        // Wait up to 150ms for this thread to start the stub
+
         for (int ms = 0; ms < 150; ms += 15) {
             if (hdr->status != static_cast<std::uint32_t>(rbx_fault::DumpStatus::Pending)) {
                 started = true;
@@ -838,7 +838,7 @@ static bool dump_via_pic_stub(DWORD pid,
                 flag_val == 0x1337) {
                 entered_stub = true;
             }
-            // Thread was blocked/sleeping in kernel wait; restore its original context cleanly
+
             if (SuspendThread(th.handle) != static_cast<DWORD>(-1)) {
                 SetThreadContext(th.handle, &saved_ctx);
                 ResumeThread(th.handle);
@@ -848,7 +848,7 @@ static bool dump_via_pic_stub(DWORD pid,
     }
 
     if (!started) {
-        // Fallback: try CreateRemoteThread directly on the PIC stub (no LoadLibraryW)
+
         params.use_nt_continue = 0;
         WriteProcessMemory(proc.handle, reinterpret_cast<LPVOID>(remote_params), &params, sizeof(params), &wr);
         HandleGuard rt(CreateRemoteThread(
@@ -980,7 +980,7 @@ static bool write_reconstructed_pe(const fs::path& out_path, std::vector<std::ui
     auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(img.data() + dos->e_lfanew);
     if (nt->Signature != IMAGE_NT_SIGNATURE) return false;
 
-    // Align raw offsets to virtual addresses so static tools (IDA/Ghidra/Binja) map sections 1:1.
+
     auto* sec = IMAGE_FIRST_SECTION(nt);
     for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i) {
         sec[i].PointerToRawData = sec[i].VirtualAddress;
@@ -1004,15 +1004,15 @@ static bool rva_in_section(std::uint32_t rva, const SectionSlice& s) {
     return rva >= s.rva && rva < s.rva + s.virtual_size;
 }
 
-// MSVC x64 RTTI layout
+
 #pragma pack(push, 1)
 struct MsvcCompleteObjectLocator64 {
-    std::uint32_t signature;        // 1 for x64
-    std::uint32_t offset;           // offset of this vtable in complete class
-    std::uint32_t cd_offset;        // constructor displacement offset
-    std::uint32_t p_type_desc;      // RVA of TypeDescriptor
-    std::uint32_t p_class_desc;     // RVA of RTTIClassHierarchyDescriptor
-    std::uint32_t p_self;           // RVA of this CompleteObjectLocator
+    std::uint32_t signature;
+    std::uint32_t offset;
+    std::uint32_t cd_offset;
+    std::uint32_t p_type_desc;
+    std::uint32_t p_class_desc;
+    std::uint32_t p_self;
 };
 #pragma pack(pop)
 
@@ -1028,15 +1028,15 @@ static std::vector<RttiVtableEntry> scan_msvc_rtti(const std::vector<std::uint8_
     const std::uint32_t rdata_end = std::min<std::uint32_t>(
         static_cast<std::uint32_t>(img.size()), rdata_begin + rdata->virtual_size);
 
-    // 1. Collect all CompleteObjectLocators in .rdata via self-referential p_self check.
-    std::map<std::uint32_t, std::pair<std::string, std::uint32_t>> col_map; // col_rva -> (name, type_desc_rva)
+
+    std::map<std::uint32_t, std::pair<std::string, std::uint32_t>> col_map;
 
     for (std::uint32_t rva = rdata_begin; rva + sizeof(MsvcCompleteObjectLocator64) <= rdata_end; rva += 4) {
         const auto* col = reinterpret_cast<const MsvcCompleteObjectLocator64*>(img.data() + rva);
         if (col->signature != 1 || col->p_self != rva) continue;
         if (col->p_type_desc == 0 || col->p_type_desc + 0x18 >= img.size()) continue;
 
-        // TypeDescriptor layout (x64): [8B pVFTable][8B spare][char name[]]
+
         const std::uint32_t name_rva = col->p_type_desc + 16;
         if (name_rva + 4 >= img.size()) continue;
         const char* name_ptr = reinterpret_cast<const char*>(img.data() + name_rva);
@@ -1051,8 +1051,8 @@ static std::vector<RttiVtableEntry> scan_msvc_rtti(const std::vector<std::uint8_
 
     if (col_map.empty()) return results;
 
-    // 2. Scan .rdata for 8-byte pointers to any discovered CompleteObjectLocator.
-    // The address immediately after that pointer (rva + 8) is vtable[0].
+
+
     for (std::uint32_t rva = rdata_begin; rva + 16 <= rdata_end; rva += 8) {
         std::uint64_t ptr = 0;
         std::memcpy(&ptr, img.data() + rva, sizeof(ptr));
@@ -1071,7 +1071,7 @@ static std::vector<RttiVtableEntry> scan_msvc_rtti(const std::vector<std::uint8_
         entry.col_rva = target_rva;
         entry.vtable_rva = vtable_rva;
 
-        // Collect up to 64 virtual method RVAs pointing into .text (or executable image range).
+
         for (std::uint32_t slot = 0; slot < 64 && (vtable_rva + (slot + 1) * 8) <= rdata_end; ++slot) {
             std::uint64_t fn_va = 0;
             std::memcpy(&fn_va, img.data() + vtable_rva + slot * 8, sizeof(fn_va));
@@ -1130,7 +1130,7 @@ static std::vector<AnchorMatch> scan_string_anchors(const std::vector<std::uint8
 
     if (matches.empty()) return matches;
 
-    // Scan .text for x64 RIP-relative LEA (48 8D / 4C 8D + ModRM [reg, RIP+disp32], i.e. (modrm & 0xC7) == 0x05)
+
     const std::uint32_t text_begin = text->rva;
     const std::uint32_t text_end = std::min<std::uint32_t>(
         static_cast<std::uint32_t>(img.size()), text_begin + text->virtual_size);
@@ -1217,7 +1217,7 @@ static bool touch_pages_via_mem_image_apc(DWORD pid,
     const auto fn_set_event = reinterpret_cast<std::uint64_t>(GetProcAddress(k32, "SetEvent"));
     const auto fn_is_bad_read = reinterpret_cast<std::uint64_t>(GetProcAddress(k32, "IsBadReadPtr"));
 
-    // 1. Find an alertable thread using binary-grouped SetEvent APCs
+
     DWORD alertable_tid = 0;
     std::size_t lo = 0, hi = tids.size();
     while (lo < hi) {
@@ -1250,7 +1250,7 @@ static bool touch_pages_via_mem_image_apc(DWORD pid,
         return false;
     }
 
-    // 2. Collect all PAGE_NOACCESS / PAGE_GUARD committed pages
+
     std::vector<std::uintptr_t> guarded_pages;
     std::uintptr_t cursor = base;
     const std::uintptr_t end = base + size;
@@ -1469,7 +1469,7 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
                                    static_cast<std::size_t>(nt->FileHeader.NumberOfSections + 1) * sizeof(IMAGE_SECTION_HEADER);
     if (hdr_needed > nt->OptionalHeader.SizeOfHeaders) return 0;
 
-    // 1. Map live export VAs -> (dll_name, func_name) from all loaded system/dependency DLLs
+
     std::unordered_map<std::uintptr_t, std::pair<std::string, std::string>> export_map;
     for (const auto& m : modules) {
         if (&m == main_mod) continue;
@@ -1511,7 +1511,7 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
             std::uint32_t fn_rva = 0;
             std::memcpy(&fn_rva, dll.data() + funcs_raw + ord * 4, 4);
             if (fn_rva == 0) continue;
-            // Skip forwarded exports
+
             if (fn_rva >= exp_dir_dd.VirtualAddress && fn_rva < exp_dir_dd.VirtualAddress + exp_dir_dd.Size) continue;
 
             std::uint32_t name_raw = pe_rva_to_raw(d_nt, name_rva, fsz);
@@ -1526,7 +1526,7 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
             }
         }
 
-        // Also index ordinal-only exports not covered by AddressOfNames
+
         for (DWORD ord_idx = 0; ord_idx < exp_dir->NumberOfFunctions; ++ord_idx) {
             if (funcs_raw + (ord_idx + 1) * 4 > fsz) break;
             std::uint32_t fn_rva = 0;
@@ -1541,7 +1541,7 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
     }
     if (export_map.empty()) return 0;
 
-    // 2. Scan .rdata and .didat for live IAT thunk blocks
+
     std::vector<IatThunkBlock> blocks;
     for (const char* sec_name : {".rdata", ".didat"}) {
         const SectionSlice* s = find_section(sections, sec_name);
@@ -1586,7 +1586,7 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
 
     if (blocks.empty()) return 0;
 
-    // 3. Build .idata section (IMAGE_IMPORT_DESCRIPTOR[] + ILT[] + DLL names + IMAGE_IMPORT_BY_NAME[])
+
     const std::uint32_t idata_va = static_cast<std::uint32_t>((image.size() + 0xFFFULL) & ~0xFFFULL);
     std::vector<std::uint8_t> idata;
     const std::size_t desc_bytes = (blocks.size() + 1) * sizeof(IMAGE_IMPORT_DESCRIPTOR);
@@ -1597,13 +1597,13 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
         const auto& blk = blocks[bi];
         total_imports += static_cast<std::uint32_t>(blk.func_names.size());
 
-        // Write DLL name
+
         const std::uint32_t dll_name_rva = idata_va + static_cast<std::uint32_t>(idata.size());
         idata.insert(idata.end(), blk.dll_name.begin(), blk.dll_name.end());
         idata.push_back(0);
         while ((idata.size() & 7) != 0) idata.push_back(0);
 
-        // Reserve ILT (OriginalFirstThunk)
+
         const std::uint32_t ilt_off = static_cast<std::uint32_t>(idata.size());
         const std::uint32_t ilt_rva = idata_va + ilt_off;
         idata.resize(idata.size() + (blk.func_names.size() + 1) * 8, 0);
@@ -1611,8 +1611,8 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
         for (std::size_t fi = 0; fi < blk.func_names.size(); ++fi) {
             if ((idata.size() & 1) != 0) idata.push_back(0);
             const std::uint32_t ibn_rva = idata_va + static_cast<std::uint32_t>(idata.size());
-            idata.push_back(0); // Hint low
-            idata.push_back(0); // Hint high
+            idata.push_back(0);
+            idata.push_back(0);
             idata.insert(idata.end(), blk.func_names[fi].begin(), blk.func_names[fi].end());
             idata.push_back(0);
 
@@ -1632,7 +1632,7 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
     image.resize(idata_va + idata_aligned, 0);
     std::memcpy(image.data() + idata_va, idata.data(), idata.size());
 
-    // Refresh headers after resize
+
     dos = reinterpret_cast<IMAGE_DOS_HEADER*>(image.data());
     nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(image.data() + dos->e_lfanew);
     auto* sec = IMAGE_FIRST_SECTION(nt);
@@ -1654,7 +1654,7 @@ static std::uint32_t reconstruct_iat(std::vector<std::uint8_t>& image,
     return total_imports;
 }
 
-} // namespace rbx_dump
+}
 
 int main(int argc, char* argv[]) {
     using namespace rbx_dump;
@@ -1860,7 +1860,7 @@ int main(int argc, char* argv[]) {
         std::cout << "[+] Found " << instances.size() << " live instance candidates.\n";
     }
 
-    // Write structured summary report
+
     fs::path report_path = out_dir / "dump_report.txt";
     std::ofstream rep(report_path);
     rep << "Roblox Runtime Dump Report\n";
@@ -1920,7 +1920,7 @@ int main(int argc, char* argv[]) {
     rep.close();
     std::cout << "[+] Report written: " << report_path.string() << "\n";
 
-    // Extract live VEH handlers from ntdll!LdrpVectorHandlerList (update-proof KuedHandler RVA)
+
     const ModuleInfo* hyp_mod = nullptr;
     for (const auto& m : modules) {
         if (to_lower(m.name) == "robloxplayerbeta.dll") {
@@ -1944,7 +1944,7 @@ int main(int argc, char* argv[]) {
         }
     }
 
-    // Also inspect ntdll!KiUserExceptionDispatcher in target for Hyperion's direct hook
+
     HMODULE nt_mod = GetModuleHandleW(L"ntdll.dll");
     if (nt_mod) {
         auto kued_va = reinterpret_cast<std::uintptr_t>(GetProcAddress(nt_mod, "KiUserExceptionDispatcher"));
@@ -1992,7 +1992,7 @@ int main(int argc, char* argv[]) {
                 rep_app << "\n=== KiUserExceptionDispatcher Hook ===\n  bytes:";
                 std::cout << "[+] ntdll!KiUserExceptionDispatcher patched in target -> ";
                 if (hook_target && hyp_mod && hook_target >= hyp_mod->base && hook_target < hyp_mod->base + hyp_mod->size) {
-                    // Check if wrapper starts with cld; lea rcx, [rsp+...]; mov rdx, rsp; call rel32
+
                     std::uint8_t wrap[32]{};
                     if (proc.read_bytes(hook_target, wrap, sizeof(wrap))) {
                         for (int wi = 0; wi < 24; ++wi) {

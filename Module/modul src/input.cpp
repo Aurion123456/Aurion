@@ -16,18 +16,18 @@ std::mutex ClipboardMutex;
 std::string ClipboardValue;
 bool ClipboardHasValue = false;
 
-// Executor input has to reach Roblox even when it is not the foreground
-// window, which keybd_event/mouse_event cannot do: those inject into the
-// focused window's queue, so every debUNC input test failed with "the
-// input wasn't detected while Roblox wasn't focused". Posting the messages
-// straight to the client window works regardless of focus.
+
+
+
+
+
 HWND RobloxWindow()
 {
-    // Pick the largest visible top-level window owned by this process: the
-    // game view. The old code trusted the first window whose title was
-    // "Roblox", but the client also creates small hidden windows with that
-    // title, and mapping client coordinates through one of those put every
-    // synthetic cursor move and click outside the real viewport.
+
+
+
+
+
     struct Finder
     {
         DWORD pid;
@@ -67,25 +67,25 @@ HWND RobloxWindow()
     return FindWindowA(nullptr, ("Roblox"));
 }
 
-// Roblox's UserInputService only tracks keys that arrive while its window
-// owns the input focus, so a plain PostMessage updates nothing. Send the
-// key through the real input queue (SendInput) after making the client
-// foreground, and keep the window's previous state so the caller's focus
-// is not stolen permanently.
-// Generic "become the foreground window" helper: attaching our input queue
-// to the thread that currently owns the foreground window is what makes
-// SetForegroundWindow legal for a background process.
+
+
+
+
+
+
+
+
 void ForceForeground(HWND hwnd)
 {
     if (!hwnd || GetForegroundWindow() == hwnd)
         return;
 
-    // SetForegroundWindow is refused for a background process unless its
-    // input queue is attached to the thread that currently owns the
-    // foreground window, so attach to *that* thread before asking (the
-    // previous code attached to the target thread, which never grants the
-    // permission, so focus stealing silently failed and every synthetic
-    // click and key landed in whatever app the user had in front).
+
+
+
+
+
+
     const DWORD thisThread = GetCurrentThreadId();
     HWND fg = GetForegroundWindow();
     const DWORD fgThread = fg ? GetWindowThreadProcessId(fg, nullptr) : 0;
@@ -112,8 +112,8 @@ void BringClientForeground(HWND hwnd)
     ForceForeground(hwnd);
 }
 
-// Diagnostics / shim helper: try to make the client the foreground window
-// and report whether the attempt succeeded.
+
+
 bool FocusClient()
 {
     HWND hwnd = RobloxWindow();
@@ -140,14 +140,14 @@ void PostKey(UINT message, WPARAM key, LPARAM extra = 0)
     in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
     SendInput(1, &in, sizeof(INPUT));
 
-    // Mirror the message so window-proc based handlers also see it.
+
     const UINT scan = MapVirtualKeyW(static_cast<UINT>(key), MAPVK_VK_TO_VSC) << 16;
     PostMessageA(hwnd, message, key, scan | extra);
 }
 
-// Synthetic clicks only register when the cursor actually sits inside the
-// game's client area, so park it in the middle of the viewport first when
-// it is somewhere else (other monitor, over another window, off-screen).
+
+
+
 void EnsureCursorInClient(HWND hwnd)
 {
     RECT rc{};
@@ -176,11 +176,11 @@ void PostMouse(UINT message, WPARAM flags, int x, int y)
 
     if (message == WM_MOUSEMOVE)
     {
-        // Roblox samples the real cursor, so SetCursorPos alone is what the
-        // game sees. The previous SendInput(MOUSEEVENTF_ABSOLUTE) pair used
-        // the already-converted screen point as if it were a 0..65535
-        // fraction, which threw the cursor to a corner and pinned it there:
-        // every mouse test then read one frozen GetMouseLocation value.
+
+
+
+
+
         RECT rc{};
         if (GetClientRect(hwnd, &rc) && rc.right > 0 && rc.bottom > 0)
         {
@@ -202,12 +202,12 @@ void PostMouse(UINT message, WPARAM flags, int x, int y)
 
     EnsureCursorInClient(hwnd);
 
-    // Button messages via PostMessage alone never reach Roblox's input
-    // stack on current clients (it samples RawInput): game scripts see no
-    // InputBegan, so autofarm-style mouse1click() swings hit nothing while
-    // the same script works on executors that inject real OS input. Send a
-    // real SendInput button event (cursor already parked in the client) and
-    // mirror the window message for window-proc handlers, like PostKey does.
+
+
+
+
+
+
     DWORD mouseFlag = 0;
     switch (message)
     {
@@ -241,7 +241,7 @@ void PostMouse(UINT message, WPARAM flags, int x, int y)
     }
     PostMessageA(hwnd, message, flags, MAKELPARAM(x, y));
 }
-} // namespace
+}
 
 int Input::setclipboard(lua_State* L)
 {
@@ -259,8 +259,8 @@ int Input::setclipboard(lua_State* L)
         ClipboardHasValue = true;
     }
 
-    // Best-effort mirror to the OS clipboard. One attempt, no retry loop: a
-    // held clipboard must never stall the script thread waiting on WaitFor.
+
+
     if (OpenClipboard(nullptr))
     {
         EmptyClipboard();
@@ -347,10 +347,10 @@ int Input::messagebox(lua_State* L)
 int Input::isrbxactive(lua_State* L)
 {
     HWND fg = GetForegroundWindow();
-    // RobloxWindow picks the largest visible client window; the old
-    // FindWindowA("Roblox") first-match hits small hidden helper windows
-    // titled "Roblox" (see RobloxWindow comment), so isgameactive() read
-    // false even while the game was focused.
+
+
+
+
     HWND rbx = RobloxWindow();
 
     bool active = (fg == rbx);
@@ -387,7 +387,7 @@ int Input::keyrelease(lua_State* L)
         return 0;
     }
 
-    // 0xC0000000 is the "previous state down" bit a key-up must carry.
+
     PostKey(WM_KEYUP, static_cast<WPARAM>(key), 0xC0000000);
     return 0;
 }
@@ -451,8 +451,8 @@ int Input::mousemoverel(lua_State* L)
     int x = luaL_checkinteger(L, 1);
     int y = luaL_checkinteger(L, 2);
 
-    // Roblox tracks the client-relative cursor, so apply the offset to the
-    // current position and post an absolute move inside the window.
+
+
     POINT cursor{};
     GetCursorPos(&cursor);
     HWND hwnd = RobloxWindow();
@@ -517,7 +517,7 @@ int Input::inputsinject(lua_State* L)
     if (!hwnd)
         return 0;
 
-    // Force the client truly to the front, then report whether Windows agreed.
+
     ShowWindow(hwnd, SW_RESTORE);
     const DWORD targetThread = GetWindowThreadProcessId(hwnd, nullptr);
     const DWORD thisThread = GetCurrentThreadId();
@@ -545,18 +545,18 @@ int Input::mousescroll(lua_State* L)
     BringClientForeground(hwnd);
     EnsureCursorInClient(hwnd);
 
-    // A real wheel injection is what UserInputService reacts to; the window
-    // message is only kept as a mirror for handlers that read wParam.
+
+
     INPUT in{};
     in.type = INPUT_MOUSE;
     in.mi.mouseData = static_cast<DWORD>(delta * WHEEL_DELTA);
     in.mi.dwFlags = MOUSEEVENTF_WHEEL;
     SendInput(1, &in, sizeof(INPUT));
 
-    // Mirror the message for handlers that read wParam: the injected wheel only
-    // updates the input queue, and window-proc based code never sees it.
+
+
     POINT cursor{};
-    GetCursorPos(&cursor); // screen coordinates for WM_MOUSEWHEEL
+    GetCursorPos(&cursor);
 
     PostMessageA(hwnd, WM_MOUSEWHEEL, MAKEWPARAM(0, static_cast<WORD>(delta * WHEEL_DELTA)),
                  MAKELPARAM(cursor.x, cursor.y));
@@ -618,8 +618,8 @@ void Input::register_lib(lua_State* L)
         L, ("__client_focused"),
         +[](lua_State* L) -> int
         {
-            // Read-only check: never steal focus. Grabbing focus makes the camera
-            // lock the mouse, which then breaks every following input test.
+
+
             HWND hwnd = RobloxWindow();
             lua_pushboolean(L, hwnd && GetForegroundWindow() == hwnd);
             return 1;
@@ -630,12 +630,12 @@ void Input::register_lib(lua_State* L)
         L, ("__wheel_os"),
         +[](lua_State* L) -> int
         {
-            // VirtualInputManager collapses every wheel notch to +1, so scrolling
-            // down zoomed in exactly like scrolling up. A real Win32 wheel keeps
-            // both sign and magnitude but is only delivered to the foreground
-            // window, so borrow the foreground for the injection and hand it
-            // straight back - leaving the game focused makes the camera lock the
-            // mouse and breaks the input tests that follow.
+
+
+
+
+
+
             const int delta = static_cast<int>(luaL_checkinteger(L, 1));
             HWND hwnd = RobloxWindow();
             if (!hwnd)
@@ -671,11 +671,11 @@ void Input::register_lib(lua_State* L)
         L, ("__wheel_os_cycle"),
         +[](lua_State* L) -> int
         {
-            // Roblox only feeds a wheel event into UserInputService when the window
-            // owns the foreground, and VirtualInputManager flattens every notch to
-            // +1 so scrolling down zoomed in. Borrow the foreground for a single
-            // frame, inject a real wheel event that keeps the caller's sign, then
-            // hand the foreground back before the next frame can lock the camera.
+
+
+
+
+
             const int delta = static_cast<int>(luaL_checkinteger(L, 1));
 
             HWND hwnd = RobloxWindow();
@@ -703,8 +703,8 @@ void Input::register_lib(lua_State* L)
             in.mi.dwFlags = MOUSEEVENTF_WHEEL;
             SendInput(1, &in, sizeof(INPUT));
 
-            // Let the client pump translate the wheel into an InputObject before the
-            // foreground is released; 90ms covers two frames at 60Hz.
+
+
             Sleep(90);
 
             if (previous && previous != hwnd)
@@ -719,9 +719,9 @@ void Input::register_lib(lua_State* L)
         L, ("__focus_client"),
         +[](lua_State* L) -> int
         {
-            // Try to pull the client window to the front. Only when this succeeds is
-            // SendInput routed at the game; otherwise the shim keeps using the
-            // VirtualInputManager path, which works while unfocused.
+
+
+
             lua_pushboolean(L, FocusClient());
             return 1;
         },

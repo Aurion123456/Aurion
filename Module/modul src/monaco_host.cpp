@@ -24,8 +24,8 @@ namespace
 constexpr UINT WM_APP_INPUT = WM_APP + 41;
 constexpr UINT WM_APP_RECT = WM_APP + 42;
 constexpr UINT_PTR kCaptureTimer = 1;
-// Nothing is captured: the tick only polls Monaco for text/cursor changes and
-// pushes host-originated text. The editor repaints itself through DWM.
+
+
 constexpr int kCaptureIntervalMs = 16;
 
 struct InputEvent
@@ -54,16 +54,16 @@ struct State
     std::atomic<bool> hover_pending{false};
     std::atomic<bool> hover_inside{false};
     std::atomic<bool> hover_leave{false};
-    ULONGLONG last_poll_ms = 0;   // host thread only
-    bool applied_visible = false; // host thread only
-    bool owned = false;           // host thread only
+    ULONGLONG last_poll_ms = 0;
+    bool applied_visible = false;
+    bool owned = false;
     HWND host = nullptr;
     HWND widget = nullptr;
     ICoreWebView2Controller* controller = nullptr;
     ICoreWebView2* webview = nullptr;
     RECT rect{0, 0, 0, 0};
-    RECT applied{0, 0, 0, 0};        // size last applied to the controller
-    RECT applied_screen{0, 0, 0, 0}; // screen position last applied to the window
+    RECT applied{0, 0, 0, 0};
+    RECT applied_screen{0, 0, 0, 0};
     std::string text;
     std::string pushed;
     bool pushed_pending = false;
@@ -73,10 +73,10 @@ struct State
     bool text_dirty = false;
     int cursor_line = 1;
     int cursor_col = 1;
-    int editor_version = 0;             // newest version confirmed in text (post or fetch)
-    int poll_seen_version = 0;          // newest version the poll has observed
-    ULONGLONG poll_seen_tick_ms = 0;    // tick when poll_seen_version last changed
-    ULONGLONG last_text_post_ms = 0;    // tick of the last 'text' postMessage
+    int editor_version = 0;
+    int poll_seen_version = 0;
+    ULONGLONG poll_seen_tick_ms = 0;
+    ULONGLONG last_text_post_ms = 0;
 };
 
 State& S()
@@ -86,7 +86,7 @@ State& S()
 }
 
 const wchar_t* kHostClass = L"AurionMonacoHost";
-// Parked off the desktop until the panel reports a rectangle.
+
 constexpr int kHostOffscreenX = -32000;
 constexpr int kHostOffscreenY = -32000;
 
@@ -213,11 +213,11 @@ void poll_editor_state(ICoreWebView2* webview)
 {
     if (!webview)
         return;
-    // Poll only the cheap version/cursor snapshot. The full editor text is
-    // fetched only when the version moved but no text post has confirmed it
-    // within 100ms (a host push via orionSetCode bumps the version while
-    // suppressing the in-page post, so no post follows it). User typing is
-    // already covered by the debounced 'text' postMessage.
+
+
+
+
+
     const wchar_t* js = L"({ready:!!window.orionGetCode,version:window.orionGetVersion?window.orionGetVersion():-1,"
                         L"cursor:window.orionGetCursor?window.orionGetCursor():null})";
     webview->ExecuteScript(js, new ScriptHandler(
@@ -512,10 +512,10 @@ bool extract_embedded_monaco(std::wstring& folder)
 {
     HMODULE mod = module_handle();
 
-    // FindResourceW does not see resources of a module that was mapped without
-    // a loader entry. LoadLibraryExW(AS_DATAFILE) also returns the existing
-    // module when the same base name is already mapped, so copy the DLL to a
-    // unique temp name and map that copy as a data file instead.
+
+
+
+
     HMODULE resMod = mod;
     HMODULE dataMod = nullptr;
     std::wstring tempCopy;
@@ -552,8 +552,8 @@ bool extract_embedded_monaco(std::wstring& folder)
             return false;
         }
 
-        // Extract under Aurion's folder first (Versions\Aurion\monaco), then the
-        // Roblox version folder, then LOCALAPPDATA as a last resort.
+
+
         std::vector<std::wstring> destinations;
         const std::wstring orionMonaco = orion_folder_monaco();
         if (!orionMonaco.empty())
@@ -646,8 +646,8 @@ bool map_local_monaco(ICoreWebView2* webview, std::wstring& folder)
         return false;
     folder.clear();
 
-    // Keep supporting a manually placed monaco folder next to the DLL/exe or
-    // under Aurion's folder.
+
+
     std::vector<std::wstring> candidates;
     const std::wstring orionMonaco = orion_folder_monaco();
     if (!orionMonaco.empty())
@@ -662,9 +662,9 @@ bool map_local_monaco(ICoreWebView2* webview, std::wstring& folder)
     {
         if (GetFileAttributesW((candidate + L"\\editor.html").c_str()) == INVALID_FILE_ATTRIBUTES)
             continue;
-        // An extracted bundle carries bundle.version; skip stale copies so a
-        // newer Module.dll refreshes editor.html. Manual folders without the
-        // stamp file still override the embedded bundle.
+
+
+
         const std::wstring stampPath = candidate + L"\\bundle.version";
         if (GetFileAttributesW(stampPath.c_str()) != INVALID_FILE_ATTRIBUTES)
         {
@@ -718,8 +718,8 @@ void find_widget()
 {
     State& s = S();
     HWND best = nullptr;
-    // Chrome hosts its input window as a child of the outer widget window; posting
-    // to the outer Chrome_WidgetWin_0 is ignored. Prefer the inner Win_1.
+
+
     EnumChildWindows(
         s.host,
         [](HWND child, LPARAM param) -> BOOL
@@ -807,10 +807,10 @@ void apply_rect()
     int h = r.bottom - r.top;
     bool want_visible = s.active.load() && w >= 16 && h >= 16;
 
-    // The host is a real layered window sitting over the game's client area
-    // at the editor rectangle: DWM composites the WebView directly, so there
-    // is no per-frame capture/upload and the editor repaints at native rate.
-    // Track the game window every tick so dragging/resizing moves it along.
+
+
+
+
     RECT target{0, 0, 0, 0};
     if (want_visible)
     {
@@ -819,16 +819,16 @@ void apply_rect()
         {
             if (!s.owned)
             {
-                // Owned by the game window so the editor always stays above
-                // it instead of falling behind the game's z-order.
+
+
                 SetWindowLongPtrW(s.host, GWLP_HWNDPARENT, reinterpret_cast<LONG_PTR>(game));
                 s.owned = true;
             }
             ClientToScreen(game, &origin);
             target = RECT{origin.x, origin.y, origin.x + w, origin.y + h};
-            // The panel can be dragged past the game window's edge; an owned
-            // popup is not clipped to its owner, so intersect with the client
-            // area (screen coords) instead of following the panel outside.
+
+
+
             RECT crect{};
             GetClientRect(game, &crect);
             POINT c0{crect.left, crect.top};
@@ -854,12 +854,12 @@ void apply_rect()
             target = RECT{origin.x, origin.y, origin.x + w, origin.y + h};
         }
     }
-    // Verify against the window's actual rect instead of trusting cached
-    // state: during an OS window drag or a fullscreen transition a
-    // SetWindowPos can be deferred by the window manager, and an optimistic
-    // cache would then never retry and leave the editor stranded.
+
+
+
+
     const bool animating = GetTickCount64() - s.last_game_move_ms.load() < 120;
-    constexpr int kRectTolerance = 2; // ignore 1-2px jitter so we don't thrash WebView2 composition
+    constexpr int kRectTolerance = 2;
     if (want_visible)
     {
         RECT actual{};
@@ -872,8 +872,8 @@ void apply_rect()
             actual.bottom >= target.bottom - kRectTolerance && actual.bottom <= target.bottom + kRectTolerance;
         if (!was_visible)
         {
-            // Show once on a visibility transition; don't combine SWP_SHOWWINDOW
-            // into every reposition (that re-triggers WebView2 composition).
+
+
             SetWindowPos(s.host, nullptr, target.left, target.top, w, h,
                          SWP_NOZORDER | SWP_NOACTIVATE | SWP_SHOWWINDOW);
         }
@@ -888,11 +888,11 @@ void apply_rect()
         ShowWindow(s.host, SW_HIDE);
         s.applied_screen = RECT{0, 0, 0, 0};
     }
-    // Controller calls are synchronous COM into the browser process; making
-    // them while the game window is mid-drag/maximize-animation can stall
-    // this thread against the browser's own window-pos handling. Debounce
-    // until the window settles, and only cache state on success so a failed
-    // call is retried next tick instead of being forgotten.
+
+
+
+
+
     if (s.controller && !animating)
     {
         const RECT want{0, 0, w, h};
@@ -961,9 +961,9 @@ LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     case WM_TIMER:
         if (wparam == kCaptureTimer)
         {
-            // The panel stops calling SetEditorRect(true) when hidden; release
-            // the WebView's work after a short grace period instead of polling
-            // a surface nobody can see.
+
+
+
             if (s.active.load() && GetTickCount64() - s.last_rect_tick_ms.load() > 150)
             {
                 s.active.store(false);
@@ -984,9 +984,9 @@ LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
                 poll_editor_state(s.webview);
             }
             apply_rect();
-            // Keep the push queued until the editor is ready; dropping it
-            // here would lose the text for good because PushText dedupes
-            // against last_pushed.
+
+
+
             if (s.ready.load())
             {
                 std::string push;
@@ -1023,8 +1023,8 @@ LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         }
         return 0;
     case WM_APP_RECT:
-        // Posted by SetEditorRect on every rect change so a fast panel drag
-        // repositions the host immediately instead of trailing up to a tick.
+
+
         apply_rect();
         return 0;
     case WM_APP_INPUT:
@@ -1034,10 +1034,10 @@ LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
         {
             if (s.controller && !s.widget)
                 find_widget();
-            // No MoveFocus here: it makes the host window the foreground
-            // window, which steals keys from the game wndproc hook and
-            // dismisses Monaco's suggest widget mid-click. The forwarded
-            // messages reach the Chromium widget regardless of focus.
+
+
+
+
             forward_input(*ev);
             delete ev;
         }
@@ -1063,10 +1063,10 @@ void host_thread()
     wc.lpszClassName = kHostClass;
     RegisterClassExW(&wc);
 
-    // Layered alpha-255 click-through popup: DWM composites the WebView
-    // directly over the game at the editor rectangle. WS_EX_TRANSPARENT keeps
-    // the game receiving mouse input, which the wndproc hook forwards here.
-    // Parked offscreen until the panel reports a rectangle (apply_rect).
+
+
+
+
     s.host =
         CreateWindowExW(WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_LAYERED | WS_EX_TRANSPARENT, kHostClass, L"",
                         WS_POPUP, kHostOffscreenX, kHostOffscreenY, 800, 600, nullptr, nullptr, wc.hInstance, nullptr);
@@ -1115,16 +1115,16 @@ void host_thread()
         wcscpy_s(data_dir, L".");
     const std::wstring user_data = std::wstring(data_dir) + L"\\Aurion\\webview2";
 
-    // Minimal browser: no GPU process, no extensions/tracking/background
-    // network work. Monaco is local HTML and only needs DOM + canvas.
+
+
     Microsoft::WRL::ComPtr<CoreWebView2EnvironmentOptions> options =
         Microsoft::WRL::Make<CoreWebView2EnvironmentOptions>();
     wchar_t exe_path[MAX_PATH]{};
     GetModuleFileNameW(nullptr, exe_path, MAX_PATH);
     const bool in_roblox = std::wstring(exe_path).find(L"RobloxPlayerBeta.exe") != std::wstring::npos;
-    // The injected client cannot start WebView2's out-of-process browser
-    // (0x80080005), so Roblox uses the single-process runtime. Standalone
-    // tests keep the normal model for a realistic check.
+
+
+
     const wchar_t* args = in_roblox
                               ? L"--single-process --disable-gpu --no-proxy-server --disable-background-networking "
                                 L"--disable-extensions --disable-default-apps --no-first-run"
@@ -1160,9 +1160,9 @@ void host_thread()
                                 fail("controller creation failed");
                                 return;
                             }
-                            // The handler receives a borrowed pointer; WebView2 drops its
-                            // own reference when Invoke returns. Without AddRef the
-                            // controller dies immediately and navigation never starts.
+
+
+
                             controller->AddRef();
                             st2.controller = controller;
                             ICoreWebView2Controller2* controller2 = nullptr;
@@ -1215,9 +1215,9 @@ void host_thread()
     MSG msg{};
     while (GetMessageW(&msg, nullptr, 0, 0) > 0)
     {
-        // No TranslateMessage: input arrives already translated, as
-        // WM_KEYDOWN/WM_KEYUP only. Translating here would synthesize
-        // WM_CHAR and double every character.
+
+
+
         DispatchMessageW(&msg);
     }
 
@@ -1231,7 +1231,7 @@ void host_thread()
     s.widget = nullptr;
     CoUninitialize();
 }
-} // namespace
+}
 
 void EnsureStarted()
 {
@@ -1239,8 +1239,8 @@ void EnsureStarted()
     if (s.started.exchange(true))
         return;
     const ULONGLONG now = GetTickCount64();
-    // WebView2 startup can fail transiently (0x80080005); retry slowly instead
-    // of spawning a host thread every frame.
+
+
     if (now - s.last_attempt_ms.load() < 2000)
     {
         s.started.store(false);
@@ -1387,8 +1387,8 @@ void OnWindowMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     }
     if (msg == WM_MOUSEMOVE && (wparam & (MK_LBUTTON | MK_RBUTTON | MK_MBUTTON)) == 0)
     {
-        // Plain hover: coalesce to one WM_MOUSEMOVE per host tick so Monaco
-        // gets hover highlights and scrollbar feedback without queue flooding.
+
+
         if (inside && s.focused.load())
         {
             s.hover_x.store(x);
@@ -1405,8 +1405,8 @@ void OnWindowMessage(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
     }
     if (msg == WM_LBUTTONDOWN || msg == WM_RBUTTONDOWN || msg == WM_MBUTTONDOWN)
     {
-        // Clicking inside the editor hands keyboard focus to Monaco; clicking
-        // anywhere else in the overlay gives it back to ImGui.
+
+
         s.focused.store(inside);
         if (!inside)
         {
@@ -1451,17 +1451,17 @@ void PushText(const std::string& text)
     std::lock_guard<std::mutex> lock(s.mutex);
     if (s.last_pushed == text)
         return;
-    // Echo of Monaco-origin text (it reached the buffer via PollText):
-    // pushing it back would setValue() in the page, resetting the caret
-    // and reverting keystrokes typed after that snapshot.
+
+
+
     if (text == s.text)
     {
         s.last_pushed = text;
         return;
     }
     s.last_pushed = text;
-    // A pending flag, not a "\n" sentinel for empty text: pushing "" must
-    // clear the editor, not add a line to it.
+
+
     s.pushed = text;
     s.pushed_pending = true;
 }
@@ -1490,4 +1490,4 @@ void Shutdown()
     if (s.host)
         PostMessageW(s.host, WM_CLOSE, 0, 0);
 }
-} // namespace module::core::graphics::ui::monaco
+}

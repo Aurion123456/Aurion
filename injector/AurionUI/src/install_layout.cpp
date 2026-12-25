@@ -46,7 +46,7 @@ bool WriteFileIfMissing(const std::filesystem::path& path, const wchar_t* conten
     }
     const wchar_t* p = contents;
     size_t remaining = wcslen(contents) * sizeof(wchar_t);
-    // Emit UTF-8 so the module and notepad both read the sample as plain text.
+
     std::string utf8;
     while (*p)
     {
@@ -92,7 +92,7 @@ void CopyIfMissing(const std::filesystem::path& from, const std::filesystem::pat
     std::filesystem::create_directories(to.parent_path(), ec);
     std::filesystem::copy_file(from, to, std::filesystem::copy_options::skip_existing, ec);
 }
-} // namespace
+}
 
 std::wstring RootDirectory()
 {
@@ -172,4 +172,4 @@ std::vector<std::wstring> ListLuaFiles(const std::wstring& directory, size_t lim
     if (files.size() > limit) files.resize(limit);
     return files;
 }
-} // namespace AurionInstall
+}

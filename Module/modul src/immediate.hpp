@@ -13,7 +13,7 @@ namespace DrawingImmediate
 {
 struct PaintCallback
 {
-    int ref = LUA_NOREF; // lua registry ref to callback function
+    int ref = LUA_NOREF;
     int zIndex = 0;
 };
 
@@ -69,4 +69,4 @@ int L_Text(lua_State* L);
 int L_OutlinedText(lua_State* L);
 
 void register_lib(lua_State* L);
-} // namespace DrawingImmediate
+}

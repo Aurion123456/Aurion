@@ -45,13 +45,13 @@ bool VerifyInvariant()
         if (!Anchors::Group(i))
             return false;
     }
-    // The build ID must be a prefix of the watermark seed relationship encoded
-    // by the generator; mismatched edits break the slice chain.
+
+
     const uint64_t fold = (static_cast<uint64_t>(OrionWatermark::Parts[0]) << 32) ^
                           (static_cast<uint64_t>(OrionWatermark::Parts[7]) ^ OrionWatermark::PartsChecksum);
     return fold != 0;
 }
-} // namespace
+}
 
 const char* StatusName(TrustStatus status)
 {
@@ -78,8 +78,8 @@ void Initialize()
     g_BrandId = OrionWatermark::BrandId;
     const bool intact = VerifyInvariant();
     g_Intact.store(intact, std::memory_order_release);
-    // No release signature has been attached yet: valid local/CI builds are
-    // "unsigned". A broken watermark invariant is the hard failure state.
+
+
     g_Status = intact ? TrustStatus::Unsigned : TrustStatus::Degraded;
 }
 
@@ -164,4 +164,4 @@ std::string Details()
 {
     return "build=" + BuildId() + " commit=" + Commit() + " trust=" + StatusName(Status());
 }
-} // namespace BuildIdentity
+}

@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+
 """Build assets/payload.zst directly from a decrypted client EXE."""
 from __future__ import annotations
 

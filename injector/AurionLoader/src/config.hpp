@@ -22,19 +22,19 @@ struct LoaderConfig
     bool multiInstance = false;
     int language = 0;
     bool langAuto = false;
-    // Compact id=value;... snapshot of Settings toggles/sliders so every
-    // preference survives a restart without one INI key per row.
+
+
     std::wstring settings;
 };
 
-// %LOCALAPPDATA%\Aurion\loader.ini - same folder as the module's port token
-// and instance registry so the loader never writes next to Module.dll.
+
+
 std::wstring ConfigFilePath();
 LoaderConfig LoadConfig();
 void SaveConfig(const LoaderConfig& config);
 
-// %APPDATA%\Aurion\mcp.on is the module-side MCP gate. The loader owns the
-// marker so the MCP setting survives reloads and takes effect on the next
-// watcher poll.
+
+
+
 std::wstring McpMarkerPath();
 void SetMcpMarker(bool enabled);

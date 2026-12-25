@@ -1,5 +1,5 @@
-// Aurion V1 Loader — native Win32 entry point.
-// Borderless per-monitor-DPI window hosting the Direct2D App renderer.
+
+
 #include "aurion/app.h"
 #include "aurion/stylized_cursor.hpp"
 #include "aurion/window_anim.hpp"
@@ -43,7 +43,7 @@ HICON g_icon = nullptr;
 
 float PxToDip(int px, float dpi) { return static_cast<float>(px) * 96.0f / dpi; }
 
-// Client pixel coordinates -> app logical units (physical DIPs divided by the UI scale).
+
 void ClientPointDipF(LPARAM lParam, float& x, float& y) {
     POINT p{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
     x = PxToDip(p.x, g_app.dpi) / Metrics::UiScale;
@@ -59,7 +59,7 @@ float DistSeg(float px, float py, float ax, float ay, float bx, float by) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
-// Paints the Aurion V1 mark into a 32bpp DIB so the taskbar and Alt-Tab get a real icon.
+
 HICON CreateAurionIcon(int size) {
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -95,7 +95,7 @@ HICON CreateAurionIcon(int size) {
                 md = std::min(md, DistSeg(fx / n, fy / n, ptsB[s][0], ptsB[s][1], ptsB[s + 1][0], ptsB[s + 1][1]));
             }
             float mark = std::clamp((thick - md * n) + 0.5f, 0.0f, 1.0f);
-            float v = mark; // pure white mark on pure black, matching aurion.ico
+            float v = mark;
             uint8_t b = static_cast<uint8_t>(std::lround(v * 255.0f));
             uint8_t g = static_cast<uint8_t>(std::lround(v * 255.0f));
             uint8_t r = static_cast<uint8_t>(std::lround(v * 255.0f));
@@ -145,7 +145,7 @@ LRESULT HitTestNc(HWND hwnd, LPARAM lParam) {
         if (bottom) return HTBOTTOM;
     }
 
-    // Title bar: interactive controls stay client hits, everything else drags.
+
     if (my >= 0.0f && my < Metrics::TitleH) {
         if (g_app.HitAt(mx, my) >= 0) return HTCLIENT;
         return HTCAPTION;
@@ -187,8 +187,8 @@ LRESULT OnPaint(HWND hwnd) {
     HDC hdc = BeginPaint(hwnd, &ps);
     (void)hdc;
     if (WindowAnim::Active() || IsIconic(hwnd)) {
-        // The transition overlay owns the visible frame, and while minimized
-        // the layered surface must stay blank so the grow-back starts clean.
+
+
         EndPaint(hwnd, &ps);
         return 0;
     }
@@ -207,7 +207,7 @@ LRESULT OnPaint(HWND hwnd) {
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_NCCREATE:
-        // Let DefWindowProc initialize the window text and other non-client state.
+
         return DefWindowProcW(hwnd, msg, wParam, lParam);
 
     case WM_NCCALCSIZE:
@@ -251,8 +251,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             g_gfx.Resize(LOWORD(lParam), HIWORD(lParam), g_app.dpi);
             g_app.winW = g_gfx.Width();
             g_app.winH = g_gfx.Height();
-            // A taskbar restore grows the snapshot back out before the live
-            // shell repaints; any other size change invalidates normally.
+
+
             if (!(wParam == SIZE_RESTORED && WindowAnim::OnRestore(hwnd)))
                 InvalidateRect(hwnd, nullptr, FALSE);
         } else {
@@ -273,8 +273,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return OnPaint(hwnd);
 
     case WM_SYSCOMMAND:
-        // Minimize (title-bar button, taskbar click, system menu, Win+Down)
-        // runs the shrink-to-taskbar transition; everything else stays stock.
+
+
         if ((wParam & 0xFFF0) == SC_MINIMIZE && !IsIconic(hwnd)) {
             if (WindowAnim::Minimize(hwnd)) return 0;
         }
@@ -286,19 +286,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
             return 0;
         }
         const uint64_t now = GetTickCount64();
-        // Background polling does not need 120 Hz; keep it at ~60 Hz while
-        // the 8 ms timer drives the startup animation smoothly.
+
+
         static uint64_t lastPollTick = 0;
         if (lastPollTick == 0 || now - lastPollTick >= 16) {
             lastPollTick = now;
             g_app.PollLoader();
         }
         const bool toastAlive = !g_app.toastText.empty() && now < g_app.toastUntil + 60;
-        // Repaints stay event-driven: polling, mouse drag, toast lifetime and
-        // loader progress invalidate directly. The caret only requests a paint
-        // when its blink phase flips instead of invalidating the whole layered
-        // frame at the 20 Hz timer rate, so an idle focused editor stops
-        // re-pushing the surface continuously.
+
+
+
+
+
         const bool caretOn = g_app.focus != Focus::None &&
                              ((now - g_app.caretResetTick) % 1060) < 560;
         const int caretPhase = caretOn ? 1 : 0;
@@ -322,12 +322,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         const CursorKind cursorBefore = g_app.cursor;
         const bool editorBefore = InRect(g_app.editorArea, x, y);
         g_app.OnMouseMove(x, y);
-        // Repaint only when the hovered target/cursor changed (or a button
-        // is held): moving within one widget changes no pixels -- hover
-        // colors, the activity tooltip and popup selection are all keyed
-        // to the hit under the cursor, and drag cases invalidate from
-        // inside OnMouseMove. This avoids pushing the full layered surface
-        // at mouse-move rate for zero visual change.
+
+
+
+
+
+
         if (g_app.mouseDown || g_app.HitAt(x, y) != hoverBefore || g_app.cursor != cursorBefore ||
             InRect(g_app.editorArea, x, y) != editorBefore)
             InvalidateRect(hwnd, nullptr, FALSE);
@@ -389,7 +389,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 
     case WM_SYSKEYDOWN: {
-        // Alt+F4 still closes; swallow F10/Alt menu activation on a caption-less window.
+
         if (wParam == VK_F4) return DefWindowProcW(hwnd, msg, wParam, lParam);
         return 0;
     }
@@ -428,12 +428,12 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-} // namespace
+}
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
-    // 1 ms timer resolution keeps the 8 ms startup frame timer consistent
-    // instead of rounding to the default 15.6 ms tick.
+
+
     timeBeginPeriod(1);
     CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
@@ -451,7 +451,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     wc.hIconSm = g_icon;
     if (!RegisterClassExW(&wc)) return 1;
 
-    // Initial logical size, clamped to the primary work area (accounting for DPI).
+
     HDC sdc = GetDC(nullptr);
     float dpi = static_cast<float>(GetDeviceCaps(sdc, LOGPIXELSX));
     ReleaseDC(nullptr, sdc);
@@ -466,21 +466,21 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     int px = work.left + ((work.right - work.left) - pxW) / 2;
     int py = work.top + ((work.bottom - work.top) - pxH) / 2;
 
-    // Restore the saved loader window rect when it still lands on a monitor.
+
     const LoaderConfig saved = LoadConfig();
     if (saved.hasWindowRect && saved.windowW > 0 && saved.windowH > 0) {
         RECT savedRect{ saved.windowX, saved.windowY, saved.windowX + saved.windowW, saved.windowY + saved.windowH };
         HMONITOR mon = MonitorFromRect(&savedRect, MONITOR_DEFAULTTONULL);
         MONITORINFO mi{ sizeof(mi) };
         if (mon && GetMonitorInfoW(mon, &mi)) {
-            // Oversized/fullscreen saved rects are ignored: the loader then
-            // launches at the default windowed size, centered, instead of
-            // taking over the whole screen.
+
+
+
             const float savedDipW = PxToDip(saved.windowW, dpi);
             const float savedDipH = PxToDip(saved.windowH, dpi);
-            // Only keep saved rects that are at least the current minimum and
-            // still fit comfortably on the monitor; tiny rects from the old
-            // 0.7-scaled layout fall back to the new default 1520x1020 landscape window.
+
+
+
             if (savedDipW >= 620.0f && savedDipH >= 620.0f &&
                 savedDipW <= 1800.0f && savedDipH <= 1800.0f) {
                 const RECT area = mi.rcWork;
@@ -497,15 +497,15 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     }
 
     DWORD style = WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN;
-    // Translucent glass shell on every PC: DWM acrylic blur behind the
-    // per-pixel-alpha layered frame when Windows offers it, and the same
-    // frosted light-grey glass via the painted fallback when the accent is refused.
+
+
+
     HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"Aurion V1", style,
                                 px, py, pxW, pxH, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 2;
-    // Opaque simple-grey shell: keep the layered window so the rounded
-    // corner mask and minimize/restore overlay composite per-pixel, with no
-    // desktop blur or veil behind the frame.
+
+
+
     g_gfx.SetBackdropEnabled(false);
 
     ShowWindow(hwnd, showCmd == SW_SHOWMAXIMIZED ? SW_SHOW : (showCmd ? showCmd : SW_SHOW));
@@ -518,9 +518,9 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     }
 
     if (g_icon) DestroyIcon(g_icon);
-    // g_gfx is a global: release its COM objects before CoUninitialize,
-    // otherwise the atexit destructor calls Release() on a dead COM apartment
-    // and the process crashes with 0xC0000005 on every exit.
+
+
+
     g_gfx.Shutdown();
     CoUninitialize();
     timeEndPeriod(1);

@@ -1,9 +1,9 @@
 #pragma once
 
-// Solar Icons (https://solar-icons.dev), bold style (solid filled), 24x24 grid.
-// Rasterized from the Iconify "solar" mirror of the same set by headless Edge.
-// Last cell (ICON_AURION_MARK) is the Aurion mark from module/assets/logo-mark.png.
-// Committed snapshot. Do not edit by hand.
+
+
+
+
 namespace module::core::graphics::ui
 {
 enum icon_id
@@ -12143,4 +12143,4 @@ inline const unsigned char icon_atlas_rgba[] = {
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 };
-} // namespace module::core::graphics::ui
+}

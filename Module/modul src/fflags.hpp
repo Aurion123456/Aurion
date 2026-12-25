@@ -1,35 +1,35 @@
 #pragma once
 #include "client.hpp"
 #pragma once
-/* =============================================================
-/*                       theo's offsets
-/*                  https://offsets.imtheo.lol
-/* -------------------------------------------------------------
-/*  Dumped With     : RbxDumperV2
-/*  Source code     : https://git.imtheo.lol/theo/RbxDumperV2
-/*  Roblox Version  : version-52ce6b53b208434f
-/*  Dumper Version  : 2.2.5
-/*  Dumped At       : 19:53 01/12/2026 (GMT)
-/*  Total Offsets   : 15261
-/* -------------------------------------------------------------
-/*  Join the discord!
-/*  https://offsets.imtheo.lol/discord
-/* =============================================================
-*/
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 #include <cstdint>
 #include <string>
 namespace FFlagOffsets
 {
-inline std::string ClientVersion = "version-52ce6b53b208434f"; // remaining entries are the 0.750 RbxDumperV2 table;
-                                                               // only the direct flags below were refreshed for 0.751
+inline std::string ClientVersion = "version-52ce6b53b208434f";
+
 
 namespace FFlagList
 {
-inline const uintptr_t Pointer = REBASE(0x8B03B58); // 0.751 FFlag registry
+inline const uintptr_t Pointer = REBASE(0x8B03B58);
 inline constexpr uintptr_t ToFlag = 0x30;
 inline constexpr uintptr_t ToValue = 0x20;
-} // namespace FFlagList
+}
 
 namespace FFlags
 {
@@ -15302,6 +15302,6 @@ inline const uintptr_t packetLossRatioAggregationCountThreshold = REBASE(0x827bf
 inline const uintptr_t packetLossRatioAggregationTimeThresholdInSeconds = REBASE(0x827c028);
 inline const uintptr_t shrinkStepsForLargeStreamingQueryAdjust = REBASE(0x82b21b0);
 inline const uintptr_t ttMetricP1 = REBASE(0x829f588);
-} // namespace FFlags
+}
 
-} // namespace FFlagOffsets
+}

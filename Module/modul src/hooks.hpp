@@ -40,4 +40,4 @@ bool IsServiceBlocked(std::string_view name);
 void SetFunctionBlocked(std::string_view name, bool blocked);
 void SetServiceBlocked(std::string_view name, bool blocked);
 Status GetStatus();
-} // namespace BlockList
+}

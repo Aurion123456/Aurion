@@ -1,5 +1,5 @@
-// Aurion V1 UI — native C++/Direct2D rebuild.
-// Shared colour tokens and layout metrics, mirrored from the original app's theme variables.
+
+
 #pragma once
 
 #include <d2d1.h>
@@ -10,9 +10,9 @@
 using Color = D2D1_COLOR_F;
 using RectF = D2D1_RECT_F;
 
-// Raw sRGB hex, never touched by the active theme. Used to build palettes and
-// theme previews; ordinary UI code calls Hex(), which remaps neutral greys
-// through the active theme so every widget follows the selected palette.
+
+
+
 inline Color RawHex(unsigned rgb, float a = 1.0f) {
     return Color{ float((rgb >> 16) & 0xFF) / 255.0f, float((rgb >> 8) & 0xFF) / 255.0f, float(rgb & 0xFF) / 255.0f, a };
 }
@@ -33,16 +33,16 @@ namespace Col {
     inline Color Disabled    = RawHex(0xBDBDBD, 0.35f);
     inline Color Accent      = RawHex(0xE6E6E6);
     inline Color AccentFg    = RawHex(0x121212);
-    // Monochrome tokens: the whole shell reads in neutral greys, no colour
-    // accents on status, log levels or script icons.
+
+
     inline Color Success     = RawHex(0xE0E0E0);
     inline Color Warning     = RawHex(0xBDBDBD);
     inline Color Danger      = RawHex(0xF2F2F2);
     inline Color Info        = RawHex(0x9A9A9A);
     inline Color LuaBlue     = RawHex(0xBDBDBD);
     inline Color Clear       = Color{ 0, 0, 0, 0 };
-    // Set by App::ApplyThemePalette; while true, neutral hex literals in the
-    // UI are resolved against the live theme tokens instead of fixed greys.
+
+
     inline bool LegacyRemap   = false;
 
     inline Color MixLocal(Color a, Color b, float t) {
@@ -52,8 +52,8 @@ namespace Col {
                       a.b + (b.b - a.b) * t, a.a + (b.a - a.a) * t };
     }
 
-    // Maps the legacy dark-shell neutral ramp (0x121212 surfaces .. 0xF2F2F2
-    // text) onto the active palette's surfaces, borders and text tokens.
+
+
     inline Color RemapNeutral(float v, float alpha) {
         Color c;
         if (v <= 0.075f) c = Bg;
@@ -69,8 +69,8 @@ namespace Col {
         return c;
     }
 
-    // Opaque flat grey chrome: solid neutral greys with no alpha so the
-    // desktop never shows through the shell, menus or dialogs.
+
+
     inline Color GlassTitle  = RawHex(0x1E1E1E);
     inline Color GlassRail   = RawHex(0x1B1B1B);
     inline Color GlassSide   = RawHex(0x1C1C1C);
@@ -88,8 +88,8 @@ namespace Col {
     inline Color ChipActive  = RawHex(0x363636);
 }
 
-// Theme-aware hex: neutral values follow the active palette, saturated colours
-// (Roblox blue, error reds, theme previews via RawHex) pass through untouched.
+
+
 inline Color Hex(unsigned rgb, float a = 1.0f) {
     const unsigned r = (rgb >> 16) & 0xFF;
     const unsigned g = (rgb >> 8) & 0xFF;
@@ -101,8 +101,8 @@ inline Color Hex(unsigned rgb, float a = 1.0f) {
 }
 
 namespace Metrics {
-    // Global UI scale: layout and text stay at their designed logical sizes while the
-    // whole interface renders at this fraction, keeping every page usable in a tiny window.
+
+
     constexpr float UiScale  = 1.0f;
     constexpr float TitleH    = 34.0f;
     constexpr float ActivityW = 46.0f;
@@ -111,21 +111,21 @@ namespace Metrics {
     constexpr float CrumbH    = 26.0f;
     constexpr float StatusH   = 22.0f;
     constexpr float ActivityItemH = 36.0f;
-    // Instance target menu keeps a bounded row count; the rest is summarised.
+
     constexpr int MaxInstanceRows = 10;
 
-    // IBM Plex Sans (neutral engineering grotesque) for the chrome, bundled as
-    // RCDATA resources 202-204 and 207 and registered in a private DirectWrite
-    // collection, with Segoe UI as the fallback if extraction fails. IBM Plex
-    // Mono ships as resources 205-206 for the editor; Cascadia Mono / Consolas
-    // stay available as system choices.
+
+
+
+
+
     inline const wchar_t* UiFont         = L"IBM Plex Sans";
     inline const wchar_t* UiFontFallback = L"Segoe UI";
     inline const wchar_t* MonoFont       = L"IBM Plex Mono";
     inline const wchar_t* MonoFontFallback = L"Consolas";
 }
 
-// Top of the editor/home stage below the title bar, tab strip and breadcrumb.
+
 inline float ContentTop() { return Metrics::TitleH + Metrics::TabH + Metrics::CrumbH; }
 
 inline RectF R(float x, float y, float w, float h) { return RectF{ x, y, x + w, y + h }; }

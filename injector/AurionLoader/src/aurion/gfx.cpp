@@ -7,8 +7,8 @@
 #include <cstdlib>
 
 namespace {
-// Decoded thumbnails are GPU-backed; keep only the working set so scrolling
-// through hundreds of ScriptBlox cards cannot grow memory without bound.
+
+
 constexpr size_t kMaxCachedBitmaps = 48;
 
 struct AccentPolicy {
@@ -24,32 +24,32 @@ struct WindowCompositionAttribData {
 };
 using SetWindowCompositionAttributeFn = BOOL(WINAPI*)(HWND, WindowCompositionAttribData*);
 
-// ACCENT_ENABLE_ACRYLICBLURBEHIND: DWM composites a live blurred backdrop
-// behind the layered window at refresh rate. Flags 2 (draw all borders) is
-// required for the accent to stick on Win10 19045; nColor is AABBGGRR and
-// only tints the blurred backdrop (the shell's own wash and panels sit above).
-// State 3 (plain blur-behind) is ignored for layered per-pixel-alpha windows
-// on this build, which is why the acrylic state is used. If the accent is
-// refused or ignored the frame still carries its own per-pixel alpha, so the
-// desktop stays visible through the shell everywhere.
+
+
+
+
+
+
+
+
 bool EnableWindowBlur(HWND hwnd) {
     HMODULE user32 = GetModuleHandleW(L"user32.dll");
     if (!user32) return false;
     auto fn = reinterpret_cast<SetWindowCompositionAttributeFn>(
         reinterpret_cast<void*>(GetProcAddress(user32, "SetWindowCompositionAttribute")));
     if (!fn) return false;
-    AccentPolicy policy{ 4 /* ACCENT_ENABLE_ACRYLICBLURBEHIND */, 2, 0x40181818, 0 };
-    WindowCompositionAttribData data{ 19 /* WCA_ACCENT_POLICY */, &policy, sizeof(policy) };
+    AccentPolicy policy{ 4 , 2, 0x40181818, 0 };
+    WindowCompositionAttribData data{ 19 , &policy, sizeof(policy) };
     const BOOL ok = fn(hwnd, &data);
     return ok != FALSE;
 }
 
-// Windows' "Transparency effects" toggle (Settings > Personalisation > Colours)
-// turns every system acrylic surface into an opaque slab, which made the
-// loader look dense on one PC and see-through on another. Auto-enable it for
-// the current user at startup (same switch the Settings app flips) and notify
-// DWM so the acrylic accent lands on the first frame. Returns whether
-// transparency is on after the attempt.
+
+
+
+
+
+
 bool EnsureSystemTransparencyEnabled() {
     HKEY key = nullptr;
     LONG open = RegCreateKeyExW(HKEY_CURRENT_USER,
@@ -73,28 +73,28 @@ bool EnsureSystemTransparencyEnabled() {
         DWORD_PTR result = 0;
         SendMessageTimeoutW(HWND_BROADCAST, WM_SETTINGCHANGE, 0,
                             reinterpret_cast<LPARAM>(L"ImmersiveColorSet"), SMTO_ABORTIFHUNG, 1500, &result);
-        // DWM recomputes the accent asynchronously after the broadcast; give
-        // it a beat so the blur is already composed when the first frame shows.
+
+
         Sleep(80);
     }
     return !known ? true : value != 0;
 }
-} // namespace
+}
 
 void Gfx::SetBackdropEnabled(bool enabled) {
     if (!hwnd_) return;
     if (!enabled) {
-        // Keep the window layered (no SetLayeredWindowAttributes): the frame
-        // is pushed through UpdateLayeredWindow so the rounded corner mask
-        // still composites with per-pixel antialiasing while every pixel
-        // inside the silhouette stays fully opaque.
+
+
+
+
         backdrop_ = Backdrop::Off;
         return;
     }
-    // Exclude our own layered window from screen captures so the frosted
-    // backdrop pass reads the desktop behind it instead of the previous frame.
-    // WDA_EXCLUDEFROMCAPTURE (0x11) requires Windows 10 2004+; failure simply
-    // leaves the glass on the alpha-composited fallback.
+
+
+
+
     backdropAffinity_ = SetWindowDisplayAffinity(hwnd_, 0x00000011) != FALSE;
     backdrop_ = (EnsureSystemTransparencyEnabled() && EnableWindowBlur(hwnd_)) ? Backdrop::Native
                                                                               : Backdrop::Translucent;
@@ -106,17 +106,17 @@ bool Gfx::BackdropNeedsRefresh() const {
 }
 
 namespace {
-// Separable box blur over a tightly packed BGRA buffer, three channels only;
-// the alpha byte is forced opaque when the buffer is uploaded to D2D.
+
+
 void BoxBlurBgra(uint8_t* bytes, int w, int h, int radius, int passes) {
     if (w <= 0 || h <= 0 || radius <= 0) return;
     std::vector<uint8_t> tmp(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
     const int span = radius * 2 + 1;
     std::vector<int> colSums(static_cast<size_t>(w) * 3);
     for (int pass = 0; pass < passes; ++pass) {
-        // Horizontal sliding window: one running sum per row (add the pixel
-        // entering at x+1+radius, remove the one leaving at x-radius, both
-        // edge-clamped exactly like the naive span loop this replaces).
+
+
+
         for (int y = 0; y < h; ++y) {
             const uint8_t* src = bytes + static_cast<size_t>(y) * w * 4;
             uint8_t* dst = tmp.data() + static_cast<size_t>(y) * w * 4;
@@ -138,7 +138,7 @@ void BoxBlurBgra(uint8_t* bytes, int w, int h, int radius, int passes) {
                 }
             }
         }
-        // Vertical sliding window: one running sum per column.
+
         for (int x = 0; x < w; ++x) {
             int* sums = &colSums[static_cast<size_t>(x) * 3];
             sums[0] = sums[1] = sums[2] = 0;
@@ -170,7 +170,7 @@ void BoxBlurBgra(uint8_t* bytes, int w, int h, int radius, int passes) {
         }
     }
 }
-} // namespace
+}
 
 void Gfx::ReleaseBackdropBuffer() {
     if (capDc_) {
@@ -187,9 +187,9 @@ void Gfx::ReleaseBackdropBuffer() {
 
 bool Gfx::CaptureBackdrop() {
     if (!hwnd_ || !backdropAffinity_) return false;
-    // Downscale the window rect by 8x, blur, then let D2D upscale it back.
-    // The result is a frosted glass smear of everything behind the window at
-    // a fraction of a millisecond per capture on a ~160x100 buffer.
+
+
+
     const int sw = std::clamp(static_cast<int>(pixelW_ / 8), 1, 320);
     const int sh = std::clamp(static_cast<int>(pixelH_ / 8), 1, 240);
     if (!capDc_) {
@@ -235,9 +235,9 @@ bool Gfx::CaptureBackdrop() {
     ReleaseDC(nullptr, sdc);
     if (!ok || !capBits_) return false;
     BoxBlurBgra(static_cast<uint8_t*>(capBits_), sw, sh, 3, 3);
-    // Mean luminance of the blurred backdrop drives the grey veil strength:
-    // bright or colourful scenes keep almost all their colour, dark scenes get
-    // enough grey lift that the dark shell text stays readable.
+
+
+
     const uint8_t* px = static_cast<const uint8_t*>(capBits_);
     const size_t count = static_cast<size_t>(sw) * static_cast<size_t>(sh);
     double sum = 0.0;
@@ -255,16 +255,16 @@ bool Gfx::Init(HWND hwnd) {
     if (FAILED(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED, __uuidof(IDWriteFactory),
                                    reinterpret_cast<IUnknown**>(dw_.GetAddressOf())))) return false;
     LoadBundledFonts();
-    // WIC is only for catalog thumbnails; failure just disables real images.
+
     CoCreateInstance(CLSID_WICImagingFactory, nullptr, CLSCTX_INPROC_SERVER, __uuidof(IWICImagingFactory),
                      reinterpret_cast<void**>(wic_.GetAddressOf()));
     return true;
 }
 
-// Registers the embedded IBM Plex Sans and IBM Plex Mono faces (RCDATA
-// 202-207) in a private DirectWrite collection, so typography is identical on
-// every machine even when neither family is installed. Any failure leaves the
-// collection empty and GetFormat falls back to Segoe UI / Consolas.
+
+
+
+
 bool Gfx::LoadBundledFonts() {
     if (!dw_) return false;
     ComPtr<IDWriteFactory5> factory5;
@@ -278,8 +278,8 @@ bool Gfx::LoadBundledFonts() {
         factory5->UnregisterFontFileLoader(loader.Get());
         return false;
     }
-    // Regular / Medium / SemiBold / Bold of IBM Plex Sans, then the two
-    // IBM Plex Mono weights the editor uses.
+
+
     static constexpr int kFontResources[] = { 202, 203, 204, 207, 205, 206 };
     fontBlobs_.reserve(std::size(kFontResources));
     bool anyAdded = false;
@@ -356,7 +356,7 @@ void Gfx::EnsureSurface(UINT pixelW, UINT pixelH) {
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = static_cast<LONG>(pixelW);
-    bi.bmiHeader.biHeight = -static_cast<LONG>(pixelH); // top-down DIB
+    bi.bmiHeader.biHeight = -static_cast<LONG>(pixelH);
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
@@ -419,10 +419,10 @@ void Gfx::Resize(UINT pixelW, UINT pixelH, float dpi) {
     height_ = float(pixelH_) * 96.0f / dpi_ / Metrics::UiScale;
     if (rt_)
         rt_->SetDpi(dpi, dpi);
-    // The rounded silhouette is applied per-pixel to the layered DIB in
-    // ApplyCornerMask(), after D2D finishes drawing. A GDI window region was
-    // used before, but SetWindowRgn clips with binary coverage and left
-    // stair-stepped corners on every edge.
+
+
+
+
 }
 
 bool Gfx::Begin() {
@@ -447,23 +447,23 @@ bool Gfx::Begin() {
     RECT bounds{ 0, 0, static_cast<LONG>(pixelW_), static_cast<LONG>(pixelH_) };
     if (FAILED(rt_->BindDC(memDc_, &bounds))) return false;
     rt_->BeginDraw();
-    // Per-pixel alpha text over the blurred backdrop must not use ClearType
-    // subpixel fringes; grayscale AA composites cleanly on transparency.
+
+
     const bool glass = backdrop_ != Backdrop::Off;
     if (glass) rt_->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
     rt_->SetTransform(D2D1::Matrix3x2F::Scale(Metrics::UiScale, Metrics::UiScale));
-    // Transparent clear when a glass backdrop is enabled so the desktop shows
-    // through the translucent layers. Opaque base only when no backdrop is
-    // wanted.
+
+
+
     rt_->Clear(glass ? Col::Clear : Col::Bg);
     if (glass) {
         const ULONGLONG now = GetTickCount64();
         POINT origin{ 0, 0 };
         ClientToScreen(hwnd_, &origin);
-        // Recapture on the 110ms cadence only: forcing a capture whenever
-        // the window moves re-blurs (and re-stretch-blits) the backdrop on
-        // every frame of a drag, which the periodic cadence already covers
-        // with at most 110ms of lag on a blurred smear.
+
+
+
+
         if (backdropAffinity_ &&
             (!backdropBitmap_ || now - backdropTick_ >= 110)) {
             backdropTick_ = now;
@@ -488,15 +488,15 @@ bool Gfx::Begin() {
             }
         }
         if (backdropBitmap_) {
-            // Opaque blurred capture of what sits behind the window: the shell
-            // takes its colours directly, like frosted glass over the desktop.
+
+
             const D2D1_RECT_F dst = D2D1::RectF(0.0f, 0.0f, width_, height_);
             rt_->DrawBitmap(backdropBitmap_.Get(), &dst, 1.0f,
                             D2D1_BITMAP_INTERPOLATION_MODE_LINEAR);
         }
-        // Frosted smoke-grey veil painted over the blurred capture (and the
-        // alpha-composited fallback when capture is unavailable) so the shell
-        // reads as neutral grey glass while the backdrop colours bleed through.
+
+
+
         FillRect(R(0.0f, 0.0f, width_, height_), Col::GlassFallback);
     }
     return true;
@@ -519,9 +519,9 @@ bool Gfx::PushLayered() {
 void Gfx::ApplyCornerMask() {
     if (!dibBits_ || dibW_ == 0 || dibH_ == 0)
         return;
-    // Rounded silhouette on the layered frame: fade alpha to zero outside
-    // the corner radius (premultiplied BGRA, coverage-scaled, AA edge) so
-    // the shell composites with curved corners at any DPI.
+
+
+
     const float radius = 16.0f * dpi_ / 96.0f;
     const int r = static_cast<int>(std::ceil(radius));
     if (r <= 0)
@@ -562,10 +562,10 @@ bool Gfx::End() {
         return false;
     }
     if (FAILED(hr)) return false;
-    // Every mode pushes the per-pixel-alpha layered frame: the opaque shell
-    // gets the rounded window silhouette from ApplyCornerMask(), while the
-    // glass modes additionally composite over the desktop. No BitBlt path:
-    // a plain client blit cannot round the corners.
+
+
+
+
     ApplyCornerMask();
     return PushLayered();
 }
@@ -748,8 +748,8 @@ ID2D1Bitmap* Gfx::LogoBitmap() {
     logoTried_ = true;
     if (!wic_ || !rt_)
         return nullptr;
-    // Resource 201 in aurion.rc: the white Aurion A PNG, shown on every
-    // ScriptBlox catalog card.
+
+
     const HRSRC resource = FindResourceW(nullptr, MAKEINTRESOURCEW(201), RT_RCDATA);
     if (!resource)
         return nullptr;
@@ -825,11 +825,11 @@ IDWriteTextFormat* Gfx::GetFormat(float size, int weight, bool mono, Align ha, A
     auto it = formats_.find(key);
     if (it != formats_.end()) return it->second.Get();
     ComPtr<IDWriteTextFormat> fmt;
-    // Chrome uses the bundled IBM Plex Sans collection (Segoe UI when the
-    // bundle could not be registered). Mono resolves the bundled IBM Plex
-    // Mono through the same collection; user-picked system faces (Cascadia
-    // Mono, Consolas) go through the system collection and fall back to
-    // Consolas when the machine does not have them.
+
+
+
+
+
     const wchar_t* family = nullptr;
     IDWriteFontCollection* collection = nullptr;
     if (mono) {
@@ -853,7 +853,7 @@ IDWriteTextFormat* Gfx::GetFormat(float size, int weight, bool mono, Align ha, A
                                        DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, size, L"en-us",
                                        fmt.GetAddressOf());
     if (FAILED(hr) && collection) {
-        // A malformed family name inside the private set must not blank the UI.
+
         hr = dw_->CreateTextFormat(mono ? Metrics::MonoFontFallback : Metrics::UiFontFallback, nullptr,
                                    (DWRITE_FONT_WEIGHT)weight, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL,
                                    size, L"en-us", fmt.GetAddressOf());
@@ -904,8 +904,8 @@ void Gfx::Text(const RectF& r, std::wstring_view s, float size, Color c, int wei
     if (s.empty() || c.a <= 0.0f) return;
     IDWriteTextFormat* fmt = GetFormat(size, weight, mono, ha, va, ellipsis);
     if (!fmt) return;
-    // Translation lives in one place so every literal translated by the
-    // dictionary flows through the same DrawText path as MeasureW.
+
+
     std::wstring translated = localize_ ? L10n::Translate(s) : std::wstring(s);
     rt_->DrawText(translated.data(), (UINT32)translated.size(), fmt, r, Brush(c), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
 }
@@ -919,11 +919,11 @@ void Gfx::TextXY(float x, float y, std::wstring_view s, float size, Color c, int
 void Gfx::TextSpaced(const RectF& r, std::wstring_view s, float size, Color c, int weight, float spacing,
                      Align ha, Align va) {
     if (s.empty() || c.a <= 0.0f) return;
-    // Tracked text is drawn glyph by glyph: extra advance = spacing * font size.
+
     IDWriteTextFormat* fmt = GetFormat(size, weight, false, Align::Near, va, false);
     if (!fmt) return;
-    // Translate once before splitting into glyphs: per-glyph lookup would
-    // never match a dictionary entry and would break multi-script spacing.
+
+
     std::wstring translated = localize_ ? L10n::Translate(s) : std::wstring(s);
     s = translated;
     float extra = spacing * size;

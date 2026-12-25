@@ -79,10 +79,10 @@ bool ResolvePath(lua_State* L, int idx, wchar_t* out, DWORD outSize, const char*
         if (*p == L'/')
             *p = L'\\';
 
-    // Windows collapses "..." and trailing dots/spaces onto the current
-    // directory, which would let delfolder("Folder/...") delete Folder itself.
-    // Allow empty segments (a//b) and standard "." / ".." (workspace escape is
-    // rejected below after GetFullPathNameW).
+
+
+
+
     wchar_t* segment = rel;
     while (*segment)
     {
@@ -191,9 +191,9 @@ std::wstring MakeWriteCacheKey(const wchar_t* path)
     return key;
 }
 
-// Keeps recently written files open. Standards test loggers (and anything else
-// that rewrites the same file repeatedly) otherwise pay CreateFile/CloseHandle
-// and a full metadata update on every single call.
+
+
+
 HANDLE OpenCachedWriteHandle(WriteHandleCache& cache, const std::wstring& key, const wchar_t* path)
 {
     for (size_t i = 0; i < cache.entries.size(); ++i)
@@ -214,9 +214,9 @@ HANDLE OpenCachedWriteHandle(WriteHandleCache& cache, const std::wstring& key, c
                            FILE_ATTRIBUTE_NORMAL, nullptr);
     if (h == INVALID_HANDLE_VALUE)
     {
-        // Only create missing parent directories when the direct open fails;
-        // doing it on every write adds a pile of syscalls to hot file-writing
-        // loops.
+
+
+
         wchar_t parent[MAX_PATH_W];
         wcscpy_s(parent, path);
         wchar_t* slash = wcsrchr(parent, L'\\');
@@ -366,8 +366,8 @@ bool IsBlocked(const wchar_t* path)
     const wchar_t* name = wcsrchr(path, L'\\');
     name = name ? name + 1 : path;
 
-    // Windows ignores trailing dots/spaces in a file name, so "probe.py." resolves
-    // to "probe.py". Trim them before reading the extension or the block is bypassable.
+
+
     std::wstring normalized(name);
     while (!normalized.empty() && (normalized.back() == L'.' || normalized.back() == L' '))
         normalized.pop_back();
@@ -381,7 +381,7 @@ bool IsBlocked(const wchar_t* path)
     return false;
 }
 
-// creates every missing directory leading up to a file path
+
 bool EnsureParentDirectory(const wchar_t* filePath)
 {
     wchar_t parent[MAX_PATH_W];
@@ -447,7 +447,7 @@ int Err(lua_State* L, const char* msg)
     lua_pushstring(L, msg);
     return 2;
 }
-} // namespace
+}
 
 int readfile(lua_State* L)
 {
@@ -473,8 +473,8 @@ int readfile(lua_State* L)
     return 1;
 }
 
-// debUNC checks that scripts cannot drop a runnable file such as .exe or .psm1
-// on disk, so refuse program extensions at both write entry points.
+
+
 static bool IsProgramExtension(const wchar_t* path)
 {
     static const wchar_t* kExts[] = {L".exe",
@@ -528,12 +528,12 @@ static bool IsProgramExtension(const wchar_t* path)
     for (size_t i = 0; i < str.size(); ++i)
         str[i] = (wchar_t)towlower(str[i]);
 
-    // Windows treats "file.exe::$DATA" as the file itself, so drop a stream suffix.
+
     size_t stream = str.find(L':', 2);
     if (stream != std::wstring::npos)
         str.erase(stream);
 
-    // A trailing dot or space is ignored by Windows: "file.exe." is "file.exe".
+
     while (!str.empty() && (str.back() == L'.' || str.back() == L' '))
         str.pop_back();
 
@@ -892,14 +892,14 @@ static bool HasUnsafeDeleteSegment(const char* raw, size_t len)
                 }
             }
             const size_t segLen = end - start;
-            // Reject any parent traversal ("..") or multi-dot ("...") segment anywhere.
+
             if (allDots && segLen >= 2)
                 return true;
             lastWasAllDots = allDots;
         }
     }
-    // Reject paths whose final segment is "." (e.g. "." or "folder/."),
-    // while allowing harmless leading "./folder" paths.
+
+
     return !hasAnySegment || lastWasAllDots;
 }
 
@@ -991,8 +991,8 @@ int renamefile(lua_State* L)
     if (!ResolvePath(L, 1, src, MAX_PATH_W, &err))
         return Err(L, err);
 
-    // renamefile(oldPath, newName): the second argument is just the new file
-    // name inside the same folder as oldPath.
+
+
     size_t nameLen = 0;
     const char* rawNewName = luaL_checklstring(L, 2, &nameLen);
     wchar_t newName[MAX_PATH_W] = {};
@@ -1096,13 +1096,13 @@ int loadfile(lua_State* L)
 
 int dofile(lua_State* L)
 {
-    // forward every value the chunk returns; passing 0 here dropped them
-    // and made dofile() report nil for any file that returned something.
+
+
     if (loadfile(L) != 1)
         lua_error(L);
 
-    // loadfile leaves exactly the chunk on the stack; run it and return
-    // only the call's results, not the stack below the chunk.
+
+
     const int base = lua_gettop(L) - 1;
     lua_call(L, 0, LUA_MULTRET);
     return lua_gettop(L) - base;
@@ -1135,8 +1135,8 @@ static int PublishCustomAsset(lua_State* L, const wchar_t* path)
         if (ec)
             return Err(L, ("failed to prepare asset directory"));
 
-        // Hash file contents so updating a file produces a distinct rbxasset URL
-        // instead of serving Roblox's cached version of the old content.
+
+
         uint64_t hash = 14695981039346656037ULL;
         char* fileData = nullptr;
         size_t fileLen = 0;
@@ -1308,4 +1308,4 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("appendfileasync"), Filesystem::appendfileasync, Filesystem::funcnameinc++);
     Environment->make_global(L, ("loadfileasync"), Filesystem::loadfileasync, Filesystem::funcnameinc++);
 }
-} // namespace Filesystem
+}

@@ -73,10 +73,10 @@ static void PatchSingleProto(lua_State* L, Proto* target, int hookStackIdx)
         backup.DispatcherRef = lua_ref(L, -1);
         lua_pop(L, 1);
 
-        // Patching the code of a Proto that is currently executing can make
-        // the active frame fetch unrelated instructions or stale GC metadata.
-        // Keep the backup/record so restoreproto is balanced, but defer the
-        // actual swap until a safe future call. Inactive protos patch normally.
+
+
+
+
         if (!ProtoIsActive(L, target))
         {
             target->code = disp->code;
@@ -150,7 +150,7 @@ int hookproto(lua_State* L)
 {
     luaL_checktype(L, 2, LUA_TFUNCTION);
 
-    // debug.getproto inactive protos are ProtoProxy userdata; accept them.
+
     if (Proto* proxyProto = Debug::debug_proto_proxy_proto(L, 1))
     {
         Proto* direct = proxyProto;
@@ -224,11 +224,11 @@ int restoreproto(lua_State* L)
 void register_lib(lua_State* L)
 {
     funcnameinc = 0;
-    // NOTE: no ResetLibraryState() here. register_lib also runs for actor
-    // / secondary lua states and the records are process-wide — resetting
-    // here used to wipe every live newcclosure/hookfunction record of the
-    // main state mid-session ("newcclosure: missing wrapped function").
-    // Fresh-state init resets explicitly in initalizeEnvironment instead.
+
+
+
+
+
 
     lua_pushcclosurek(L, Closures::HookLuaDispatcher, LuaHookDispatcherName, 0, DispatchContinuation);
     lua_setglobal(L, LuaHookDispatcherName);
@@ -271,33 +271,33 @@ void register_lib(lua_State* L)
     Environment->make_global(L, "is_stack_hidden", Closures::ishiddenstack, funcnameinc++);
     Environment->make_global(L, "setname", Closures::setname, funcnameinc++);
 
-    // detection fix: Function Environment[3] Metamethods - DIRECT reads
-    // getfenv of the frame at debug.info(2, "f") in the xpcall message
-    // handler. Depending on where the error unwound to, that frame can
-    // be the protected call itself (pcall/xpcall continuation) or the
-    // error/assert builtin that raised — all of which share the script's
-    // env table. Pin them to bare keyless tables: they never resolve
-    // globals through their own env (C functions read LUA_GLOBALSINDEX,
-    // the thread's gt), so behavior is unchanged while getfenv of them
-    // can no longer echo the probe's marker back.
-    // cleared per registration so pointer reuse from a torn-down state
-    // can't shadow a fresh state's closures.
+
+
+
+
+
+
+
+
+
+
+
     HardenedErrorFrames.clear();
     HardenErrorFrameLibs(L);
 
-    // setstackhidden -> VM. Process-global pointer, same filter for
-    // every state, so re-registering is idempotent. Everything that
-    // builds a trace (lua_debugtrace, luaL_traceback) now drops frames
-    // that were marked hidden.
+
+
+
+
     lua_setframehiddenfilter(&FrameHiddenFilter);
 
     EnsureInvokeSecurityHook(L);
 
-    // Installed on-demand by hookmetamethod / setstackhidden so native debug.info
-    // stays untouched for scripts that do not hook metamethods or hide frames.
-    // ensure_debug_info_hook(L);
-    // ensure_debug_traceback_hook(L);
-    // ensure_error_hook(L);
-    // ensure_fenv_globals(L);
+
+
+
+
+
+
 }
-} // namespace Closures
+}

@@ -26,7 +26,7 @@ struct TrackedConnection
     int FunctionRef = LUA_NOREF;
     int ThreadRef = LUA_NOREF;
     uint64_t Generation = 0;
-    uintptr_t Internal = 0; // engine connection pointer, for :Disconnect() filtering
+    uintptr_t Internal = 0;
     global_State* Global = nullptr;
 };
 
@@ -83,7 +83,7 @@ int Defersignal(lua_State* L);
 void register_lib(lua_State* L);
 void ResetLibraryState();
 
-// Drains burst-paced delayed signal fires whose due time has passed.
-// Called once per engine step from the scheduler on the exploit thread.
+
+
 void ProcessDelayedFires(lua_State* L);
-} // namespace Signals
+}

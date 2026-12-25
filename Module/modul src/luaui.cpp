@@ -36,31 +36,31 @@ struct WindowUD
 
 constexpr const char* kWindowMeta = "ImGuiWindow";
 
-// Ceilings on the two Lua-reachable containers: the render instruction queue
-// and the callback refs each window owns. A widget loop that never gets its
-// queue drained would otherwise grow both without bound.
+
+
+
 constexpr size_t kMaxQueuedInstructions = 8192;
 constexpr size_t kMaxRefsPerWindow = 1024;
 
-// Callback refs owned by each window, so destroy can release them.
+
 std::mutex g_refMutex;
 std::unordered_map<std::string, std::vector<int>> g_windowRefs;
 std::unordered_map<std::string, int> g_openWindows;
 
-// Immediate-mode layer: Begin/End select a window, OnRender rebuilds it every
-// frame, and note_frame publishes per-frame read-only values.
+
+
 int g_onRenderRef = LUA_NOREF;
 std::string g_currentWindow;
 std::string g_lastWindow;
 
-// Queries called outside the OnRender build read the window that was built
-// last, so they keep returning the latest rendered state.
+
+
 const char* window_key()
 {
     return (g_currentWindow.empty() ? g_lastWindow : g_currentWindow).c_str();
 }
-// Scope stacks of the frame being built; End() closes leftovers so the
-// renderer's ImGui stack can never be left unbalanced.
+
+
 int g_childDepth = 0;
 int g_styleDepth = 0;
 int g_fontDepth = 0;
@@ -155,9 +155,9 @@ void release_ref(lua_State* L, int ref)
         lua_unref(L, ref);
 }
 
-// Appends the ref to the window's list. Refuses at the per-window ceiling so a
-// widget loop cannot grow the list (and the lua_refs behind it) forever; the
-// caller then has to release the ref itself.
+
+
+
 bool keep_ref(WindowUD* w, int ref)
 {
     if (ref == LUA_NOREF || ref == LUA_REFNIL)
@@ -172,8 +172,8 @@ bool keep_ref(WindowUD* w, int ref)
     return true;
 }
 
-// Undoes keep_ref for a call whose instruction never reached the queue:
-// removes the ref from the window's list and releases it.
+
+
 void discard_ref(lua_State* L, WindowUD* w, int ref)
 {
     if (ref == LUA_NOREF || ref == LUA_REFNIL)
@@ -202,9 +202,9 @@ int callback_ref(lua_State* L, int idx)
     return ref;
 }
 
-// Appends one instruction. Refuses when the owning window is not the one
-// currently selected by Begin/End, or when the queue is at its ceiling;
-// returns false so the caller can release any callback ref it created.
+
+
+
 bool enqueue(WindowUD* w, const ui_instruction_t& inst)
 {
     if (!w || !w->alive || g_currentWindow.empty() || g_currentWindow != w->name)
@@ -216,8 +216,8 @@ bool enqueue(WindowUD* w, const ui_instruction_t& inst)
             return false;
         q.push_back(inst);
     }
-    // Count item-producing instructions in build order: IsItemHovered maps
-    // the Nth item to the Nth hover entry the render thread records.
+
+
     switch (inst.type)
     {
     case ui_instruction_t::BUTTON:
@@ -241,9 +241,9 @@ bool enqueue(WindowUD* w, const ui_instruction_t& inst)
     return true;
 }
 
-// Enqueues a widget instruction together with the callback refs it owns. The
-// refs stay registered only when the instruction actually reached the queue;
-// any refusal releases every ref it was handed so nothing leaks.
+
+
+
 bool enqueue_refs(lua_State* L, WindowUD* w, const ui_instruction_t& inst, std::initializer_list<int> refs)
 {
     bool kept = true;
@@ -259,7 +259,7 @@ bool enqueue_refs(lua_State* L, WindowUD* w, const ui_instruction_t& inst, std::
     return true;
 }
 
-// Single-ref widgets: the common case.
+
 bool enqueue_ref(lua_State* L, WindowUD* w, const ui_instruction_t& inst, int ref)
 {
     return enqueue_refs(L, w, inst, {ref});
@@ -310,8 +310,8 @@ int window_destroy(lua_State* L)
     return 0;
 }
 
-// Method body: self at 1, widget arguments at 2.., key name in upvalue 1.
-// Returns the window so calls chain (w:Text("x"):Separator()).
+
+
 int window_method(lua_State* L)
 {
     WindowUD* w = get_window(L, 1);
@@ -480,12 +480,12 @@ int window_method(lua_State* L)
         return 1;
     }
 
-    // Widgets return the window for chaining.
+
     lua_pushvalue(L, 1);
     return 1;
 }
 
-// __index: properties resolve immediately, methods come back as callables.
+
 int window_index(lua_State* L)
 {
     WindowUD* w = get_window(L, 1);
@@ -581,18 +581,18 @@ int imgui_setvsync(lua_State* L)
     return 0;
 }
 
-// --- Immediate-mode API (ImGui.Begin/End + widgets) ---
-// The Lua thread never touches ImGui: Begin selects a window, each call
-// appends an instruction that the render thread replays, and OnRender reruns
-// the callback every frame so the set stays fresh.
+
+
+
+
 int imgui_begin(lua_State* L)
 {
     const char* name = luaL_checkstring(L, 1);
     clear_window(L, name, true);
     g_currentWindow = name;
     g_lastWindow = name;
-    // A new frame starts with an empty scope stack (End() auto-closes the
-    // previous frame's leftovers).
+
+
     g_childDepth = g_styleDepth = g_fontDepth = 0;
     g_itemWidthDepth = g_menuBarDepth = g_menuDepth = g_tableDepth = 0;
     g_styleVarDepth = 0;
@@ -1142,8 +1142,8 @@ int imgui_beginpopup(lua_State* L)
     inst.menu_title = luaL_checkstring(L, 1);
     enqueue(w, inst);
     g_popupStack.push_back(true);
-    // Like the docs' bool return, but from the previous frame: the Lua thread
-    // cannot ask the render thread synchronously.
+
+
     lua_pushboolean(L, module::core::graphics::ui::lua_popup_open(inst.menu_title.c_str()));
     return 1;
 }
@@ -1419,7 +1419,7 @@ int imgui_beginchild(lua_State* L)
     WindowUD* w = current_window();
     ui_instruction_t inst = base(w, ui_instruction_t::BEGIN_CHILD);
     inst.child_id = luaL_checkstring(L, 1);
-    // size: Vector2-like table or (w, h) numbers; then optional border and flags.
+
     int arg = 2;
     if (!read_vec2(L, arg, inst.child_size[0], inst.child_size[1]))
     {
@@ -1677,7 +1677,7 @@ int imgui_treenode(lua_State* L)
 
 int imgui_treepop(lua_State* L)
 {
-    // The renderer pops the tree inside render_instruction when it expands.
+
     (void)L;
     return 0;
 }
@@ -1779,13 +1779,13 @@ int imgui_newline(lua_State* L)
     return 0;
 }
 
-// --- Texture handles for ImGui.Image -----------------------------------
-// The bytes are decoded and uploaded on the render thread through the same
-// WIC path Drawing.Image uses (Drawing::g_UploadImageFn), so the Lua thread
-// never touches the D3D11 device. The Lua userdata only owns an integer token;
-// the render thread resolves that token through this registry without ever
-// touching a lua_State, so Texture:Destroy / __gc cannot free an SRV while a
-// queued IMAGE instruction still references it.
+
+
+
+
+
+
+
 struct TextureRecord
 {
     std::string bytes;
@@ -1832,8 +1832,8 @@ void queue_srv_release(void* srv)
 {
     if (!srv)
         return;
-    // Drawing drains this on the render thread before the next frame's draws,
-    // so the SRV stays alive for the currently submitted ImGui frame.
+
+
     std::lock_guard<std::mutex> lock(Drawing::g_releaseMutex);
     Drawing::g_pendingReleases.push_back(srv);
 }
@@ -1973,9 +1973,9 @@ int texture_new(lua_State* L)
     return 1;
 }
 
-// Called by the renderer while replaying an IMAGE instruction. `token` is the
-// opaque id stored in ui_instruction_t::texture_ref, not a Lua registry ref:
-// this runs on the render thread and must never read the Lua state.
+
+
+
 void* resolve_texture(lua_State* L, int token)
 {
     (void)L;
@@ -2062,8 +2062,8 @@ int imgui_image_impl(lua_State* L, bool button)
     read_color4(L, arg, inst.tint);
     read_color4(L, arg + 1, inst.border);
 
-    // texture_ref is the registry-independent token the render thread resolves;
-    // the Lua ref only keeps the userdata alive while the instruction is queued.
+
+
     inst.texture_ref = tex->alive ? tex->token : 0;
     lua_pushvalue(L, 1);
     const int texRef = lua_ref(L, -1);
@@ -2085,8 +2085,8 @@ int imgui_imagebutton(lua_State* L)
     return imgui_image_impl(L, true);
 }
 
-// PushID/PopID scope labels: the renderer derives an item's ImGui ID from its
-// label text, so a scoped prefix gives the same uniqueness as ImGui's ID stack.
+
+
 std::vector<std::string> g_idStack;
 
 std::string scopedLabel(const char* label)
@@ -2457,8 +2457,8 @@ int imgui_getcoloru32(lua_State* L)
     const unsigned g = ch(c[1]);
     const unsigned b = ch(c[2]);
     const unsigned a = ch(c[3] * mul);
-    // ImU32 is unsigned 32-bit and Luau's lua_Integer is 32-bit: push a
-    // number so the top bit is not sign-extended.
+
+
     lua_pushnumber(L, (lua_Number)(uint32_t)((a << 24) | (b << 16) | (g << 8) | r));
     return 1;
 }
@@ -2599,7 +2599,7 @@ int imgui_getstylecolorname(lua_State* L)
         lua_pushnil(L);
         return 1;
     }
-    // GetStyleColorName only reads a static name table (no ImGui context).
+
     const char* name = ImGui::GetStyleColorName(index);
     if (name)
         lua_pushstring(L, name);
@@ -2624,7 +2624,7 @@ int imgui_dockspace(lua_State* L)
         inst.window_size[0] = (float)luaL_optnumber(L, 2, 0.0);
         inst.window_size[1] = (float)luaL_optnumber(L, 3, 0.0);
     }
-    // Ternary, not Lua's `and/or`: in C++ `(a && 3) || 4` yields a bool.
+
     const int flagsArg = lua_istable(L, 2) ? 3 : 4;
     inst.table_flags = (int)luaL_optinteger(L, flagsArg, 0);
     enqueue(w, inst);
@@ -3355,7 +3355,7 @@ int imgui_getmousepos(lua_State* L)
     lua_pushnumber(L, g_mouseY.load(std::memory_order_relaxed));
     return 2;
 }
-} // namespace
+}
 
 void register_lib(lua_State* L)
 {
@@ -3853,8 +3853,8 @@ void run_on_render(lua_State* L)
             LOGF("ImGui", "OnRender error: %s", err);
         lua_pop(L, 1);
     }
-    // Drop an open Begin so a callback that errors cannot leak the window
-    // selection into the next frame.
+
+
     g_currentWindow.clear();
 }
 
@@ -3911,4 +3911,4 @@ void ResetLibraryState(lua_State* L)
     g_dragTargetDepth.clear();
     g_itemFlagDepth = 0;
 }
-} // namespace Luaui
+}

@@ -72,7 +72,7 @@ inline bool resolve_swapchain(uintptr_t render_job, SwapChainCandidate& result)
         !read_pointer(swapchain, vtable) || !readable(vtable, 18 * sizeof(void*)))
         return false;
 
-    // Probe the methods used during setup and by the two render hooks.
+
     for (const size_t slot : {size_t{7}, size_t{8}, size_t{12}, size_t{13}})
     {
         uintptr_t method = 0;
@@ -83,4 +83,4 @@ inline bool resolve_swapchain(uintptr_t render_job, SwapChainCandidate& result)
     result.vtable = reinterpret_cast<void**>(vtable);
     return true;
 }
-} // namespace module::core::graphics::detail
+}

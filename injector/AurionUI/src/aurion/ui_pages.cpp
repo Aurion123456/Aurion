@@ -18,8 +18,8 @@ bool IsPatched(const HubScript& s) {
 
 void DrawSearchField(Gfx& g, const std::wstring& text, const std::wstring& placeholder, const RectF& r,
                      bool focused, float fontSize, bool slashChip, uint64_t resetTick, bool onCanvas = false) {
-    // On the darker Home-style canvas the field needs a raised surface instead
-    // of one shade below the page.
+
+
     g.FillRound(r, 10.0f, onCanvas ? Col::Chip : Hex(0x1A1A1A));
     g.StrokeRound(r, 10.0f, focused ? (onCanvas ? Col::GlassLine : Hex(0x3D3D3D))
                                     : (onCanvas ? Col::GlassLineSoft : Hex(0x262626)), 1.0f);
@@ -92,9 +92,9 @@ void DrawThumbArt(Gfx& g, const RectF& r, const HubScript& s) {
         }
     }
     if (s.source == L"ScriptBlox") {
-        // Fallback when the real thumbnail is missing or still downloading:
-        // a quiet dark plate with the Aurion mark centered at a sane size
-        // instead of the full-bleed logo bitmap.
+
+
+
         g.FillGradient(r, 0, { { 0.0f, Hex(0x1B1B1B) }, { 0.55f, Hex(0x252525) }, { 1.0f, Hex(0x303030) } },
                        D2D1::Point2F(r.left, r.top), D2D1::Point2F(r.right, r.bottom));
         g.RadialGlow(r.left + w * 0.5f, r.top + h * 0.46f, h * 0.62f, Color{ 1.0f, 1.0f, 1.0f, 0.06f }, 0.5f, 0.25f);
@@ -105,11 +105,11 @@ void DrawThumbArt(Gfx& g, const RectF& r, const HubScript& s) {
         return;
     }
     if (s.art == 0) {
-        // Neutral grey action collage
+
         g.FillGradient(r, 0, { { 0.0f, Hex(0x1A1A1A) }, { 0.55f, Hex(0x5A5A5A) }, { 1.0f, Hex(0x8C8C8C) }, { 1.0f, Hex(0x8C8C8C) } },
                        D2D1::Point2F(r.left, r.top), D2D1::Point2F(r.right, r.bottom));
         g.RadialGlow(r.left + w * 0.68f, r.top + h * 0.55f, h * 0.72f, Color{ 0.15f, 0.15f, 0.15f, 0.45f }, 0.5f, 0.3f);
-        // angular shards
+
         FillPoly(g, { { r.left + w * 0.02f, r.top + h * 0.62f }, { r.left + w * 0.30f, r.top + h * 0.18f }, { r.left + w * 0.36f, r.top + h * 0.46f }, { r.left + w * 0.14f, r.top + h * 0.86f } }, Color{ 0.38f, 0.38f, 0.38f, 0.85f });
         FillPoly(g, { { r.left + w * 0.22f, r.top + h * 0.92f }, { r.left + w * 0.46f, r.top + h * 0.40f }, { r.left + w * 0.56f, r.top + h * 0.62f }, { r.left + w * 0.42f, r.top + h } }, Color{ 0.26f, 0.26f, 0.26f, 0.82f });
         FillPoly(g, { { r.left + w * 0.44f, r.top + h * 0.22f }, { r.left + w * 0.62f, r.top + h * 0.04f }, { r.left + w * 0.72f, r.top + h * 0.56f }, { r.left + w * 0.54f, r.top + h * 0.70f } }, Color{ 0.1f, 0.1f, 0.1f, 0.88f });
@@ -117,10 +117,10 @@ void DrawThumbArt(Gfx& g, const RectF& r, const HubScript& s) {
         FillPoly(g, { { r.left + w * 0.70f, r.top + h * 0.72f }, { r.left + w * 0.88f, r.top + h * 0.56f }, { r.left + w * 1.02f, r.top + h * 0.76f }, { r.left + w * 0.82f, r.top + h * 1.02f } }, Color{ 0.18f, 0.18f, 0.18f, 0.78f });
         FillPoly(g, { { r.left + w * 0.46f, r.top + h * 0.78f }, { r.left + w * 0.60f, r.top + h * 0.50f }, { r.left + w * 0.67f, r.top + h * 0.64f }, { r.left + w * 0.58f, r.top + h * 0.98f } }, Color{ 0.07f, 0.07f, 0.07f, 0.92f });
         g.Circle(r.left + w * 0.70f, r.top + h * 0.36f, 4.0f, Color{ 0.95f, 0.95f, 0.95f, 0.95f });
-        // lower vignette
+
         g.FillGradient(r, 0, { { 0.0f, Color{ 0.0f, 0.0f, 0.0f, 0.0f } }, { 1.0f, Color{ 0.0f, 0.0f, 0.0f, 0.18f } } }, D2D1::Point2F(r.left, Cy(r)), D2D1::Point2F(r.left, r.bottom));
     } else if (s.art == 1) {
-        // Neutral grey script GUI mock
+
         g.FillGradient(r, 0, { { 0.0f, Hex(0x1E1E1E) }, { 0.5f, Hex(0x4A4A4A) }, { 1.0f, Hex(0x8A8A8A) } },
                        D2D1::Point2F(r.left, r.top), D2D1::Point2F(r.right, r.bottom));
         g.RadialGlow(r.left + w * 0.82f, r.top + h * 0.22f, h * 0.7f, Color{ 0.15f, 0.15f, 0.15f, 0.40f }, 0.5f, 0.3f);
@@ -130,7 +130,7 @@ void DrawThumbArt(Gfx& g, const RectF& r, const HubScript& s) {
         g.FillRound(R(px, py, pw, 18.0f), 6.0f, Color{ 0.78f, 0.78f, 0.78f, 0.9f });
         g.Circle(px + 10, py + 9, 2.5f, Hex(0x9C9C9C));
         g.Text(R(px + pw * 0.42f, py, pw * 0.6f, 18), L"FLY GUI V3", 8.5f, Color{ 0.95f, 0.95f, 0.95f, 0.92f }, 600, false, Align::Near, Align::Center);
-        // grid cells
+
         float gx = px + 8.0f, gy = py + 24.0f, gw = pw - 16.0f;
         for (int row = 0; row < 3; ++row) {
             float ry = gy + row * 24.0f;
@@ -141,15 +141,15 @@ void DrawThumbArt(Gfx& g, const RectF& r, const HubScript& s) {
             g.Text(R(gx + gw * 0.45f, ry, gw * 0.22f, 19), row == 1 ? L"+" : L"-", 10.0f, Hex(0xF0F0F0), 500, false, Align::Center, Align::Center);
             if (row == 0) g.Text(R(gx + gw * 0.70f, ry, gw * 0.30f, 19), L"1", 9.0f, Hex(0xF0F0F0), 600, false, Align::Center, Align::Center);
         }
-        // Fly button
+
         RectF fly = R(px + pw * 0.56f, py + phh - 30.0f, pw * 0.38f, 22.0f);
         g.FillRound(fly, 3.0f, Hex(0x6A6A6A));
         g.Text(fly, L"FLY", 9.5f, Hex(0xFFFFFF), 700, false, Align::Center, Align::Center);
-        // mini menu column
+
         g.FillRect(R(px, py + 18, 36, phh - 18), Color{ 0.05f, 0.05f, 0.05f, 0.55f });
         for (int i = 0; i < 5; ++i) g.FillRound(R(px + 7, py + 26 + i * 13.0f, 22, 5), 2.0f, Color{ 1, 1, 1, i == 1 ? 0.38f : 0.16f });
     } else {
-        // Generic script card
+
         unsigned c1 = 0x181818, c2 = 0x111111;
         switch (s.art) {
         case 4: c1 = 0x1E1E1E; c2 = 0x2A2A2A; break;
@@ -171,9 +171,9 @@ void DrawThumbArt(Gfx& g, const RectF& r, const HubScript& s) {
 }
 
 void DrawThumbBadges(Gfx& g, const RectF& thumb, const HubScript& s) {
-    // Quiet corner chips for the two attributes that affect launching
-    // (verified / key). Featured is already communicated by its shelf and the
-    // provider name by the card's tag line, so neither is repeated here.
+
+
+
     float bx = thumb.left + 6.0f;
     const float by = thumb.top + 6.0f;
     auto chip = [&](Icon icon, const wchar_t* label) {
@@ -203,15 +203,15 @@ std::wstring GroupDigits(int n) {
     return out;
 }
 
-} // namespace
+}
 
-// =====================================================================
-// Script Hub
-// =====================================================================
+
+
+
 
 void App::RenderHub(Gfx& g) {
-    // A refresh requested while a fetch is in flight is replayed once the
-    // stale worker has cleared hubLoading.
+
+
     if (!hubLoading.load() && hubReloadPending.exchange(false))
         StartHubFetch(true);
     std::unique_lock<std::mutex> hubLock(hubMutex);
@@ -220,21 +220,21 @@ void App::RenderHub(Gfx& g) {
     float top = Metrics::TitleH;
     float bottom = AppBottom(*this);
     float sideW = 220.0f;
-    float sideX = winW - sideW; // catalogue sidebar docked on the right
+    float sideX = winW - sideW;
     float contentR = sideX;
 
     const wchar_t* srcNames[5] = { L"Saved", L"Rscripts", L"ScriptBlox", L"RobloxScripts", L"HaxHell" };
     const wchar_t* curSrc = srcNames[std::clamp(hubSource, 0, 4)];
 
-    // Flat Home-style canvas on the left, explorer-dark sidebar on the right.
+
     g.FillRect(R(left, top, contentR - left, bottom - top), Col::GlassCanvas);
     g.FillRect(R(sideX, top, sideW, bottom - top), Col::GlassSide);
     g.FillRect(R(sideX - 1.0f, top, 1.0f, bottom - top), Col::GlassLine);
 
-    // ---------------- sidebar ----------------
-    // Same typography and row rhythm as the Home explorer: tracked uppercase
-    // section labels, 28px rows, active-row chip + accent bar, checkbox
-    // filters instead of generic switch toggles.
+
+
+
+
     g.PushClip(R(sideX, top, sideW, bottom - top));
     const float rowL = sideX + 6.0f;
     const float rowW = sideW - 13.0f;
@@ -340,7 +340,7 @@ void App::RenderHub(Gfx& g) {
     }
     g.PopClip();
 
-    // ---------------- filter catalog ----------------
+
     const int filterBits = (hubVerifiedOnly ? 1 : 0) | (hubNoKey ? 2 : 0) | (hubNotPatched ? 4 : 0);
     if (hubListVersion != hubCatalogVersion || hubListSource != hubSource || hubListSort != hubSort ||
         hubListFilterBits != filterBits || hubListSearchValue != hubSearch) {
@@ -386,7 +386,7 @@ void App::RenderHub(Gfx& g) {
     }
     const std::vector<int>& list = hubListCache;
 
-    // ---------------- top bar ----------------
+
     const float barH = 52.0f;
     float cx = left + 16.0f;
     RectF backR = R(cx, top + 10.0f, 78.0f, 32.0f);
@@ -422,7 +422,7 @@ void App::RenderHub(Gfx& g) {
     AddHit(ActHubRefresh, 0, refR);
     g.FillRect(R(left, top + barH - 1.0f, contentR - left, 1.0f), Col::GlassLineSoft);
 
-    // ---------------- scrollable content ----------------
+
     RectF view = R(left, top + barH, contentR - left, bottom - top - barH);
     g.PushClip(view);
 
@@ -535,7 +535,7 @@ void App::RenderHub(Gfx& g) {
 
     g.PopClip();
 
-    // scroll range + thumb
+
     const float rowsH = rest.empty() ? 0.0f : static_cast<float>(rowCount) * rowStep - 12.0f;
     const float contentH = 14.0f + (gridTop - baseTop) + rowsH + 18.0f;
     hubMaxScroll = std::max(0.0f, contentH - H(view));
@@ -547,16 +547,16 @@ void App::RenderHub(Gfx& g) {
         g.FillRound(R(contentR - 12.0f, ty, 4.0f, thumbSize), 2.0f, Color{ 0.0f, 0.0f, 0.0f, 0.12f });
     }
 
-    // The catalog is prefetched in the background from the first ScriptBlox
-    // fetch, so scrolling never blocks on a page request.
+
+
     hubLock.unlock();
     if (!thumbIndices.empty())
         QueueHubThumbnails(thumbIndices);
 }
 
-// =====================================================================
-// Versions & launchers
-// =====================================================================
+
+
+
 
 void App::RenderVersions(Gfx& g) {
     float left = AppLeft(*this);
@@ -569,7 +569,7 @@ void App::RenderVersions(Gfx& g) {
 
     g.FillRect(R(sideR - 1.0f, top, 1.0f, bottom - top), Col::Line);
 
-    // Segmented tabs
+
     RectF seg = R(left + 14, top + 16, 196, 32);
     g.FillRound(seg, 10.0f, Color{ 0.07f, 0.07f, 0.07f, 0.65f });
     g.StrokeRound(seg, 10.0f, Hex(0x262626), 1.0f);
@@ -641,7 +641,7 @@ void App::RenderVersions(Gfx& g) {
         sideRow(346, L"Running", Icon::LayoutGrid, runningInstalled, false, ActVerCheck, 0, true, verRunning, Hex(0x7C7C7C));
         sideRow(378, L"Latest", Icon::LayoutGrid, 0, false, ActVerCheck, 1, true, verLatest, Hex(0x7C7C7C));
 
-        // Bottom actions
+
         g.TextSpaced(R(sx, bottom - 106, 190, 16), L"ACTIONS", 10.5f, Hex(0x8A8A8A), 600, 0.08f, Align::Near, Align::Center);
         const wchar_t* actionNames[2] = { L"Refresh", L"Kill Roblox" };
         const Icon actionIcons[2] = { Icon::Refresh, Icon::Square };
@@ -663,7 +663,7 @@ void App::RenderVersions(Gfx& g) {
         g.Text(R(left + 8, top + 270, sideW - 16, 22), L"No launcher clients here", 12.5f, Hex(0x8A8A8A), 500, false, Align::Center, Align::Center);
     }
 
-    // ---------------- content ----------------
+
     float cx0 = sideR + 20.0f;
     RectF searchR = R(cx0, top + 6, winW - cx0 - 92, 32);
     DrawSearchField(g, versionsSearch, verTab == 0 ? L"Search version hash..." : L"Search launchers...", searchR,
@@ -677,7 +677,7 @@ void App::RenderVersions(Gfx& g) {
     float cardW = std::max(360.0f, cardRight - cardX);
 
     if (verTab == 0) {
-        // Info cards
+
         float infoY = top + 80.0f;
         float infoW = (cardW - 24.0f) / 3.0f;
         for (int i = 0; i < 3; ++i) {
@@ -706,7 +706,7 @@ void App::RenderVersions(Gfx& g) {
             }
         }
 
-        // Install section
+
         g.Text(R(cardX, top + 168, cardW, 20), L"Install a Roblox version", 13.0f, Col::Text, 600, false, Align::Near, Align::Center);
 
         float rowY = top + 200.0f;
@@ -741,7 +741,7 @@ void App::RenderVersions(Gfx& g) {
         g.Text(R(dl.left + 38, dl.top, 70, 36), L"Download", 12.5f, dlc, 600, false, Align::Near, Align::Center);
         AddHit(ActVerDownload, 0, dl);
 
-        // Presets
+
         float py = top + 248.0f;
         g.Text(R(cardX, py, 60, 20), L"Presets:", 12.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
         float pw = g.MeasureW(L"Presets:", 12.0f, 400, false);
@@ -751,7 +751,7 @@ void App::RenderVersions(Gfx& g) {
         if (presetHot) g.FillRect(R(presetR.left + 4, py + 18, g.MeasureW(L"Recommended", 12.0f, 500, false), 1.0f), Hex(0x8A8A8A));
         AddHit(ActVerPreset, 0, presetR);
 
-        // Installed versions: full filtered list, scrollable in place.
+
         DrawIcon(g, Icon::Archive, R(cardX, top + 301, 13, 13), Hex(0x8A8A8A), 1.5f);
         g.TextSpaced(R(cardX + 20, top + 298, 300, 20), L"INSTALLED VERSIONS", 10.5f, Hex(0x8A8A8A), 600, 0.08f, Align::Near, Align::Center);
         if (!installedVersions.empty()) {
@@ -812,7 +812,7 @@ void App::RenderVersions(Gfx& g) {
             }
         }
     } else {
-        // Launchers tab content
+
         float infoY = top + 80.0f;
         RectF info = R(cardX, infoY, cardW, 138);
         g.FillRound(info, 14.0f, Hex(0x1A1A1A));
@@ -832,9 +832,9 @@ void App::RenderVersions(Gfx& g) {
     }
 }
 
-// =====================================================================
-// Roblox Accounts
-// =====================================================================
+
+
+
 
 void App::RenderAccounts(Gfx& g) {
     float left = AppLeft(*this);
@@ -845,7 +845,7 @@ void App::RenderAccounts(Gfx& g) {
     accListMaxScroll = 0.0f;
     accContentRect = RectF{ 0, 0, 0, 0 };
 
-    // ---- header ----
+
     float headerH = 64.0f;
     RectF ic = R(x0, top + 15.0f, 34, 34);
     g.Circle(Cx(ic), Cy(ic), 17.0f, Hex(0x1A1A1A));
@@ -854,7 +854,7 @@ void App::RenderAccounts(Gfx& g) {
     g.Text(R(x0 + 46, top + 14, 420, 22), L"Roblox Accounts", 15.0f, Col::Text, 700, false, Align::Near, Align::Center);
     g.Text(R(x0 + 46, top + 36, 480, 18), L"Launch separate Roblox sessions from one place", 12.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
 
-    // right-side controls
+
     float addW = 124.0f, addH = 34.0f;
     RectF addR = R(winW - 16.0f - addW, top + 15.0f, addW, addH);
     bool addHot = Hover(addR);
@@ -880,7 +880,7 @@ void App::RenderAccounts(Gfx& g) {
 
     g.FillRect(R(left, top + headerH, winW - left, 1.0f), Col::Line);
 
-    // ---- second row ----
+
     float row2Y = top + headerH + 1.0f;
     float row2H = 46.0f;
     float cy2 = row2Y + row2H * 0.5f;
@@ -918,7 +918,7 @@ void App::RenderAccounts(Gfx& g) {
 
     g.FillRect(R(left, row2Y + row2H, winW - left, 1.0f), Col::Line);
 
-    // ---- body: real local account list, or a truthful empty state ----
+
     float bodyTop = row2Y + row2H + 1.0f;
     float bodyBottom = bottom - 36.0f;
     float bcx = left + (winW - left) * 0.5f;
@@ -950,7 +950,7 @@ void App::RenderAccounts(Gfx& g) {
     if (accounts.empty()) {
         drawEmptyState(L"No accounts added", L"Add a Roblox account to launch separate sessions from one place.", true);
     } else {
-        // Counts reflect what the active filter/search can actually show.
+
         g.Text(R(winW - 16.0f - 130.0f, bodyTop + 8.0f, 130.0f, 20.0f),
                std::to_wstring(filteredAccounts.size()) + L" of " + std::to_wstring(accounts.size()) + L" shown",
                10.5f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
@@ -997,7 +997,7 @@ void App::RenderAccounts(Gfx& g) {
                     g.Text(R(textLeft, rowR.top + 34.0f, nameW, 18.0f), sub, 11.5f, Hex(0x7C7C7C), 400,
                            false, Align::Near, Align::Center, true);
 
-                    // Status chips sit before the action buttons.
+
                     float chipRight = rowR.right - 132.0f;
                     if (running) {
                         float cw = g.MeasureW(L"Running", 10.0f, 600, false) + 18.0f;
@@ -1013,7 +1013,7 @@ void App::RenderAccounts(Gfx& g) {
                         g.Text(chip, L"Active", 10.0f, Col::Text, 600, false, Align::Center, Align::Center);
                     }
 
-                    // Remove button (rightmost) and Use / Active button.
+
                     RectF removeR = R(rowR.right - 42.0f, Cy(rowR) - 15.0f, 30.0f, 30.0f);
                     bool removeHot = InRect(ClipTo(removeR, accListArea), mx, my);
                     g.FillRound(removeR, 8.0f, removeHot ? Hex(0x2C1414) : Hex(0x222222));
@@ -1047,7 +1047,7 @@ void App::RenderAccounts(Gfx& g) {
         }
     }
 
-    // ---- footer strip ----
+
     float footY = bottom - 36.0f;
     g.FillRect(R(left, footY, winW - left, 1.0f), Col::Line);
     g.Circle(x0 + 4, footY + 18, 3.2f, runningCount > 0 ? Col::Success : Hex(0x5E5E5E));

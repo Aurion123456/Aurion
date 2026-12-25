@@ -132,7 +132,7 @@ bool PublicKeyConfigured()
     return OrionTrust::PublicKeyPem[0] != '\0' &&
            std::string(OrionTrust::PublicKeyPem).find("BEGIN PUBLIC KEY") != std::string::npos;
 }
-} // namespace
+}
 
 bool ParseSidecar(const std::string& jsonText, std::string& outSha256, std::string& outSignatureHex,
                   std::string& outBuildId, std::string& outBrandId, std::string& outError)
@@ -318,4 +318,4 @@ void StartBackgroundVerify()
         })
         .detach();
 }
-} // namespace Signature
+}

@@ -162,4 +162,4 @@ inline void hash(const uint8_t* data, size_t len, uint8_t out[64], const uint8_t
     state.update(data, len);
     state.final(out);
 }
-} // namespace blake2b_impl
+}

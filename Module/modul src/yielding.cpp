@@ -71,29 +71,29 @@ class YieldWorkerPool
 
 YieldWorkerPool& YieldPool()
 {
-    // Heap singleton intentionally never destroyed: static destruction would
-    // destroy joinable worker threads and call std::terminate during DLL/process
-    // teardown. The OS reclaims the pool and its threads on exit.
+
+
+
     static YieldWorkerPool* pool = new YieldWorkerPool();
     return *pool;
 }
-} // namespace
+}
 
-// Updated by the scheduler on user script requests/execution and by this file
-// on every yield/resume. RunYield gates forced full GC on this recent activity
-// only; a parked yield must not keep the collector running forever.
+
+
+
 std::atomic<uint64_t> g_LastUserScriptActivityMs{0};
 std::atomic<uint32_t> g_ActiveYieldResumptions{0};
 
 void Yielding::RunYield()
 {
-    // Drive the collector incrementally while there was recent user script
-    // activity (a parked yield must not expire the gate): bounded luaC_step
-    // slices per RunYield instead of a stop-the-world fullgc every 3s. To
-    // step legally below the heap goal, pin GCthreshold at the current heap
-    // size while paused; luaC_step resets it to the goal trigger when the
-    // cycle ends (GCSpause). A fullgc backstop completes any cycle stalled
-    // by the activity gate going idle mid-cycle.
+
+
+
+
+
+
+
     constexpr ULONGLONG kGcIntervalMs = 3000;
     constexpr ULONGLONG kActivityWindowMs = 5000;
     static ULONGLONG s_lastForcedGc = GetTickCount64();
@@ -104,7 +104,7 @@ void Yielding::RunYield()
     if (Shared::ExploitThread && Shared::ExploitThread->global)
     {
         auto* g = Shared::ExploitThread->global;
-        // Never interfere with code that deliberately pauses GC (getgc grace).
+
         if (g->GCthreshold != SIZE_MAX)
         {
             if (recentActivity && g->gcstate != GCSpause)
@@ -154,8 +154,8 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
     Execution::RecordYield(L);
     const uint64_t Generation = Shared::StateGeneration.load(std::memory_order_acquire);
     lua_State* const ExpectedOwner = Shared::ExploitThread;
-    // shared->scriptContext points to an interface subobject, while Resume
-    // expects the native ScriptContext owner plus its Face offset.
+
+
     const uintptr_t ScriptContext = task_scheduler::GetScriptContext(Shared::LastDataModel);
     if (!ScriptContext)
         luaL_error(L, "cannot yield without the active ScriptContext");
@@ -172,9 +172,9 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
             Yielded ResumeFunction = YieldingClosure();
             if (Generation != Shared::StateGeneration.load(std::memory_order_acquire))
             {
-                // State was reset while the worker ran. Reset cleared the queue
-                // and the old lua_State/registry no longer exists; never hand a
-                // stale L to lua_unref, just let the old state die with it.
+
+
+
                 g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
                 return;
             }

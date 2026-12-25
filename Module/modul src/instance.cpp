@@ -62,8 +62,8 @@ int Instance::getinstances(lua_State* L)
 
     if (lua_istable(L, -1))
     {
-        // Snapshot the cache values first: reading through the weak bridge table
-        // must not let a GC step change the table while lua_next walks it.
+
+
         lua_newtable(L);
         const int snapIdx = lua_gettop(L);
         int rawCount = 0;
@@ -91,7 +91,7 @@ int Instance::getinstances(lua_State* L)
             }
             lua_pop(L, 1);
         }
-        lua_pop(L, 1); // snapIdx
+        lua_pop(L, 1);
     }
     lua_pop(L, 2);
     lua_settop(L, resultIdx);
@@ -114,7 +114,7 @@ int Instance::getnilinstances(lua_State* L)
         return 1;
     }
 
-    // Snapshot userdata entries before calling typeof/__index so GC on the weak bridge table cannot disrupt lua_next.
+
     lua_newtable(L);
     const int snapIdx = lua_gettop(L);
     int rawCount = 0;
@@ -132,7 +132,7 @@ int Instance::getnilinstances(lua_State* L)
         }
     }
 
-    lua_remove(L, -2); // pop bridge table, leaving snapshot table on top
+    lua_remove(L, -2);
     const int rawIdx = lua_gettop(L);
 
     lua_getglobal(L, ("game"));
@@ -544,9 +544,9 @@ int Instance::getinstancecache(lua_State* L)
     {
         if (!lua_isnil(L, -1) && lua_isuserdata(L, -2))
         {
-            // Key is light userdata, value is instance
-            lua_pushvalue(L, -2); // push key (light userdata)
-            lua_pushvalue(L, -2); // push value (instance)
+
+            lua_pushvalue(L, -2);
+            lua_pushvalue(L, -2);
             lua_rawset(L, resultIdx);
         }
         lua_pop(L, 1);
@@ -569,10 +569,10 @@ inline int Instance::cloneref(lua_State* L)
 
     if (origUd && srcPtr && origUd->tag < LUA_UTAG_LIMIT && origUd->len == sizeof(std::shared_ptr<void>))
     {
-        // UNC semantics: the clone is a DISTINCT userdata for the same
-        // Instance (cloneref(x) ~= x) that live-updates with it and
-        // satisfies compareinstances(clone, x). Returning the bridge ud
-        // itself (identity-preserving) fails that contract.
+
+
+
+
         void* newMem = lua_newuserdatatagged(L, origUd->len, origUd->tag);
         new (newMem) std::shared_ptr<void>(*srcPtr);
 
@@ -634,9 +634,9 @@ inline int Instance::cloneref(lua_State* L)
         TValue key;
         setpvalue(&key, instance, 0);
         TValue* slot = luaH_set(L, bridgeTable, &key);
-        // Store the NEW userdata (top of stack), not the stale cached one
-        // below it: storing the old entry forked identity between the
-        // cloneref holder and fresh enumerations.
+
+
+
         const TValue* cachedTv = luaA_toobject(L, -1);
         setobj2t(L, slot, cachedTv);
         luaC_barrierfast(L, bridgeTable);

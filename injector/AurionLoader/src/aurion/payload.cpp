@@ -23,13 +23,13 @@ namespace AurionPayload
 {
 namespace
 {
-// Pinned defaults: Aurion GitHub release v1.1.2 assets (Module.dll and
-// decompiler.exe). Size + SHA-256 pins match SHA256SUMS.txt on that
-// release; re-upload the archive and update these pins when the build
-// changes. Runtime overrides AURION_PAYLOAD_CDN (https base) and
-// AURION_RELEASE_REPO (owner/repo, resolved as
-// .../releases/latest/download/<file>) are tried before these defaults;
-// every candidate still has to match the size + SHA-256 pin.
+
+
+
+
+
+
+
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.2/Module.dll";
 constexpr uint64_t kModuleSize = 25534976;
@@ -40,16 +40,16 @@ constexpr wchar_t kDecompilerUrl[] =
 constexpr uint64_t kDecompilerSize = 16327168;
 constexpr char kDecompilerSha256[] = "3e425cde8709db1e28fdf7964e4fd8294e4002115f081384d4434e5363533e2a";
 
-// Microsoft Visual C++ Redistributable 2015-2022 (x64): official installer
-// from aka.ms, SHA-256 pinned and Authenticode-verified (Microsoft Corp)
-// at pin time. Auto-installed at startup when missing (clean Windows
-// installs lack VCRUNTIME140_1.dll, which breaks LoadLibrary for
-// dynamically-linked payloads/decompiler builds).
+
+
+
+
+
 constexpr wchar_t kVcRedistUrl[] = L"https://aka.ms/vs/17/release/vc_redist.x64.exe";
 constexpr uint64_t kVcRedistSize = 25635768;
 constexpr char kVcRedistSha256[] = "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b";
 
-// Hard ceiling before allocation; both pinned artifacts are far below this.
+
 constexpr size_t kMaxPayloadBytes = 64u * 1024u * 1024u;
 constexpr DWORD kResolveTimeoutMs = 15000;
 constexpr DWORD kConnectTimeoutMs = 15000;
@@ -109,9 +109,9 @@ std::wstring JoinPath(const std::wstring& base, const std::wstring& leaf)
     return path;
 }
 
-// Per-user temp (%TEMP%): %WINDIR%\Temp requires elevation, which made
-// staging fail outright for standard-user loaders (inject never reached,
-// no instance ever registered).
+
+
+
 std::wstring SystemTempDirectory()
 {
     wchar_t buffer[MAX_PATH]{};
@@ -121,8 +121,8 @@ std::wstring SystemTempDirectory()
     return JoinPath(WindowsDirectory(), L"Temp");
 }
 
-// Verified payload cache: auto-downloaded at loader startup, consumed at
-// inject time only when size + SHA-256 match the pins exactly.
+
+
 std::wstring LocalAppDataAurionDirectory()
 {
     wchar_t localAppData[MAX_PATH]{};
@@ -143,10 +143,10 @@ void EnsureCacheDirectory()
     std::filesystem::create_directories(CacheDirectory(), ec);
 }
 
-// Set once the payload cache is purged after a successful injection. The
-// background prefetch thread checks it before every download/write so it
-// cannot recreate %LOCALAPPDATA%\Aurion\payloads after cleanup removed it.
-// g_cacheWriteMutex closes the check-then-write window against that purge.
+
+
+
+
 std::atomic<bool> g_prefetchCancelled{false};
 std::mutex g_cacheWriteMutex;
 
@@ -271,8 +271,8 @@ bool HttpGetBytes(const wchar_t* url, std::vector<uint8_t>& bytes, std::string& 
         return false;
     }
 
-    // Follow same-scheme redirects only (Discord CDN can hand off to a media edge),
-    // and never downgrade HTTPS to plain HTTP.
+
+
     DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
 
@@ -450,9 +450,9 @@ bool ReadFileBytes(const std::wstring& path, std::vector<uint8_t>& bytes, std::s
     return true;
 }
 
-// True when the buffer is a complete PE32+ (x64) image whose header says DLL
-// or EXE as requested. Used only for local-build overrides; anything fetched
-// from cache or CDN is still checked against the size + SHA-256 pin.
+
+
+
 bool LooksLikePe64(const std::vector<uint8_t>& bytes, bool wantDll)
 {
     if (bytes.size() < sizeof(IMAGE_DOS_HEADER))
@@ -478,10 +478,10 @@ bool LooksLikePe64(const std::vector<uint8_t>& bytes, bool wantDll)
     return isDll == wantDll;
 }
 
-// Bounds-checked export-name lookup over the local buffer. Only the local
-// override path needs it: a stale Module.dll beside the loader (for example an
-// older build exporting another attach symbol) must be rejected before staging so
-// the loader falls back to the cached or CDN build that matches the pin.
+
+
+
+
 bool PeHasExport(const std::vector<uint8_t>& bytes, const char* exportName)
 {
     auto inBounds = [&](size_t offset, size_t size) {
@@ -587,10 +587,10 @@ struct LocalPayloadCacheEntry
     std::string detail;
 };
 
-// Successful local-payload reads keyed by full path, validated against the
-// file's (write-time, size) stamp. Prefetch (startup) and StageAll (inject)
-// both call TryReadLocalPayload, so without this the loader re-read and
-// re-hashed the whole Module.dll on every inject.
+
+
+
+
 std::mutex g_localPayloadCacheMutex;
 std::unordered_map<std::wstring, LocalPayloadCacheEntry> g_localPayloadCache;
 
@@ -607,14 +607,14 @@ bool LocalPayloadStamp(const std::wstring& path, uint64_t& writeTime, uint64_t& 
     return true;
 }
 
-// Local-mode override: a Module.dll / decompiler.exe dropped next to the
-// loader executable wins over cache and CDN so a freshly rebuilt DLL can be
-// tested without touching the CDN pins. Local files are NOT hash-pinned (their
-// hash cannot match a pin for a new build); they are only accepted when they
-// parse as the right kind of PE32+ x64 image, and the SHA-256 is reported so
-// the log shows exactly which local build was staged. `present` is set when a
-// file exists at the path even if it was rejected, so the caller can explain
-// why it fell through to the cache/CDN.
+
+
+
+
+
+
+
+
 bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requiredExport,
                          std::vector<uint8_t>& bytes, bool& present, std::string& detail)
 {
@@ -628,8 +628,8 @@ bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requ
     if (attributes == INVALID_FILE_ATTRIBUTES)
     {
         const DWORD lookup = GetLastError();
-        // Not having a local file is the normal case; only report real lookup
-        // errors such as access denied.
+
+
         if (lookup != ERROR_FILE_NOT_FOUND && lookup != ERROR_PATH_NOT_FOUND)
             detail = Utf8FromWide(path) + ": " + Win32ErrorText(lookup);
         return false;
@@ -693,8 +693,8 @@ bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requ
     return true;
 }
 
-// True only when the cached file exists AND matches the pin exactly
-// (size + SHA-256); anything else is treated as a cache miss.
+
+
 bool TryReadCachedVerified(const std::wstring& path, uint64_t expectedSize, const char* expectedSha256,
                            std::vector<uint8_t>& bytes)
 {
@@ -764,12 +764,12 @@ std::wstring WithoutTrailingSlash(std::wstring value)
     return value;
 }
 
-// Ordered download sources for one payload:
-//   1. AURION_PAYLOAD_CDN=<https base>  -> <base>/<file>          (stable host)
-//   2. AURION_RELEASE_REPO=<owner/repo> -> github.com/<repo>/releases/latest/download/<file>
-//   3. the pinned GitHub release v1.1.2 URL (kModuleUrl / kDecompilerUrl)
-// Every source goes through DownloadVerified, so whichever answers must still
-// match the size + SHA-256 pin. Duplicates are collapsed.
+
+
+
+
+
+
 std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar_t* pinnedDefaultUrl)
 {
     std::vector<std::wstring> urls;
@@ -793,9 +793,9 @@ std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar
     return urls;
 }
 
-// Tries each candidate in order; only a candidate that downloads and passes
-// the size + SHA-256 check wins. On total failure the last per-source error
-// is returned so the log names what actually went wrong.
+
+
+
 bool DownloadVerifiedAny(const wchar_t* fileName, const wchar_t* pinnedDefaultUrl, const char* label,
                          uint64_t expectedSize, const char* expectedSha256, const ProgressFn& progress,
                          std::vector<uint8_t>& bytes, std::string& error)
@@ -887,9 +887,9 @@ bool VcRedistInstalled()
     return false;
 }
 
-// Downloads (SHA-pinned) and silently installs the VC++ Redistributable
-// when missing. Runs on the prefetch thread; elevation goes through the
-// standard UAC prompt (ShellExecuteEx "runas") when not already elevated.
+
+
+
 void EnsureVcRedistributable(const ProgressFn& progress)
 {
     if (VcRedistInstalled())
@@ -898,9 +898,9 @@ void EnsureVcRedistributable(const ProgressFn& progress)
     }
 
     Report(progress, "Microsoft Visual C++ Redistributable (x64) missing — downloading...");
-    // Once the payload cache has been purged after an injection, stage the
-    // installer under Windows\Temp instead so %LOCALAPPDATA%\Aurion\payloads
-    // is never recreated behind the cleanup.
+
+
+
     std::wstring installerPath;
     std::wstring tempInstallerDirectory;
     auto useTempInstaller = [&]() {
@@ -953,7 +953,7 @@ void EnsureVcRedistributable(const ProgressFn& progress)
 
     SHELLEXECUTEINFOW sei{};
     sei.cbSize = sizeof(sei);
-    sei.fMask = 0x00000200; // SEE_MASK_NOINHERIT (macro not exposed in this include order)
+    sei.fMask = 0x00000200;
     sei.lpVerb = L"runas";
     sei.lpFile = installerPath.c_str();
     sei.lpParameters = L"/install /passive /norestart";
@@ -1144,8 +1144,8 @@ bool IsRuntimeOwnerLive(uint32_t pid, uint64_t created)
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!process)
     {
-        // Access denied means the process exists but belongs to another user;
-        // never delete a directory we cannot prove is orphaned.
+
+
         return GetLastError() == ERROR_ACCESS_DENIED;
     }
     DWORD exitCode = 0;
@@ -1156,7 +1156,7 @@ bool IsRuntimeOwnerLive(uint32_t pid, uint64_t created)
     if (!active)
         return false;
     if (haveTimes)
-        return FileTimeToUint64(creationTime) == created; // PID reuse changes creation time
+        return FileTimeToUint64(creationTime) == created;
     return true;
 }
 
@@ -1170,13 +1170,13 @@ bool RuntimeDirectoryExpired(const std::wstring& directory)
     return age > kUnmarkedRuntimeExpiry;
 }
 
-// Best-effort sweep of runtime dirs left behind by earlier sessions (their
-// sweeper threads die with the loader process, so orphaned AurionV1Loader-*
-// folders under Temp otherwise accumulate forever). Each directory carries an
-// owner marker written at creation with the loader PID + process creation time.
-// Live owners are skipped (and vcredist scratch is never touched); only dead or
-// expired unmarked directories are removed. Locked dirs fail removal and are
-// retried on the next StageAll.
+
+
+
+
+
+
+
 void SweepOrphanedRuntimeDirectories()
 {
     std::error_code ec;
@@ -1203,8 +1203,8 @@ void SweepOrphanedRuntimeDirectories()
         }
         else if (!RuntimeDirectoryExpired(it->path().wstring()))
         {
-            // A fresh directory without a readable marker may be mid-creation
-            // or have a transient sharing violation; leave it for next sweep.
+
+
             continue;
         }
         std::error_code removeEc;
@@ -1218,10 +1218,10 @@ void RemoveRuntimeOwnerMarker(const std::wstring& directory)
         return;
     DeleteFileW(RuntimeOwnerMarkerPath(directory).c_str());
 }
-} // namespace
+}
 
-// Per-user staging next to the payload cache: %WINDIR%\System needs
-// elevation, so standard-user loaders failed staging before any inject.
+
+
 std::wstring StagingDirectory() { return JoinPath(LocalAppDataAurionDirectory(), L"staging"); }
 
 std::wstring StagedPath(const wchar_t* fileName) { return JoinPath(StagingDirectory(), fileName); }
@@ -1258,9 +1258,9 @@ bool ClearSystemStaging(const ProgressFn& progress, std::string& error)
             continue;
         }
 
-        // An older injected build may still have Module.dll mapped from this
-        // directory. Windows permits renaming a mapped image even though it
-        // refuses deletion; move it out so the system path is free at once.
+
+
+
         std::wstring token;
         if (!RandomHex(6, token))
         {
@@ -1292,17 +1292,17 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
     out = {};
     error.clear();
 
-    // Clear leftovers from earlier sessions first (locked ones from a
-    // still-running session fail silently and are retried next time).
+
+
     SweepOrphanedRuntimeDirectories();
 
     std::vector<uint8_t> moduleBytes;
     std::vector<uint8_t> decompilerBytes;
     bool hasDecompiler = false;
 
-    // Source order: a local file beside the loader wins (dev builds, not
-    // pin-checked), then the SHA-verified startup cache, then a download
-    // from the pinned release (the retry of the background prefetch).
+
+
+
     bool moduleReady = false;
     bool localModulePresent = false;
     std::string localModuleDetail;
@@ -1346,8 +1346,8 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
     }
     else
     {
-        // Optional payload, same fallback chain as Module.dll; a failure
-        // is non-fatal (in-process decompile still works without it).
+
+
         if (localDecompilerPresent)
             Report(progress, "Ignoring local decompiler.exe beside loader: " + localDecompilerDetail);
         std::string downloadError;
@@ -1385,9 +1385,9 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
         return false;
     }
 
-    // Move both verified files into a random per-run folder under Windows\Temp.
-    // The system directory is left clean immediately, and Module.dll's
-    // workspace/autoexec files never scatter into C:\Windows\System.
+
+
+
     std::wstring runtimeDirectory;
     if (!CreateRuntimeDirectory(runtimeDirectory, error))
     {
@@ -1440,8 +1440,8 @@ void PrefetchPayloads(const ProgressFn& progress)
     std::vector<uint8_t> bytes;
     std::string error;
 
-    // Writes a prefetched artifact into the cache unless a purge already ran;
-    // g_cacheWriteMutex keeps the check and the write atomic against cleanup.
+
+
     auto writeCacheFile = [&progress](const std::wstring& path, const std::vector<uint8_t>& data) {
         std::lock_guard<std::mutex> lock(g_cacheWriteMutex);
         if (PrefetchCancelled())
@@ -1468,9 +1468,9 @@ void PrefetchPayloads(const ProgressFn& progress)
             {
                 if (GetFileAttributesW(cacheModule.c_str()) != INVALID_FILE_ATTRIBUTES)
                 {
-                    // Stale cache from an earlier pin: remove it so inject
-                    // re-downloads the pinned artifact instead of re-reading
-                    // this file and rejecting it again.
+
+
+
                     if (DeleteFileW(cacheModule.c_str()))
                         Report(progress, "Discarded stale cached Module.dll (SHA-256 does not match the pinned build).");
                 }
@@ -1565,11 +1565,11 @@ std::vector<Removal> RemoveAll(const RuntimePayloads& payloads)
         }
         else
         {
-            // Locked (mapped Module.dll / running decompiler.exe): leave
-            // the file in place for the PID-exit sweeper, which deletes
-            // it once the target process exits. Do NOT schedule a reboot
-            // deletion here — that made the file undeletable until reboot
-            // and stranded the whole runtime directory in Temp.
+
+
+
+
+
             removal.state = Removal::State::Failed;
             removal.error = deleteError != ERROR_SUCCESS ? deleteError : GetLastError();
         }
@@ -1614,9 +1614,9 @@ void SweepRuntimeDirectory(const RuntimePayloads& payloads)
 
 bool PurgePayloadCache(const ProgressFn& progress)
 {
-    // Stop any background prefetch from refilling the folder, then remove the
-    // whole cache tree. g_cacheWriteMutex serializes against an in-flight
-    // prefetch download/write so the directory cannot reappear after cleanup.
+
+
+
     g_prefetchCancelled.store(true, std::memory_order_release);
 
     const std::wstring directory = CacheDirectory();
@@ -1660,4 +1660,4 @@ bool PurgePayloadCache(const ProgressFn& progress)
                          Utf8FromWide(directory));
     return false;
 }
-} // namespace AurionPayload
+}

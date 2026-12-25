@@ -2,9 +2,9 @@
 
 #include <string>
 
-// Validates that the injected RobloxPlayerBeta.exe matches the offsets this
-// module was built against. The result is cached for the process lifetime.
-// AURION_ALLOW_UNSUPPORTED_CLIENT=1 bypasses the block for development.
+
+
+
 namespace VersionGuard
 {
 struct Result
@@ -19,4 +19,4 @@ struct Result
 
 const Result& Evaluate();
 const char* Describe(const Result& result);
-} // namespace VersionGuard
+}

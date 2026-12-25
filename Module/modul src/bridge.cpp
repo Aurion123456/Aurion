@@ -74,10 +74,10 @@ void WriteRegistration(unsigned short port, const std::string& token)
     const auto folder = DataFolder();
     std::filesystem::create_directories(folder, ec);
 
-    // Prune registrations whose process is gone so the folder (and every
-    // consumer enumerating it) does not grow without bound across sessions.
-    // Dead = OpenProcess fails with INVALID_PARAMETER, or the process
-    // handle is signaled. Access-denied keeps the file (treat as alive).
+
+
+
+
     {
         const DWORD selfPid = GetCurrentProcessId();
         for (auto it = std::filesystem::directory_iterator(folder, ec);
@@ -113,9 +113,9 @@ void WriteRegistration(unsigned short port, const std::string& token)
         LOG_ERROR("Bridge", "Failed to write bridge registration file");
 }
 
-// ---------------------------------------------------------------------------
-// Serialization helpers
-// ---------------------------------------------------------------------------
+
+
+
 json SaveInstanceToJson(const SaveInstanceSettings::Config& c)
 {
     return json{
@@ -300,9 +300,9 @@ json BatchJson(const Instances::DispatchBatch& b)
     };
 }
 
-// ---------------------------------------------------------------------------
-// MCP / Lua helpers
-// ---------------------------------------------------------------------------
+
+
+
 bool ParseJsonToolResult(const std::string& text, json& out, std::string& error)
 {
     json parsed = json::parse(text, nullptr, false);
@@ -322,10 +322,10 @@ bool ParseJsonToolResult(const std::string& text, json& out, std::string& error)
 
 bool RunToolJson(const std::string& name, const json& args, json& out, std::string& error)
 {
-    // The game thread only drains the callback queue once a DataModel/Lua
-    // environment is ready. On the Roblox home screen (or during loading) the
-    // MCP job would otherwise wait for its full timeout and repeated UI polls
-    // would exhaust the bridge thread pool.
+
+
+
+
     if (!Shared::IsInitializedOnGame.load(std::memory_order_acquire))
     {
         error = "Game is not loaded yet";
@@ -340,7 +340,7 @@ bool RunToolJson(const std::string& name, const json& args, json& out, std::stri
     return ParseJsonToolResult(text, out, error);
 }
 
-// Runs Luau that returns a JSON string and parses that string.
+
 bool RunLuaJson(const std::string& code, json& out, std::string& error)
 {
     if (!Shared::IsInitializedOnGame.load(std::memory_order_acquire))
@@ -433,10 +433,10 @@ std::vector<int> PathIndices(const json& params)
     return out;
 }
 
-// Lua table literal for a JSON string array. path.dump() alone is a JSON
-// [...] literal, which is invalid Luau ("Expected identifier, got '['") and
-// made every explorer.props/setprop/delete call fail to parse; elements are
-// dumped individually (nlohmann default keeps UTF-8 raw, Luau-compatible).
+
+
+
+
 std::string LuaStringArray(const json& arr)
 {
     std::string out = "{";
@@ -577,9 +577,9 @@ bool EmulatorStateJson(json& out)
     return true;
 }
 
-// ---------------------------------------------------------------------------
-// ScriptBlox browser
-// ---------------------------------------------------------------------------
+
+
+
 std::string UrlEncodeComponent(const std::string& value)
 {
     static const char* const hex = "0123456789ABCDEF";
@@ -742,9 +742,9 @@ json ToolStateJson()
                 {"selected", st.selected}};
 }
 
-// ---------------------------------------------------------------------------
-// Method dispatch
-// ---------------------------------------------------------------------------
+
+
+
 json Dispatch(const std::string& method, const json& params, bool& ok, std::string& error)
 {
     ok = true;
@@ -819,8 +819,8 @@ json Dispatch(const std::string& method, const json& params, bool& ok, std::stri
 
         if (method == "unload")
         {
-            // Matches the internal UI's Unload button (exit(0)). Delay briefly
-            // so the bridge HTTP response reaches the UI before the process exits.
+
+
             std::thread(
                 []
                 {
@@ -993,8 +993,8 @@ json Dispatch(const std::string& method, const json& params, bool& ok, std::stri
             const int open = params.value("open", 1);
             if (open < 0)
                 return json{{"result", api->console(-1)}};
-            // Opening the console on the client can block inside AllocConsole/console
-            // setup. Run it on a worker so bridge requests keep being served.
+
+
             static std::mutex consoleMutex;
             static int consoleDesired = -1;
             static std::atomic<bool> consoleWorker{false};
@@ -1303,7 +1303,7 @@ void ServerThread()
     g_running.store(false);
     LOG_INFO("Bridge", "Bridge listen loop returned");
 }
-} // namespace
+}
 
 void Initialize()
 {
@@ -1322,4 +1322,4 @@ unsigned short Port()
 {
     return g_port.load();
 }
-} // namespace Bridge
+}

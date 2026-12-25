@@ -18,16 +18,16 @@ namespace Script
 {
 namespace
 {
-// A live Proto never approaches these; the ceilings only stop a corrupted
-// header from turning the walk into an unbounded read.
+
+
 constexpr int MaxCodeWords = 1 << 22;
 constexpr int MaxConstants = 1 << 20;
 constexpr size_t MaxPrintedString = 48;
 thread_local size_t g_StringPreviewMax = MaxPrintedString;
 
-// Opcode names are kept as explicit (value, name) pairs: MSVC does not accept
-// C++20 array designators, and a plain switch would need every enum listed
-// twice. Lookup is a linear scan, which disassembly can afford.
+
+
+
 struct OpcodeNameEntry
 {
     LuauOpcode op;
@@ -200,8 +200,8 @@ std::string QuoteString(const char* data, size_t length)
     return out;
 }
 
-// k is only trusted when the caller validated sizek; an out-of-range index
-// prints as "?" instead of dereferencing a corrupted table.
+
+
 std::string ConstantText(const TValue* k, int sizek, int index)
 {
     if (!k || index < 0 || index >= sizek)
@@ -255,8 +255,8 @@ std::string ConstantRef(const TValue* k, int sizek, int index)
     return out;
 }
 
-// GETIMPORT AUX packs up to three 10-bit constant string indices; the top two
-// bits carry how many are present.
+
+
 std::string ImportPath(const TValue* k, int sizek, uint32_t aux)
 {
     const int count = static_cast<int>(aux >> 30);
@@ -305,8 +305,8 @@ std::string DescribeOp(const TValue* k, int sizek, int pc, uint32_t insn, uint32
     const int auxInt = static_cast<int>(aux);
     const int notFlag = hasAux ? static_cast<int>(LUAU_INSN_AUX_NOT(aux)) : 0;
 
-    // Line indices are 1-based word positions; jump targets are the 1-based
-    // line the jump lands on.
+
+
     const int jumpTarget = pc + d + 2;
     const int fastTarget = pc + c + 3;
 
@@ -563,10 +563,10 @@ struct DecodedInsn
     int length = 1;
 };
 
-// Proto code in a running client is stored with the client's wire opcode
-// encoding (execution.cpp BytecodeEncoder: wire = LookupTable[op * 227]).
-// Invert that permutation from the live table so the disassembly names the
-// real Luau opcode instead of the wire byte.
+
+
+
+
 uint32_t DecodeWireOpcode(uint32_t wire)
 {
     static uint8_t reverse[256];
@@ -593,7 +593,7 @@ DecodedInsn Decode(const Instruction* code, int sizecode, int pc)
 {
     DecodedInsn decoded;
     decoded.insn = code[pc];
-    // Keep the operands, replace the wire opcode with the real one.
+
     decoded.insn = (decoded.insn & ~0xFFu) | DecodeWireOpcode(LUAU_INSN_OP(decoded.insn));
     decoded.length = Luau::getOpLength(static_cast<LuauOpcode>(LUAU_INSN_OP(decoded.insn)));
     if (decoded.length < 1)
@@ -603,7 +603,7 @@ DecodedInsn Decode(const Instruction* code, int sizecode, int pc)
         decoded.aux = code[pc + 1];
     return decoded;
 }
-} // namespace
+}
 
 struct DisassembleOptions
 {
@@ -689,8 +689,8 @@ int disassemble(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TFUNCTION);
 
-    // Legacy raw mode stays available for callers that relied on the array
-    // shape; the Volt/Kiss/Real API is a single formatted string.
+
+
     const bool rawMode = lua_isstring(L, 2) && std::strcmp(lua_tostring(L, 2), "raw") == 0;
 
     Closure* cl = clvalue(luaA_toobject(L, 1));
@@ -773,4 +773,4 @@ int disassemble(lua_State* L)
     lua_pushlstring(L, output.data(), output.size());
     return 1;
 }
-} // namespace Script
+}

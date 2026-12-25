@@ -26,7 +26,7 @@ bool IsInPaint()
 {
     return g_InPaint.load(std::memory_order_relaxed);
 }
-} // namespace DrawingImmediate
+}
 
 namespace DrawingImmediate
 {
@@ -283,7 +283,7 @@ void EnsurePaintHandleMeta(lua_State* L)
 
     lua_pop(L, 1);
 }
-} // namespace DrawingImmediate
+}
 
 namespace DrawingImmediate
 {
@@ -456,7 +456,7 @@ int L_PH_Clear(lua_State* L)
 
     return 0;
 }
-} // namespace DrawingImmediate
+}
 
 namespace DrawingImmediate
 {
@@ -475,11 +475,11 @@ int L_GetPaint(lua_State* L)
 
     return 1;
 }
-} // namespace DrawingImmediate
+}
 
 namespace DrawingImmediate
 {
-// Line(from: Vector2, to: Vector2, color: Color3, thickness: number?)
+
 inline float ReadOpacity(lua_State* L, int idx, float def = 1.0f)
 {
     if (lua_isnoneornil(L, idx))
@@ -511,7 +511,7 @@ inline ImFont* PickImmediateFont(int index)
     return nullptr;
 }
 
-// Line(from: Vector2, to: Vector2, color: Color3, opacity?: number, thickness?: number)
+
 int L_Line(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -533,7 +533,7 @@ int L_Line(lua_State* L)
     return 0;
 }
 
-// Circle(center: Vector2, radius: number, color: Color3, opacity?: number, sides?: number, thickness?: number)
+
 int L_Circle(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -557,7 +557,7 @@ int L_Circle(lua_State* L)
     return 0;
 }
 
-// FilledCircle(center: Vector2, radius: number, color: Color3, sides?: number, opacity?: number)
+
 int L_FilledCircle(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -580,7 +580,7 @@ int L_FilledCircle(lua_State* L)
     return 0;
 }
 
-// Triangle(a,b,c: Vector2, color: Color3, opacity?: number, thickness?: number)
+
 int L_Triangle(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -602,7 +602,7 @@ int L_Triangle(lua_State* L)
     return 0;
 }
 
-// FilledTriangle(a,b,c: Vector2, color: Color3, opacity?: number)
+
 int L_FilledTriangle(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -623,7 +623,7 @@ int L_FilledTriangle(lua_State* L)
     return 0;
 }
 
-// Rectangle(topLeft: Vector2, size: Vector2, color: Color3, opacity?: number, rounding?: number, thickness?: number)
+
 int L_Rectangle(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -646,7 +646,7 @@ int L_Rectangle(lua_State* L)
     return 0;
 }
 
-// FilledRectangle(topLeft: Vector2, size: Vector2, color: Color3, opacity?: number, rounding?: number)
+
 int L_FilledRectangle(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -668,7 +668,7 @@ int L_FilledRectangle(lua_State* L)
     return 0;
 }
 
-// Quad(a,b,c,d: Vector2, color: Color3, opacity?: number, thickness?: number)
+
 int L_Quad(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -692,7 +692,7 @@ int L_Quad(lua_State* L)
     return 0;
 }
 
-// FilledQuad(a,b,c,d: Vector2, color: Color3, opacity?: number)
+
 int L_FilledQuad(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -714,7 +714,7 @@ int L_FilledQuad(lua_State* L)
     return 0;
 }
 
-// Text(position: Vector2, font: number, size: number, color: Color3, opacity: number, text: string, center: boolean)
+
 int L_Text(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -747,8 +747,8 @@ int L_Text(lua_State* L)
     return 0;
 }
 
-// OutlinedText(position: Vector2, font: number, size: number, color: Color3, opacity: number,
-//              outlineColor: Color3, outlineOpacity: number, text: string, center: boolean)
+
+
 int L_OutlinedText(lua_State* L)
 {
     if (!CheckPaint(L))
@@ -797,7 +797,7 @@ int L_OutlinedText(lua_State* L)
     add(px, py, col);
     return 0;
 }
-} // namespace DrawingImmediate
+}
 
 namespace DrawingImmediate
 {
@@ -820,8 +820,8 @@ void Render(lua_State* L)
     if (!L)
         return;
 
-    // Snapshot under lock, then release before calling Lua callbacks
-    // This prevents deadlock if a callback calls Connect/Disconnect
+
+
     std::vector<PaintCallback> snapshot;
     {
         std::lock_guard<std::mutex> lk(g_PaintMutex);
@@ -835,7 +835,7 @@ void Render(lua_State* L)
         snapshot = g_PaintCallbacks;
     }
 
-    // Sort by zIndex
+
     std::sort(snapshot.begin(), snapshot.end(),
               [](const PaintCallback& a, const PaintCallback& b) { return a.zIndex < b.zIndex; });
 
@@ -952,7 +952,7 @@ void RenderOverlay()
         }
     }
 }
-} // namespace DrawingImmediate
+}
 
 namespace DrawingImmediate
 {
@@ -967,7 +967,7 @@ void register_lib(lua_State* L)
 {
     g_FuncNameInc = 0;
 
-    // Create DrawingImmediate table
+
     lua_newtable(L);
 
     Environment->make_table_function(L, ("GetPaint"), L_GetPaint, g_FuncNameInc++);
@@ -984,7 +984,7 @@ void register_lib(lua_State* L)
     Environment->make_table_function(L, ("Text"), L_Text, g_FuncNameInc++);
     Environment->make_table_function(L, ("OutlinedText"), L_OutlinedText, g_FuncNameInc++);
 
-    // Fonts sub-table
+
     lua_newtable(L);
     lua_pushinteger(L, 0);
     lua_setfield(L, -2, ("Default"));
@@ -1000,4 +1000,4 @@ void register_lib(lua_State* L)
 
     lua_setglobal(L, ("DrawingImmediate"));
 }
-} // namespace DrawingImmediate
+}

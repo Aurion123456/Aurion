@@ -475,7 +475,7 @@ void AbortHandler(int)
 {
     WriteCrashNote("SIGABRT");
 }
-} // namespace
+}
 
 void Initialize()
 {
@@ -485,4 +485,4 @@ void Initialize()
     AddVectoredContinueHandler(1, ContinueHandler);
     SetUnhandledExceptionFilter(Handler);
 }
-} // namespace CrashHandler
+}

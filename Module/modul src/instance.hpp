@@ -27,4 +27,4 @@ int getmodules(lua_State* L);
 int getinstancesbyclass(lua_State* L);
 
 void register_lib(lua_State* L);
-} // namespace Instance
+}

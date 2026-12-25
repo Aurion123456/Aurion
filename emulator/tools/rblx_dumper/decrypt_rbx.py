@@ -1,6 +1,6 @@
-# tools/rblx_dumper/decrypt_rbx.py
-# Multi-version static .text decryptor for dumped RobloxPlayerBeta.exe + RobloxPlayerBeta.dll.
-# Auto-discovers PE bounds, HeapAlloc sites, KuedHandler, and PageStateCheck across builds.
+
+
+
 
 import collections
 import concurrent.futures
@@ -51,17 +51,17 @@ def analyze_binaries(client_path: str, hyperion_path: str):
 
     data_sec = next(s for s in pe_h.sections if s.Name.rstrip(b'\x00') == b'.data')
     byf_sec = next(s for s in pe_h.sections if s.Name.rstrip(b'\x00') == b'.byfron')
-    # Tail = first section right after .byfron
+
     byf_idx = pe_h.sections.index(byf_sec)
     tail_va = pe_h.sections[byf_idx + 1].VirtualAddress if byf_idx + 1 < len(pe_h.sections) else (byf_sec.VirtualAddress + byf_sec.Misc_VirtualSize)
 
     byf_va = byf_sec.VirtualAddress
     byf_end = byf_va + byf_sec.Misc_VirtualSize
 
-    # Locate first ret (0xC3) in .byfron
+
     ret1 = h_bytes.find(b'\xc3', byf_va, byf_end)
 
-    # Locate all call [HeapAlloc] sites in .byfron
+
     heap_iat_rva = None
     if hasattr(pe_h, 'DIRECTORY_ENTRY_IMPORT'):
         for entry in pe_h.DIRECTORY_ENTRY_IMPORT:
@@ -79,7 +79,7 @@ def analyze_binaries(client_path: str, hyperion_path: str):
                 if pos + 6 + struct.unpack_from('<i', h_bytes, pos + 2)[0] == heap_iat_rva:
                     heap_calls.append(pos)
 
-    # Locate large-frame __chkstk + lea rbp, [rsp+80h] prologues (KuedHandler candidates)
+
     kued_cands = []
     pos = byf_va
     while True:
@@ -98,7 +98,7 @@ def analyze_binaries(client_path: str, hyperion_path: str):
             kued_cands.append(fn)
         pos = i + 1
 
-    # Locate PageStateCheck candidates: test r11b, 1; je ... followed by gs:[...]
+
     psc_cands = []
     pos = byf_va
     while True:
@@ -273,7 +273,7 @@ def auto_resolve_handlers(cfg):
     hyperion_bytes = open(cfg['hyperion_path'], 'rb').read()
     client_bytes = open(cfg['client_path'], 'rb').read()
 
-    # Find first encrypted 8-page cluster in .text
+
     test_rva = None
     for rva in range(cfg['text_rva'], cfg['text_end'], Size3):
         if calc_entropy(client_bytes[rva:rva + 0x1000]) > 7.2:
@@ -283,7 +283,7 @@ def auto_resolve_handlers(cfg):
         return False
 
     for kued in cfg['kued_cands']:
-        # Pair with closest PageStateCheck candidate after kued within 0x50000
+
         near_psc = [p for p in cfg['psc_cands'] if kued < p < kued + 0x50000]
         for psc in near_psc:
             cfg['kued_handler'] = kued

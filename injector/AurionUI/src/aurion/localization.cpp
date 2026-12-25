@@ -18,10 +18,10 @@ struct Entry {
     const wchar_t* ja;
 };
 
-// Core chrome and settings vocabulary. Missing translations fall back to the
-// English source string; French covers the full settings surface.
+
+
 constexpr Entry kEntries[] = {
-    // ---- navigation / shell ----
+
     { L"Home", L"Start", L"Inicio", L"Accueil", L"Início", L"ホーム" },
     { L"Editor", L"Editor", L"Editor", L"Éditeur", L"Editor", L"エディター" },
     { L"Hub", L"Hub", L"Hub", L"Hub", L"Hub", L"ハブ" },
@@ -66,7 +66,7 @@ constexpr Entry kEntries[] = {
     { L"Follow", L"Folgen", L"Seguir", L"Suivre", L"Seguir", L"追従" },
     { L"Filter", L"Filter", L"Filtro", L"Filtrer", L"Filtrar", L"フィルター" },
 
-    // ---- menus / dialogs ----
+
     { L"Cancel", L"Abbrechen", L"Cancelar", L"Annuler", L"Cancelar", L"キャンセル" },
     { L"Discard", L"Verwerfen", L"Descartar", L"Abandonner", L"Descartar", L"破棄" },
     { L"Save", L"Speichern", L"Guardar", L"Enregistrer", L"Salvar", L"保存" },
@@ -90,7 +90,7 @@ constexpr Entry kEntries[] = {
     { L"Preferences reset to defaults.", L"Einstellungen auf Standard zurückgesetzt.", L"Preferencias restablecidas.", L"Préférences réinitialisées.", L"Preferências redefinidas.", L"設定を初期化しました。" },
     { L"Theme applied: ", L"Theme angewendet: ", L"Tema aplicado: ", L"Thème appliqué : ", L"Tema aplicado: ", L"テーマを適用: " },
 
-    // ---- settings categories ----
+
     { L"General", L"Allgemein", L"General", L"Général", L"Geral", L"一般" },
     { L"Client", L"Client", L"Cliente", L"Client", L"Cliente", L"クライアント" },
     { L"Decompiler", L"Dekompiler", L"Descompilador", L"Décompilateur", L"Descompilador", L"逆コンパイラ" },
@@ -114,7 +114,7 @@ constexpr Entry kEntries[] = {
     { L"Workspace paths, saving, and session restore.", L"Arbeitsbereichspfade, Speichern und Sitzungswiederherstellung.", L"Rutas del espacio de trabajo, guardado y restauración.", L"Chemins de l'espace de travail, sauvegarde et restauration.", L"Caminhos do workspace, salvamento e restauração.", L"ワークスペースパス、保存、セッション復元。" },
     { L"License and Roblox account preferences.", L"Lizenz- und Roblox-Kontoeinstellungen.", L"Preferencias de licencia y cuenta Roblox.", L"Préférences de licence et de compte Roblox.", L"Preferências de licença e conta Roblox.", L"ライセンスとRobloxアカウントの設定。" },
 
-    // ---- general / client / decompiler settings ----
+
     { L"Auto-execute primary script", L"Primärskript automatisch ausführen", L"Auto-ejecutar script principal", L"Exécuter le script principal automatiquement", L"Autoexecutar script principal", L"プライマリスクリプトを自動実行" },
     { L"Offer to run your primary script.", L"Anbieten, das Primärskript auszuführen.", L"Ofrecer ejecutar tu script principal.", L"Proposer d'exécuter votre script principal.", L"Oferecer executar seu script principal.", L"プライマリスクリプトの実行を提案。" },
     { L"Always on top", L"Immer im Vordergrund", L"Siempre encima", L"Toujours au premier plan", L"Sempre no topo", L"常に最前面" },
@@ -148,7 +148,7 @@ constexpr Entry kEntries[] = {
     { L"Decompile depth", L"Dekompilierungstiefe", L"Profundidad de descompilación", L"Profondeur de décompilation", L"Profundidade de descompilação", L"逆コンパイル深度" },
     { L"Cache decompiled scripts", L"Dekompilierte Skripte zwischenspeichern", L"Almacenar scripts descompilados", L"Mettre en cache les scripts décompilés", L"Armazenar scripts descompilados em cache", L"逆コンパイル済みスクリプトをキャッシュ" },
 
-    // ---- editor settings ----
+
     { L"Show script explorer", L"Skript-Explorer anzeigen", L"Mostrar explorador de scripts", L"Afficher l'explorateur de scripts", L"Mostrar explorador de scripts", L"スクリプトエクスプローラーを表示" },
     { L"Display the file explorer sidebar.", L"Datei-Explorer-Seitenleiste anzeigen.", L"Mostrar la barra lateral del explorador.", L"Afficher la barre latérale de l'explorateur.", L"Mostrar a barra lateral do explorador.", L"ファイルエクスプローラーのサイドバーを表示。" },
     { L"Show Library folder", L"Bibliotheksordner anzeigen", L"Mostrar carpeta Library", L"Afficher le dossier Library", L"Mostrar pasta Library", L"ライブラリフォルダーを表示" },
@@ -168,7 +168,7 @@ constexpr Entry kEntries[] = {
     { L"Font ligatures", L"Schriftligaturen", L"Ligaduras tipográficas", L"Ligatures de police", L"Ligaduras de fonte", L"フォントリガチャ" },
     { L"Render combined glyphs like => and !=.", L"Kombinierte Glyphen wie => und != darstellen.", L"Renderizar glifos combinados como => y !=.", L"Afficher les glyphes combinés comme => et !=.", L"Renderizar glifos combinados como => e !=.", L"=> や != などの合字を描画。" },
 
-    // ---- custom css / mcp / keybinds ----
+
     { L"Enable custom CSS", L"Eigenes CSS aktivieren", L"Activar CSS personalizado", L"Activer le CSS personnalisé", L"Ativar CSS personalizado", L"カスタムCSSを有効化" },
     { L"Load the stylesheet from the Aurion V1 folder on startup.", L"Stylesheet beim Start aus dem Aurion-V1-Ordner laden.", L"Cargar la hoja de estilo desde la carpeta de Aurion V1 al iniciar.", L"Charger la feuille de style du dossier Aurion V1 au démarrage.", L"Carregar a folha de estilo da pasta do Aurion V1 ao iniciar.", L"起動時にAurion V1フォルダーからスタイルシートを読み込み。" },
     { L"Reload on save", L"Beim Speichern neu laden", L"Recargar al guardar", L"Recharger à l'enregistrement", L"Recarregar ao salvar", L"保存時に再読み込み" },
@@ -199,7 +199,7 @@ constexpr Entry kEntries[] = {
     { L"Open Script Hub", L"Script-Hub öffnen", L"Abrir Hub de scripts", L"Ouvrir le Hub de scripts", L"Abrir Hub de scripts", L"スクリプトハブを開く" },
     { L"Browse community scripts.", L"Community-Skripte durchsuchen.", L"Explorar scripts de la comunidad.", L"Parcourir les scripts de la communauté.", L"Navegar por scripts da comunidade.", L"コミュニティスクリプトを閲覧。" },
 
-    // ---- language ----
+
     { L"Auto-detect language", L"Sprache automatisch erkennen", L"Detectar idioma automáticamente", L"Détecter automatiquement la langue", L"Detectar idioma automaticamente", L"言語を自動検出" },
     { L"Follow the Windows display language.", L"Der Windows-Anzeigesprache folgen.", L"Seguir el idioma de pantalla de Windows.", L"Suivre la langue d'affichage de Windows.", L"Seguir o idioma de exibição do Windows.", L"Windowsの表示言語に従う。" },
     { L"Interface language", L"Oberflächensprache", L"Idioma de la interfaz", L"Langue de l'interface", L"Idioma da interface", L"表示言語" },
@@ -207,7 +207,7 @@ constexpr Entry kEntries[] = {
     { L"Script dialect", L"Skript-Dialekt", L"Dialecto de script", L"Dialecte de script", L"Dialeto de script", L"スクリプト方言" },
     { L"Parser mode for the script editor.", L"Parsermodus für den Skript-Editor.", L"Modo de análisis del editor de scripts.", L"Mode d'analyse de l'éditeur de scripts.", L"Modo de análise do editor de scripts.", L"スクリプトエディターのパーサーモード。" },
 
-    // ---- system / files / account ----
+
     { L"Start with Windows", L"Mit Windows starten", L"Iniciar con Windows", L"Lancer avec Windows", L"Iniciar com o Windows", L"Windowsと同時に起動" },
     { L"Open Aurion V1 when you sign in.", L"Aurion V1 bei der Anmeldung öffnen.", L"Abrir Aurion V1 al iniciar sesión.", L"Ouvrir Aurion V1 à l'ouverture de session.", L"Abrir o Aurion V1 ao entrar.", L"サインイン時にAurion V1を開く。" },
     { L"Minimize to tray", L"In Taskleiste minimieren", L"Minimizar a la bandeja", L"Réduire dans la barre d'état", L"Minimizar para bandeja", L"トレイに最小化" },
@@ -239,7 +239,7 @@ constexpr Entry kEntries[] = {
     { L"Display the ACCOUNT TIME card.", L"ACCOUNT-TIME-Karte anzeigen.", L"Mostrar la tarjeta ACCOUNT TIME.", L"Afficher la carte ACCOUNT TIME.", L"Mostrar o cartão ACCOUNT TIME.", L"ACCOUNT TIMEカードを表示。" },
     { L"Loader build", L"Loader-Build", L"Compilación del cargador", L"Version du chargeur", L"Compilação do carregador", L"ローダービルド" },
 
-    // ---- appearance ----
+
     { L"Themes", L"Themes", L"Temas", L"Thèmes", L"Temas", L"テーマ" },
     { L"Background", L"Hintergrund", L"Fondo", L"Arrière-plan", L"Fundo", L"背景" },
     { L"Effects", L"Effekte", L"Efectos", L"Effets", L"Efeitos", L"エフェクト" },
@@ -284,7 +284,7 @@ constexpr Entry kEntries[] = {
     { L"No themes in this category.", L"Keine Themes in dieser Kategorie.", L"No hay temas en esta categoría.", L"Aucun thème dans cette catégorie.", L"Nenhum tema nesta categoria.", L"このカテゴリにテーマはありません。" },
     { L"No themes match your search.", L"Keine Themes entsprechen deiner Suche.", L"Ningún tema coincide con tu búsqueda.", L"Aucun thème ne correspond à votre recherche.", L"Nenhum tema corresponde à sua busca.", L"検索に一致するテーマがありません。" },
 
-    // ---- pages ----
+
     { L"Featured", L"Empfohlen", L"Destacados", L"À la une", L"Destaques", L"注目" },
     { L"Verified", L"Verifiziert", L"Verificado", L"Vérifié", L"Verificado", L"認証済み" },
     { L"Key", L"Key", L"Clave", L"Clé", L"Chave", L"キー" },
@@ -372,7 +372,7 @@ const std::unordered_map<std::wstring, std::array<const wchar_t*, kLanguageCount
 
 std::atomic<int> g_language{ kEnglish };
 
-} // namespace
+}
 
 void SetLanguage(int index) {
     if (index < 0 || index >= kLanguageCount) index = kEnglish;
@@ -407,4 +407,4 @@ std::wstring Translate(std::wstring_view text) {
     return value ? std::wstring(value) : std::wstring(text);
 }
 
-} // namespace L10n
+}

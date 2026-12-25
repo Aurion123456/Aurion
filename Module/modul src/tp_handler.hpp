@@ -29,4 +29,4 @@ inline void Initialize()
         })
         .detach();
 }
-} // namespace TpHandler
+}

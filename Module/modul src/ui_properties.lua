@@ -2,7 +2,7 @@
 local inst = ...
 local skip
 if inst.ClassName == "DataModel" then
-    -- Reading these on the client only spams the developer console.
+    
     skip = {
         PrivateServerId = true,
         PrivateServerOwnerId = true,

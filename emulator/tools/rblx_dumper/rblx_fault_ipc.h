@@ -1,5 +1,5 @@
-// rblx_fault_ipc.h
-// Shared memory IPC layout between rblx_dumper.exe and rblx_fault_agent.dll.
+
+
 #pragma once
 
 #include <cstdint>
@@ -7,7 +7,7 @@
 
 namespace rbx_fault {
 
-constexpr std::uint32_t kShmMagic = 0x52425846; // "RBXF"
+constexpr std::uint32_t kShmMagic = 0x52425846;
 constexpr std::uint32_t kShmVersion = 1;
 constexpr std::size_t kPageSize = 0x1000;
 
@@ -44,9 +44,9 @@ struct SharedHeader {
     volatile std::uint32_t status;
     volatile std::uint32_t current_page;
     std::uint32_t error_code;
-    // Followed by:
-    //   uint8_t page_states[total_pages]
-    //   uint8_t image_data[target_size]
+
+
+
 };
 #pragma pack(pop)
 
@@ -95,9 +95,9 @@ struct PicStubParams {
 
     std::uint32_t use_nt_continue;
     std::uint32_t enable_exec_fault;
-    // Followed by CONTEXT saved_ctx (must be 16-byte aligned; offset is checked by static_assert or field)
+
     std::uint64_t saved_ctx_offset;
 };
 #pragma pack(pop)
 
-} // namespace rbx_fault
+}

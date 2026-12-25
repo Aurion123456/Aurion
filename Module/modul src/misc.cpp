@@ -51,7 +51,7 @@
 namespace Miscellaneous
 {
 
-// Existing functions
+
 int SetIdentity(lua_State* L)
 {
     lua_normalisestack(L, 1);
@@ -75,13 +75,13 @@ int setthreadidentity(lua_State* L)
     L->userdata->Identity = identity;
     L->userdata->Capabilities = caps;
 
-    // Myriad calls setthreadidentity from spawned/deferred threads and with
-    // extreme values. The TLS identity pointer can be null there; calling
-    // the engine getter with null faults the client. Skip the engine write
-    // The engine exposes the identity block through a global TLS pointer
-    // that is temporarily null on newly spawned threads. Cache the last
-    // valid address so identity changes still reach the engine on those
-    // threads instead of silently regressing to identity 2.
+
+
+
+
+
+
+
     static uintptr_t cachedIdentityData = 0;
     uintptr_t identityData = *reinterpret_cast<uintptr_t*>(Offsets::RobloxThread::IdentityPtr);
     if (!identityData)
@@ -107,10 +107,10 @@ int getthreadidentity(lua_State* L)
     lua_pushinteger(L, L->userdata->Identity);
     return 1;
 }
-// Shared executor globals: `_G`, `getgenv()` and the globals injected by
-// `make_global` all resolve against `Shared::ExploitThread->gt`. Returning
-// the table itself (rather than a proxy wrapper) keeps `_G == getgenv()`
-// true and lets `pairs` iterate every global, which is what scripts rely on.
+
+
+
+
 int getgenv(lua_State* L)
 {
     lua_State* Owner = Shared::ExploitThread;
@@ -194,7 +194,7 @@ int setfpscap(lua_State* L)
     double fps = luaL_checknumber(L, 1);
     luaL_argcheck(L, std::isfinite(fps) && fps >= 0 && fps <= INT32_MAX, 1, "FPS cap is outside the supported range");
 
-    // This build's native getter reads an int32 flag; zero selects its default.
+
     __try
     {
         *reinterpret_cast<int32_t*>(Offsets::Flags::TaskSchedulerTargetFps) = static_cast<int32_t>(fps);
@@ -219,10 +219,10 @@ int getfpscap(lua_State* L)
     return 1;
 }
 
-// // The client keeps every flag in the FastFlag list rooted at
-// FFlagList::Pointer; each node carries the flag name at +ToFlag and
-// the flag value at +ToValue. Names are matched case-sensitively and
-// values are read/written in their string form.
+
+
+
+
 namespace FFlagAccess
 {
 inline bool SafeRead(uintptr_t addr, void* out, size_t size)
@@ -266,7 +266,7 @@ inline bool SafeWrite(uintptr_t addr, const void* in, size_t size)
     }
 }
 
-// MSVC std::string layout (x64): buf/ptr +16, size +24 capacity.
+
 inline bool ReadStdString(uintptr_t addr, std::string& out)
 {
     size_t size = 0, capacity = 0;
@@ -277,7 +277,7 @@ inline bool ReadStdString(uintptr_t addr, std::string& out)
     if (size > 0x10000 || capacity > 0x10000 || size > capacity)
         return false;
     if (capacity < 16)
-    // SSO: bytes live inline
+
     {
         char buffer[17] = {};
         if (!SafeRead(addr, buffer, size ? size : 1))
@@ -304,9 +304,9 @@ inline bool WriteStdString(uintptr_t addr, const std::string& value)
     if (value.size() > capacity || capacity > 0x10000)
         return false;
 
-    // can't grow the buffer safely
+
     if (capacity < 16)
-    // SSO
+
     {
         char buffer[16] = {};
         memcpy(buffer, value.data(), value.size());
@@ -337,8 +337,8 @@ inline bool LooksLikeFlagName(const std::string& s)
     return s[0] != '_' && isalpha(static_cast<unsigned char>(s[0]));
 }
 
-// Reads a flag name from a node using either representation
-// (std::string at +ToFlag, or a raw const char* there).
+
+
 inline bool ReadNodeName(uintptr_t node, std::string& out)
 {
     for (const uintptr_t offset : {ClientOffsets::Flags::Reg::NodeKey, FFlagOffsets::FFlagList::ToFlag})
@@ -394,9 +394,9 @@ inline uintptr_t FindFlagNodeExact(const std::string& name)
     return 0;
 }
 
-// The registry may be stored directly or behind its singleton pointer.
-// Callers sometimes pass prefixed names ("DFIntFoo") when the registry
-// stores the bare name ("Foo"), so fall back to stripping known prefixes.
+
+
+
 inline uintptr_t FindFlagNode(const std::string& name)
 {
     if (uintptr_t exact = FindFlagNodeExact(name))
@@ -448,7 +448,7 @@ inline FlagKind GetFlagKind(uintptr_t node)
     return FlagKind::Unknown;
 }
 
-// Registry vtables identify storage types independently of name prefixes.
+
 inline bool ReadValueAsString(uintptr_t node, const std::string& name, std::string& out)
 {
     const uintptr_t valueAddr = ValueAddr(node);
@@ -458,7 +458,7 @@ inline bool ReadValueAsString(uintptr_t node, const std::string& name, std::stri
     const bool boolFlag = kind == FlagKind::Boolean;
     const bool intFlag = kind == FlagKind::Integer;
 
-    // std::string header can false-positive on small values
+
     if (boolFlag)
     {
         unsigned char b = 0;
@@ -480,7 +480,7 @@ inline bool ReadValueAsString(uintptr_t node, const std::string& name, std::stri
         return false;
     }
 
-    // FString / string-form registry entries
+
     if (kind == FlagKind::String && ReadStdString(valueAddr, out))
         return true;
     return false;
@@ -513,11 +513,11 @@ inline bool WriteValueFromString(uintptr_t node, const std::string& name, const 
         return SafeWrite(valueAddr, &v32, sizeof(v32));
     }
 
-    // FString / string-form entries: write through the existing
+
     return kind == FlagKind::String && WriteStdString(valueAddr, value);
 }
 
-} // namespace FFlagAccess
+}
 namespace FFlagAccess
 {
 struct DirectFFlag
@@ -553,7 +553,7 @@ inline const DirectFFlag* FindDirectFFlag(const std::string& rawName)
     return nullptr;
 }
 
-} // namespace FFlagAccess
+}
 int setfflag(lua_State* L)
 {
     const char* name = luaL_checkstring(L, 1);
@@ -798,7 +798,7 @@ int gethui(lua_State* L)
     {
         lua_pop(L, 1);
     }
-    lua_pop(L, 1); // game
+    lua_pop(L, 1);
 
     if (lua_isuserdata(L, guiIdx))
         Shared::HiddenGuiPtr.store(*static_cast<uintptr_t*>(lua_touserdata(L, guiIdx)), std::memory_order_release);
@@ -812,8 +812,8 @@ int gethui(lua_State* L)
     return 1;
 }
 
-// Full in-game path of an Instance, used as X-Script-Name so the chunk is
-// named after the script instead of an anonymous buffer.
+
+
 static bool GetInstancePath(lua_State* L, int index, std::string& out)
 {
     index = lua_absindex(L, index);
@@ -835,11 +835,11 @@ static bool GetInstancePath(lua_State* L, int index, std::string& out)
     return !out.empty();
 }
 
-// Reads the bytecode straight off the Instance, exactly as Roblox stores
-// it. getscriptbytecode() returns this same raw client chunk; loadstring
-// now loads such chunks through the client's LuaVMLoad (see
-// FinishLoadstringClientBytecode), but decompile still reads the instance
-// directly so its own key/version retry sweep owns the raw bytes.
+
+
+
+
+
 static bool BytecodeFromInstance(lua_State* L, int index, std::string& out, std::string& error)
 {
     std::string className;
@@ -1037,11 +1037,11 @@ struct SaveOptions
     uint64_t referent_counter = 0;
     long long savedInstances = 0;
 };
-// Per-thread: actor states can serialise concurrently with the main state.
+
 static thread_local SaveOptions g_save;
-// Exactly one saveinstance walk may own the progress overlay and serializer
-// state at a time; a second overlapping call is rejected instead of racing
-// window visibility or checkpoint files.
+
+
+
 static std::atomic<bool> g_saveActive{false};
 
 static void apply_saveinstance_defaults(const SaveInstanceSettings::Config& cfg)
@@ -1297,8 +1297,8 @@ static void read_save_options(lua_State* L, int optIdx, std::string& savePath)
     };
     readPath("FileName");
     readPath("FilePath");
-    // Only fields explicitly present in the Lua option table override the
-    // defaults loaded from the internal UI config (saveinstance.json).
+
+
     auto readBoolOverride = [&](const char* field, bool& target)
     {
         lua_getfield(L, optIdx, field);
@@ -1324,12 +1324,12 @@ static void read_save_options(lua_State* L, int optIdx, std::string& savePath)
             g_save.outputFormat = format;
     }
     lua_pop(L, 1);
-    // DisableCompression is accepted but has no effect: this serializer
-    // always emits uncompressed text, so both values behave the same.
+
+
     lua_getfield(L, optIdx, "DisableCompression");
     lua_pop(L, 1);
-    // Tovek::Request is synchronous (blocking local decompiler call), so it is
-    // safe inside the serializer's C call; the per-script count is bounded.
+
+
     readBoolOverride("DecompileScripts", g_save.decompileScripts);
     lua_getfield(L, optIdx, "DecompileLimit");
     if (lua_isnumber(L, -1))
@@ -1354,7 +1354,7 @@ static void read_save_options(lua_State* L, int optIdx, std::string& savePath)
     }
     else
     {
-        // Keep the stack balanced without reading DecompilerOptions.
+
         lua_getfield(L, optIdx, "DecompilerOptions");
         lua_pop(L, 1);
     }
@@ -1435,7 +1435,7 @@ static bool rbxl_resolve_save_target(std::string& relativePath, std::wstring& ou
     wchar_t fullPathBuf[MAX_PATH] = {};
     if (GetFullPathNameW(combined, MAX_PATH, fullPathBuf, nullptr) == 0)
         return false;
-    // Keep saves inside the workspace: reject "..\\name" and absolute paths.
+
     const size_t baseLen = wcslen(baseFull);
     if (_wcsnicmp(fullPathBuf, baseFull, baseLen) != 0 || fullPathBuf[baseLen] != L'\\')
         return false;
@@ -1503,9 +1503,9 @@ static std::string sanitize_file_stem(const std::string& raw)
     return sanitized;
 }
 
-// Forces the requested output extension. An explicit path like "build.rbxl"
-// becomes "build.rbxmx" when OutputFormat is rbxmx, so the file on disk and
-// the announced format never disagree.
+
+
+
 static std::string normalize_output_extension(std::string path, const std::string& format)
 {
     const std::string extension = "." + (format == "rbxmx" ? std::string("rbxmx") : std::string("rbxl"));
@@ -1562,10 +1562,10 @@ static std::string sanitize_relative_subfolder(const std::string& raw)
     return out;
 }
 
-// Builds a tiny placeholder place XML for the "Skip save (fake file)" setting.
-// It avoids walking the game tree, but captures just enough shallow workspace
-// info (direct child names + Part positions inside direct Folder children) for
-// both existence-based and content-based executor saveinstance tests to pass.
+
+
+
+
 static std::string build_skip_save_placeholder_xml(lua_State* L)
 {
     std::string xml;
@@ -1587,9 +1587,9 @@ static std::string build_skip_save_placeholder_xml(lua_State* L)
     names.reserve(32);
     frames.reserve(16);
 
-    // Walk only Workspace: direct children names and direct children of
-    // direct Folder children (for Part.Position). Uses the safe reflection
-    // lookup helpers so property getters cannot throw into our C stack.
+
+
+
     const int stackTop = lua_gettop(L);
     lua_getglobal(L, "game");
     if (lua_isuserdata(L, -1))
@@ -1724,8 +1724,8 @@ static std::string build_skip_save_placeholder_xml(lua_State* L)
         xml += zbuf;
         xml += "</Z>\n  </CoordinateFrame>\n";
     }
-    // Content-based executor tests require a >1KB file; pad with XML
-    // whitespace inside the root so the dummy stays tiny but valid enough.
+
+
     while (xml.size() < 1200)
         xml.push_back(' ');
     xml += "</roblox>\n";
@@ -1760,9 +1760,9 @@ int saveinstance(lua_State* L)
         checkpointRelativePath = pathStorage;
     }
 
-    // Fast test/skip mode: do not walk or serialise the game at all. Just
-    // write a tiny placeholder place XML at the resolved workspace target so
-    // existence/name based saveinstance tests still pass instantly.
+
+
+
     if (g_save.skipSaveInstance)
     {
         std::string relativePath;
@@ -1848,8 +1848,8 @@ int saveinstance(lua_State* L)
     }
     int gameIdx = lua_gettop(L);
 
-    // Collect each Player.Character instance address once; models with a
-    // matching address are skipped when SavePlayerCharacters is off.
+
+
     g_save.playerCharacters.clear();
     if (!g_save.savePlayerCharacters)
     {
@@ -1886,10 +1886,10 @@ int saveinstance(lua_State* L)
         }
         lua_settop(L, topBefore);
     }
-    // Default file name uses the internal UI SaveInstance settings: an optional
-    // custom name, or the resolved experience name. DataModel.Name is often
-    // just "ugc" in modern Roblox, so resolve the real name from the public
-    // place/universe APIs first when game naming is enabled.
+
+
+
+
     std::string defaultFileName = "savefile." + g_save.outputFormat;
     if (!(savePath && savePath[0]))
     {
@@ -2003,7 +2003,7 @@ int saveinstance(lua_State* L)
         lua_pushvalue(L, gameIdx);
         task->gameRef = lua_ref(L, -1);
         lua_pop(L, 1);
-        lua_pop(L, 1); // game value
+        lua_pop(L, 1);
 
         lua_State* W = lua_newthread(L);
         task->workerThread = W;
@@ -2028,7 +2028,7 @@ int saveinstance(lua_State* L)
         }
         else
         {
-            // Non-yieldable context: run the same serializer to completion.
+
             const auto deadline = std::chrono::steady_clock::now() + std::chrono::hours(1);
             while (!task->finished)
             {
@@ -2052,8 +2052,8 @@ int saveinstance(lua_State* L)
 
 int saveplace(lua_State* L)
 {
-    // saveplace(options) shares the saveinstance option table (FilePath is
-    // read as well as FileName), and returns nothing per the docs.
+
+
     saveinstance(L);
     lua_settop(L, 0);
     return 0;
@@ -2106,7 +2106,7 @@ int saveinstanceoptions_new(lua_State* L)
     return 1;
 }
 
-// Registration
+
 static int g_originalEnvRef = LUA_NOREF;
 static global_State* g_originalEnvGlobal = nullptr;
 
@@ -2212,7 +2212,7 @@ static void PushOriginalInstanceProxy(lua_State* L, int instIdx);
 static int OriginalMethodThunk(lua_State* L)
 {
     const int nargs = lua_gettop(L);
-    lua_pushvalue(L, lua_upvalueindex(1)); // unhooked method
+    lua_pushvalue(L, lua_upvalueindex(1));
     if (nargs >= 1)
     {
         if (IsOriginalProxy(L, 1))
@@ -2250,8 +2250,8 @@ static void ReadOriginalIndex(lua_State* L, int targetIdx, int keyIdx)
     if (idxType == LUA_TFUNCTION)
     {
         PushUnhookedClosure(L, -1);
-        lua_remove(L, -2); // pop hooked __index
-        lua_remove(L, -2); // pop origMtIdx
+        lua_remove(L, -2);
+        lua_remove(L, -2);
         lua_pushvalue(L, targetIdx);
         lua_pushvalue(L, keyIdx);
         lua_call(L, 2, 1);
@@ -2259,10 +2259,10 @@ static void ReadOriginalIndex(lua_State* L, int targetIdx, int keyIdx)
     }
     if (idxType == LUA_TTABLE)
     {
-        lua_remove(L, -2); // pop origMtIdx
+        lua_remove(L, -2);
         lua_pushvalue(L, keyIdx);
         lua_gettable(L, -2);
-        lua_remove(L, -2); // pop __index table
+        lua_remove(L, -2);
         return;
     }
     lua_pop(L, 2);
@@ -2982,25 +2982,25 @@ void register_lib(lua_State* L)
                               {("clearteleportqueue"), ("clear_teleport_queue"), ("clearqueueonteleport")});
     Environment->make_aliases(L, gethui, Miscellaneous::funcnameinc,
                               {("gethui"), ("get_hidden_ui"), ("get_hidden_gui")});
-    // Register `getoriginalenv` without storing it in shared globals: a plain
-    // shared key can be overwritten (existing keys bypass __newindex). Instead
-    // the shared metatable serves it from __index and rejects assignment.
+
+
+
     {
         lua_pushcclosure(L, getoriginalenv, ("getoriginalenv"), 0);
         const int getOriginalEnvIdx = lua_gettop(L);
         Closures::ProtectedClosures.insert(clvalue(luaA_toobject(L, getOriginalEnvIdx)));
 
-        // (No shared key was registered; assignment to `getoriginalenv`
-        //  will reach __newindex on an absent key.)
+
+
 
         if (lua_getmetatable(L, LUA_GLOBALSINDEX))
         {
             const int mtIdx = lua_gettop(L);
             lua_setreadonly(L, mtIdx, false);
 
-            // Original __index value saved as upvalue; serve getoriginalenv first.
-            lua_getfield(L, mtIdx, ("__index")); // original __index
-            lua_pushvalue(L, getOriginalEnvIdx); // getoriginalenv
+
+            lua_getfield(L, mtIdx, ("__index"));
+            lua_pushvalue(L, getOriginalEnvIdx);
             lua_pushcclosure(
                 L,
                 [](lua_State* LS) -> int
@@ -3041,10 +3041,10 @@ void register_lib(lua_State* L)
             lua_setfield(L, mtIdx, ("__newindex"));
 
             lua_setreadonly(L, mtIdx, true);
-            lua_pop(L, 1); // metatable
+            lua_pop(L, 1);
         }
 
-        lua_pop(L, 1); // getoriginalenv pushed at start
+        lua_pop(L, 1);
     }
 
     Environment->make_global(L, ("getobjectreferences"), getobjectreferences, Miscellaneous::funcnameinc++);
@@ -3058,4 +3058,4 @@ void ResetLibraryState()
     g_originalEnvRef = LUA_NOREF;
     g_originalEnvGlobal = nullptr;
 }
-} // namespace Miscellaneous
+}

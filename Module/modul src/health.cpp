@@ -118,7 +118,7 @@ void WatchdogLoop()
         }
     }
 }
-} // namespace
+}
 
 const char* StateToString(State state)
 {
@@ -308,4 +308,4 @@ Snapshot Get()
     std::lock_guard<std::mutex> lock(manager.mutex);
     return manager.snapshot;
 }
-} // namespace Health
+}

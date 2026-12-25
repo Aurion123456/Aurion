@@ -78,9 +78,9 @@ bool ReadExecutableVersion(const wchar_t* path, std::string& outVersion, std::st
         return false;
     }
 
-    // Roblox stores the real four-part version in StringFileInfo. The numeric
-    // VS_FIXEDFILEINFO revision is 16-bit and truncates values like 7511602 to
-    // 40498, so prefer the string form (e.g. "0, 751, 0, 7511602").
+
+
+
     struct LangAndCodePage
     {
         WORD language;
@@ -158,8 +158,8 @@ Result BuildResult()
     std::string error;
     if (!ReadExecutableVersion(path, actual, error))
     {
-        // A missing version resource should not brick an otherwise working
-        // client, but surface it in the log and health snapshot.
+
+
         result.error = "version query failed: " + error;
         result.actualVersion = ModuleInfo::SupportedClientVersion;
         result.supported = true;
@@ -185,7 +185,7 @@ Result BuildResult()
     result.supported = false;
     return result;
 }
-} // namespace
+}
 
 const Result& Evaluate()
 {
@@ -232,4 +232,4 @@ const char* Describe(const Result& result)
         text = "unsupported (actual='" + result.actualVersion + "', expected='" + result.supportedVersion + "')";
     return text.c_str();
 }
-} // namespace VersionGuard
+}

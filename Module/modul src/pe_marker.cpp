@@ -19,4 +19,4 @@ const char* MarkerData()
 {
     return kOrionSectionMarker;
 }
-} // namespace PeMarker
+}

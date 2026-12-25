@@ -20,48 +20,48 @@ namespace
 {
 const char* kDrawFontMeta = "ShitaroDrawFont";
 
-// Register() permanently grows the shared atlas, so every added font costs
-// texture memory until the process ends. These caps keep one Lua script from
-// exhausting it: 16 fonts, 96 px, 8192 requested code points, and a 4096^2
-// pixel budget for the whole atlas (D3D11 allows 16384 per side; the budget is
-// deliberately conservative because the packer can be very tall).
+
+
+
+
+
 constexpr int kMaxRegisteredFonts = 16;
 constexpr std::size_t kMaxGlyphCodepoints = 8192;
 constexpr float kMaxPixelSize = 96.0f;
 constexpr float kMaxAtlasSide = 4096.0f;
 
-int g_registeredFonts = 0; // guarded by g_fontMutex
+int g_registeredFonts = 0;
 
-// ImFontConfig keeps the GlyphRanges pointer and Build() dereferences it again
-// on every rebuild, so the range arrays must outlive Register(). Bounded by
-// kMaxRegisteredFonts; inner vector buffers stay stable when the outer vector
-// grows.
+
+
+
+
 std::vector<std::vector<ImWchar>> g_glyphRangeStorage;
 
 void EnsureDrawFontMetatable(lua_State* L);
 
-// stb_truetype receives no length and trusts the sfnt table offsets, so first
-// reject anything that is not even a font container.
+
+
 bool LooksLikeFont(const void* data, std::size_t len)
 {
     if (!data || len < 12)
         return false;
     const unsigned char* p = static_cast<const unsigned char*>(data);
     const unsigned int tag = ((unsigned int)p[0] << 24) | ((unsigned int)p[1] << 16) | ((unsigned int)p[2] << 8) | p[3];
-    // TrueType, OpenType/CFF, 'true', font collection, 'typ1'.
+
     return tag == 0x00010000u || tag == 0x4F54544Fu || tag == 0x74727565u || tag == 0x74746366u || tag == 0x74797031u;
 }
 
-// Deliberately free of objects with destructors: MSVC refuses __try in a
-// function that needs unwinding (C2712). A corrupt TTF can make stb_truetype
-// read out of bounds, so the probe must fail closed instead of killing the
-// client.
+
+
+
+
 bool TryBuildProbe(ImFontAtlas& probe, void* data, std::size_t len, float pixelSize, const ImWchar* ranges)
 {
     bool valid = false;
     __try
     {
-        ImFontConfig cfg; // trivially destructible
+        ImFontConfig cfg;
         ImFont* font = probe.AddFontFromMemoryTTF(data, (int)len, pixelSize, &cfg, ranges);
         valid = font && probe.Build() && font->Glyphs.Size > 0 && probe.TexWidth > 0 && probe.TexHeight > 0 &&
                 (float)probe.TexHeight <= kMaxAtlasSide;
@@ -78,7 +78,7 @@ int L_DF_Gc(lua_State* L)
     DrawFontUdata* ud = ToDrawFont(L, 1);
     if (ud)
     {
-        // The atlas owns the ImFont; only the Lua handle dies here.
+
         ud->alive = false;
         ud->font = nullptr;
     }
@@ -108,15 +108,15 @@ int L_DF_GetTextBounds(lua_State* L)
 
     ImVec2 bounds(0.0f, 0.0f);
     {
-        // Shared: blocks only while another thread rebuilds the atlas, never
-        // while a frame is being rendered.
+
+
         std::shared_lock<std::shared_mutex> lock(g_fontMutex);
         if (ud->alive && ud->font && ud->font->IsLoaded())
             bounds = ud->font->CalcTextSizeA(size, FLT_MAX, 0.0f, text, text + textLen);
     }
 
-    // Calls back into Lua (Vector2.new); done after the lock is released so a
-    // hooked constructor cannot deadlock against the atlas lock.
+
+
     PushVector2(L, bounds.x, bounds.y);
     return 1;
 }
@@ -136,12 +136,12 @@ int L_DF_Index(lua_State* L)
     return 1;
 }
 
-// Reads `Glyphs` ({{number}}) into a zero-terminated ImWchar range list.
-// A two-element group is read as a (first, last) range - the shape every font
-// API uses - while longer groups are read as individual code points whose
-// adjacent values are coalesced into ranges. Code points above the BMP are
-// dropped: this build uses a 16-bit ImWchar (imconfig.h does not define
-// IMGUI_USE_WCHAR32).
+
+
+
+
+
+
 bool ParseGlyphRanges(lua_State* L, int tableIdx, std::vector<ImWchar>& out)
 {
     tableIdx = lua_absindex(L, tableIdx);
@@ -318,9 +318,9 @@ int L_DF_Register(lua_State* L)
         return 1;
     }
 
-    // Validate the TTF in a throwaway atlas first. Build() on the live atlas
-    // clears its texture data before packing, so a broken font there would
-    // wipe every existing font, not just the new one.
+
+
+
     float probeSurface = 0.0f;
     {
         ImFontAtlas probe;
@@ -373,8 +373,8 @@ int L_DF_Register(lua_State* L)
         const ImWchar* glyphRanges = nullptr;
         if (!ranges.empty())
         {
-            // Bounded even across failed Builds: entries are never removed
-            // because the atlas config may still reference them.
+
+
             if (g_glyphRangeStorage.size() >= (std::size_t)kMaxRegisteredFonts)
             {
                 IM_FREE(fontData);
@@ -393,15 +393,15 @@ int L_DF_Register(lua_State* L)
         }
         if (!io.Fonts->Build())
         {
-            // The font is already part of the atlas and cannot be removed; it
-            // stays inert. Never hand out a handle to it.
+
+
             lua_pushnil(L);
             return 1;
         }
         ++g_registeredFonts;
 
-        // Drop the cached font texture; the backend rebuilds it from the new
-        // atlas in ImGui_ImplDX11_NewFrame (see imgui_impl_dx11.cpp:604).
+
+
         if (io.BackendRendererUserData)
             ImGui_ImplDX11_InvalidateDeviceObjects();
     }
@@ -445,7 +445,7 @@ void EnsureDrawFontMetatable(lua_State* L)
 
     lua_pop(L, 1);
 }
-} // namespace
+}
 
 bool IsDrawFont(lua_State* L, int idx)
 {
@@ -490,4 +490,4 @@ ImFont* RegisterFontBytes(const char* data, size_t len, float pixelSize)
     return RegisterFontBytesImpl(data, len, pixelSize);
 }
 
-} // namespace Drawing
+}

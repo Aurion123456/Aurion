@@ -1,4 +1,4 @@
-// Application state, actions and input handling for the native Aurion V1 UI.
+
 #pragma once
 #include "theme.h"
 #include "gfx.h"
@@ -43,7 +43,7 @@ enum Act {
     ActVerTab, ActVerFilter, ActVerCheck, ActVerRefresh, ActVerKill, ActVerInput, ActVerDownload, ActVerPreset, ActVerSearch, ActVerGetIt,
     ActAccMulti, ActAccRefresh, ActAccAdd, ActAccSearch, ActAccFilter, ActAccSort, ActAccUse, ActAccRemove,
     ActPopupItem, ActAbout, ActDiscord,
-    // Loader integration
+
     ActLoaderProcess, ActLoaderInstance, ActLoaderRefresh,
     ActLoaderInject, ActLoaderInjectAt, ActLoaderPing, ActLoaderToggleAll, ActLoaderFollow, ActLoaderInsertRecent,
     ActRobloxDownload, ActRobloxLaunch, ActRobloxClose, ActRobloxDelete, ActScriptHub,
@@ -159,7 +159,7 @@ struct ThemeDef {
     unsigned accent = 0xF2F2F2;
     bool light = false;
     bool animated = true;
-    int cat = 0;   // 0 Normal, 1 Content Creator, 2 Misc
+    int cat = 0;
 };
 
 struct RecentItem {
@@ -175,48 +175,48 @@ struct AccountEntry {
 };
 
 struct App {
-    // ---- window ----
+
     HWND hwnd = nullptr;
     float winW = 1000.0f / Metrics::UiScale;
     float winH = 650.0f / Metrics::UiScale;
     float dpi = 96.0f;
     bool draggingEditor = false;
-    int appearanceFilter = 0;      // 0 All, 1 Normal, 2 Content Creator, 3 Misc, 4 Custom
+    int appearanceFilter = 0;
     std::wstring themeSearch;
-    int verSideSelItem = 0;        // 0 All launchers, 1 All versions, 2 Patched, 3 Not patched
+    int verSideSelItem = 0;
     bool verSideAllLaunchers = true;
     bool explorerSearchFocus = false;
     float editorFontSize = 14.0f;
 
-    // ---- navigation ----
+
     Page page = Page::Editor;
-    bool showHome = false;          // editor page is showing the Home tab instead of a script
+    bool showHome = false;
     std::vector<Tab> tabs;
     int activeTab = 0;
     bool restoringSession = false;
     int nextScriptNumber = 1;
 
-    // ---- shell ----
+
     bool showActivityBar = true;
     bool showExplorer = true;
     bool showStatusBar = false;
     std::vector<std::wstring> installedVersions;
 
-    // ---- explorer ----
+
     bool libOpen = false;
     bool scriptsOpen = false;
     bool workspaceOpen = false;
     bool autoOpen = false;
     std::wstring explorerSearch;
 
-    // ---- search / inputs ----
+
     std::wstring hubSearch;
     std::wstring settingsSearch;
     std::wstring versionsSearch;
     std::wstring versionsInput;
     std::wstring accountsSearch;
 
-    // ---- focus / input ----
+
     Focus focus = Focus::None;
     bool caretVisible = true;
     uint64_t caretResetTick = 0;
@@ -225,14 +225,14 @@ struct App {
     bool mouseDown = false;
     CursorKind cursor = CursorKind::Arrow;
 
-    // ---- frame hit data ----
+
     std::vector<Hit> hits;
     RectF lastHitRect{};
     std::vector<RectF> iBeamRects;
     std::vector<RectF> menuButtonRects;
     RectF snippetsButtonRect{};
-    RectF stageRect{};       // editor stage / welcome area
-    RectF editorArea{};      // text area inside editor
+    RectF stageRect{};
+    RectF editorArea{};
     RectF hubContentRect{};
     RectF settingsContentRect{};
     RectF accContentRect{};
@@ -250,18 +250,18 @@ struct App {
     std::wstring navTipText;
     float navTipY = 0.0f;
 
-    // ---- editor metrics (computed in render) ----
+
     float edLineH = 21.0f;
     float edCharW = 8.4f;
     float edTextX = 0.0f;
     float edTextTop = 0.0f;
     int edVisibleLines = 20;
 
-    // ---- home ----
+
     float welcomeScroll = 0.0f;
     std::vector<RecentItem> recent;
 
-    // ---- hub ----
+
     std::vector<HubScript> hub;
     std::mutex hubMutex;
     std::atomic<bool> hubLoaded{false};
@@ -277,16 +277,16 @@ struct App {
     std::condition_variable hubThumbCv;
     std::deque<HubThumbJob> hubThumbQueue;
     std::atomic<bool> hubThumbStop{false};
-    int hubSource = 1;             // 0 Saved, 1 Rscripts, 2 ScriptBlox, 3 RobloxScripts, 4 HaxHell
+    int hubSource = 1;
     bool hubVerifiedOnly = false;
     bool hubNoKey = false;
     bool hubNotPatched = false;
-    int hubSort = 0;               // 0 Latest, 1 Views, 2 Likes
+    int hubSort = 0;
     bool hubFeaturedOpen = true;
     float hubScroll = 0.0f;
-    // Cached catalog view. Refiltering/sorting 10k ScriptBlox entries every
-    // frame made scrolling stutter while the background prefetch merged pages;
-    // the cache only rebuilds when the catalog or a view input changes.
+
+
+
     uint64_t hubCatalogVersion = 0;
     uint64_t hubCountsVersion = ~0ULL;
     int hubSourceCounts[5] = {};
@@ -299,13 +299,13 @@ struct App {
     std::vector<int> hubFeaturedCache;
     std::vector<int> hubRestCache;
 
-    // ---- versions ----
-    int verTab = 0;                // 0 Versions, 1 Launchers
-    int verSideSel = 0;            // index of highlighted sidebar item
+
+    int verTab = 0;
+    int verSideSel = 0;
     bool verRunning = false;
     bool verLatest = false;
 
-    // ---- accounts ----
+
     int accFilter = 0;
     int accSort = 0;
     bool multiInstance = false;
@@ -313,9 +313,9 @@ struct App {
     std::wstring activeAccount;
     int accNextNumber = 1;
 
-    // ---- settings ----
+
     std::vector<SetCategory> categories;
-    std::vector<SetRow> settingsRows;   // currently displayed rows
+    std::vector<SetRow> settingsRows;
     std::unordered_map<std::wstring, bool> toggles;
     std::unordered_map<std::wstring, int> numbers;
     std::unordered_map<std::wstring, RectF> sliderTracks;
@@ -325,12 +325,12 @@ struct App {
     std::wstring editorFont = L"IBM Plex Mono";
     std::wstring selectedTheme = L"Aurion V1";
     float settingsScroll = 0.0f;
-    bool settingsBack = false;          // search results active
+    bool settingsBack = false;
     std::wstring dragSliderId;
     RectF dragTrack{};
     std::vector<ThemeDef> themes;
 
-    // ---- popups ----
+
     int openMenu = -1;
     int popupSel = -1;
     std::vector<MenuEntry> popup;
@@ -339,25 +339,25 @@ struct App {
     RectF snippetsRect{};
     std::vector<SnippetDef> snippets;
 
-    // ---- toast ----
+
     std::wstring toastText;
     uint64_t toastUntil = 0;
 
-    // ---- loader backend ----
+
     struct LoaderShared {
         LogSink log;
         std::atomic<bool> busy{false};
-        std::atomic<int> busyKind{0};         // 0 none, 1 inject, 2 execute, 3 ping, 4 legacy, 5 staging, 6 cleaning, 7 roblox download, 8 roblox extract, 9 roblox delete
-        std::atomic<int> lastInjectState{-1}; // -1 none, 0 failed, 1 ok
-        std::atomic<bool> robloxInstalled{false}; // cached RobloxPlayerBeta.exe detection for the Download/Delete chip
+        std::atomic<int> busyKind{0};
+        std::atomic<int> lastInjectState{-1};
+        std::atomic<bool> robloxInstalled{false};
         std::mutex messageMutex;
         std::string lastInjectMessage;
-        std::atomic<int> avExcludeState{0}; // 0 idle, 1 running, 2 ok, 3 failed
+        std::atomic<int> avExcludeState{0};
         std::mutex avMutex;
         std::string avExcludeMessage;
-        // Background enumeration handoff: the refresh worker stores fresh
-        // process/instance/install snapshots here; the UI thread applies
-        // them in PollLoader instead of scanning on the message loop.
+
+
+
         std::atomic<bool> refreshRunning{false};
         std::atomic<uint64_t> refreshGeneration{0};
         std::atomic<ULONGLONG> refreshStartedTick{0};
@@ -395,7 +395,7 @@ struct App {
     uint64_t lastProcessClickTick = 0;
     int lastProcessClickArg = -1;
 
-    // ---- loader panel geometry (computed in render) ----
+
     bool showConsole = true;
     std::wstring consoleFilter;
     float consoleScroll = 0.0f;
@@ -405,32 +405,32 @@ struct App {
     RectF sidebarScrollArea{};
     RectF consoleArea{};
 
-    // ---- startup notice (join Discord) ----
+
     bool startupPopup = true;
     uint64_t startupCopiedUntil = 0;
 
-    // ---- startup animation / background animation ----
+
     uint64_t startupAnimStart = 0;
     bool startupAnimDone = false;
     uint64_t backgroundAnimStart = 0;
     bool noelTheme = false;
-    bool forceQuit = false;          // tray Exit bypasses the tray-hide close path
+    bool forceQuit = false;
 
-    // ---- settings / explorer helpers ----
-    std::vector<std::wstring> explorerFiles; // paths in display order for ActExplorerFile
+
+    std::vector<std::wstring> explorerFiles;
     bool avExcludeBusy = false;
     int avExcludeSeen = 0;
 
-    // ---- unsaved-changes modal ----
+
     enum class ConfirmKind { None, OpenFile, ClearScript, CloseTab, CloseAll, CloseApp };
     ConfirmKind confirmKind = ConfirmKind::None;
     int confirmArg = -1;
 
-    // ---- lifecycle ----
+
     void Init(HWND h);
     void Invalidate();
 
-    // ---- loader backend (loader.cpp) ----
+
     void LoaderInit(HWND h);
     void LoaderShutdown();
     void PollLoader();
@@ -469,7 +469,7 @@ struct App {
     bool AnyDirty() const;
     void ClearActiveScript();
     void PromptConfirm(ConfirmKind kind, int arg);
-    void ResolveConfirm(int choice); // 0 cancel, 1 discard, 2 save
+    void ResolveConfirm(int choice);
     void CloseTabNow(int index);
     void CloseAllNow();
     void SaveTabSession();
@@ -481,7 +481,7 @@ struct App {
     void CopyOutput();
     void AddRecentForPath(const std::wstring& title, const std::wstring& path);
 
-    // ---- loader UI (ui_shell.cpp) ----
+
     void RenderConsole(Gfx& g);
     void RenderConfirmModal(Gfx& g);
     void RenderStartupPopup(Gfx& g);
@@ -496,7 +496,7 @@ struct App {
     void ApplyLanguageConfig();
     void ApplyStartWithWindows(bool enabled);
 
-    // ---- helpers ----
+
     Tab& ActiveTab() { return tabs[activeTab]; }
     const Tab& ActiveTab() const { return tabs[activeTab]; }
     bool ActiveIsScript() const {
@@ -525,7 +525,7 @@ struct App {
     void ResetCaretBlink();
     std::vector<MenuEntry> BuildMenu(int index) const;
 
-    // ---- rendering (ui_shell.cpp / ui_home.cpp / ui_pages.cpp) ----
+
     void Render(Gfx& g);
     void RenderTitleBar(Gfx& g);
     void RenderActivityBar(Gfx& g);
@@ -544,7 +544,7 @@ struct App {
     void RenderToast(Gfx& g);
     void RenderBackground(Gfx& g);
 
-    // ---- input ----
+
     void OnMouseMove(float x, float y);
     void OnMouseDown(float x, float y);
     void OnMouseUp();
@@ -555,14 +555,14 @@ struct App {
     void UpdateCursor();
     void SetFocus(Focus f);
 
-    // ---- actions ----
+
     void Do(int action, int arg);
     void ResizeWindowDip(float dipW, float dipH);
     void GoPage(Page p);
     void OpenMenu(int index);
     void ClosePopups();
 
-    // ---- editor ----
+
     void NewScript(const std::wstring& title = L"", const std::wstring& content = L"", const std::wstring& path = L"");
     void OpenLibraryItem(int index);
     void OpenFileDialog();

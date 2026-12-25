@@ -80,7 +80,7 @@ bool WriteHandle(HANDLE file, const std::string& content)
     return WriteFile(file, content.data(), static_cast<DWORD>(content.size()), &written, nullptr) &&
            written == static_cast<DWORD>(content.size()) && FlushFileBuffers(file);
 }
-} // namespace
+}
 
 bool ApplyCurrentUserOnlyAcl(const std::filesystem::path& path)
 {
@@ -168,4 +168,4 @@ bool WritePrivateFileAtomic(const std::filesystem::path& finalPath, const std::s
     }
     return true;
 }
-} // namespace SecureFile
+}

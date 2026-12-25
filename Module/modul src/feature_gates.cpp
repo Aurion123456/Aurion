@@ -39,8 +39,8 @@ bool MarkerPresent(const wchar_t* name)
     return attrs != INVALID_FILE_ATTRIBUTES;
 }
 
-// One cached marker poll: present is refreshed at most every 500 ms, and only
-// the caller that claims the tick slot pays the GetFileAttributes call.
+
+
 struct PolledMarker
 {
     std::atomic<bool> present{false};
@@ -132,7 +132,7 @@ void SetMarkerPresent(const wchar_t* name, bool present)
     if (file != INVALID_HANDLE_VALUE)
         CloseHandle(file);
 }
-} // namespace
+}
 
 bool OthEnabled()
 {
@@ -231,4 +231,4 @@ void SetFpsOverlayEnabled(bool enabled)
     SetMarkerPresent(L"fps-overlay.on", enabled);
     UpdatePolledMarker(FpsOverlayMarker(), enabled);
 }
-} // namespace FeatureGates
+}

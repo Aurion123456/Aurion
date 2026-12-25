@@ -1,5 +1,5 @@
-// Aurion V1 UI — native Win32 entry point.
-// Borderless per-monitor-DPI window hosting the Direct2D App renderer.
+
+
 #include "app.h"
 #include <windows.h>
 #include <windowsx.h>
@@ -34,7 +34,7 @@ HICON g_icon = nullptr;
 
 float PxToDip(int px, float dpi) { return static_cast<float>(px) * 96.0f / dpi; }
 
-// Client pixel coordinates -> device-independent pixels (keeps sub-DIP precision on fractional scaling).
+
 void ClientPointDipF(LPARAM lParam, float& x, float& y) {
     POINT p{ GET_X_LPARAM(lParam), GET_Y_LPARAM(lParam) };
     x = PxToDip(p.x, g_app.dpi);
@@ -50,7 +50,7 @@ float DistSeg(float px, float py, float ax, float ay, float bx, float by) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
-// Paints the Aurion V1 mark into a 32bpp DIB so the taskbar and Alt-Tab get a real icon.
+
 HICON CreateAurionIcon(int size) {
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
@@ -132,7 +132,7 @@ LRESULT HitTestNc(HWND hwnd, LPARAM lParam) {
         if (bottom) return HTBOTTOM;
     }
 
-    // Title bar: interactive controls stay client hits, everything else drags.
+
     if (my >= 0.0f && my < Metrics::TitleH) {
         if (g_app.HitAt(mx, my) >= 0) return HTCLIENT;
         return HTCAPTION;
@@ -188,7 +188,7 @@ LRESULT OnPaint(HWND hwnd) {
 LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     switch (msg) {
     case WM_NCCREATE:
-        // Let DefWindowProc initialize the window text and other non-client state.
+
         return DefWindowProcW(hwnd, msg, wParam, lParam);
 
     case WM_NCCALCSIZE:
@@ -288,8 +288,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         return 0;
 
     case WM_NCLBUTTONDBLCLK:
-        // Borderless caption hit-tests as HTCAPTION; make the OS caption
-        // double-click reliably toggle maximize/restore.
+
+
         if (wParam == HTCAPTION) {
             ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
             return 0;
@@ -299,8 +299,8 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     case WM_LBUTTONDBLCLK: {
         float x, y;
         ClientPointDipF(lParam, x, y);
-        // Empty titlebar area toggles maximize; controls/tabs/content keep
-        // their click behaviour and must never trigger a caption gesture.
+
+
         if (y >= 0.0f && y < Metrics::TitleH) {
             if (g_app.HitAt(x, y) < 0)
                 ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE);
@@ -340,7 +340,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     }
 
     case WM_SYSKEYDOWN: {
-        // Alt+F4 still closes; swallow F10/Alt menu activation on a caption-less window.
+
         if (wParam == VK_F4) return DefWindowProcW(hwnd, msg, wParam, lParam);
         return 0;
     }
@@ -371,7 +371,7 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
     return DefWindowProcW(hwnd, msg, wParam, lParam);
 }
 
-} // namespace
+}
 
 int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -390,7 +390,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     wc.hIconSm = g_icon;
     if (!RegisterClassExW(&wc)) return 1;
 
-    // Initial logical size, clamped to the primary work area (accounting for DPI).
+
     HDC sdc = GetDC(nullptr);
     float dpi = static_cast<float>(GetDeviceCaps(sdc, LOGPIXELSX));
     ReleaseDC(nullptr, sdc);
@@ -406,8 +406,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     int py = work.top + ((work.bottom - work.top) - pxH) / 2;
 
     DWORD style = WS_POPUP | WS_THICKFRAME | WS_MINIMIZEBOX | WS_MAXIMIZEBOX | WS_SYSMENU | WS_CLIPCHILDREN;
-    // WS_EX_LAYERED lets Gfx::End present the frame through UpdateLayeredWindow
-    // at kWindowOpacity, so the desktop shows through the dark shell.
+
+
     HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"Aurion V1", style,
                                 px, py, pxW, pxH, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 2;

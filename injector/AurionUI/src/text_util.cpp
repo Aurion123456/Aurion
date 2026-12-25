@@ -24,8 +24,8 @@ std::wstring WideFromUtf8(const std::string& utf8)
                                      nullptr, 0);
     if (needed <= 0)
     {
-        // Clipboard paste or a renamed file can carry non-UTF-8 bytes; fall back
-        // to the ANSI code page instead of dropping the path.
+
+
         needed = MultiByteToWideChar(CP_ACP, 0, utf8.data(), static_cast<int>(utf8.size()), nullptr, 0);
         if (needed <= 0)
             return {};

@@ -61,7 +61,7 @@ struct ScopedPerfTimer
             LOGF("Perf", "%s took %lldms", label, static_cast<long long>(ms));
     }
 };
-} // namespace
+}
 
 static LuaTable* RenvCache = nullptr;
 static lua_State* RenvCacheState = nullptr;
@@ -90,7 +90,7 @@ __forceinline bool CheckMemory(uintptr_t address)
 
     return true;
 }
-} // namespace HelperFuncs
+}
 
 namespace Script
 {
@@ -212,7 +212,7 @@ inline bool CheckMemory(uintptr_t address)
 
     return true;
 }
-} // namespace Util
+}
 
 namespace
 {
@@ -403,7 +403,7 @@ std::uintptr_t& LearnedOffset(bool moduleScript)
 
     return moduleScript ? moduleScriptOffset : localScriptOffset;
 }
-} // namespace
+}
 
 static bool FetchBytecodeWithRaw(std::uintptr_t script, bool moduleScript, std::string& out, std::string* outEncoded)
 {
@@ -536,10 +536,10 @@ int getscriptbytecode(lua_State* L)
         return 1;
     }
 
-    // Present the genuine client chunk unchanged (real version byte and any
-    // client trailer intact): consumers such as sUNC validate the header
-    // against the running client, and loadstring reloads genuine chunks
-    // through the native loader fallback. No version-byte spoofing.
+
+
+
+
 
     lua_pushlstring(L, bytecode.data(), bytecode.size());
     return 1;
@@ -661,11 +661,11 @@ int getloadedmodules(lua_State* L)
                       auto* c = static_cast<GCOContext*>(ctx);
                       auto* cL = c->pLua;
 
-                      // No isdead filter: the raised GCthreshold above freezes
-                      // sweeping during the walk, visitpage already skips freed
-                      // (LUA_TNIL) blocks, and an otherwhite-but-unswept closure
-                      // is still a valid loaded module. Filtering it made the
-                      // result depend on how far marking had progressed.
+
+
+
+
+
                       if (pGcObj->gch.tt == LUA_TUSERDATA)
                       {
                           cL->top->value.gc = pGcObj;
@@ -756,10 +756,10 @@ int getloadedmodules(lua_State* L)
                       return false;
                   });
 
-    // Visit order is newest page first (pages prepend), so the result reads
-    // newest-module first and later loads displace earlier ones at the
-    // front. Reverse to load order: earliest-loaded modules stay at the
-    // front no matter what loads afterwards.
+
+
+
+
     for (int lo = 1, hi = gcCtx.itemsFound; lo < hi; ++lo, --hi)
     {
         lua_rawgeti(L, -1, lo);
@@ -772,11 +772,11 @@ int getloadedmodules(lua_State* L)
     if (includeCore)
         AppendCoreScripts(L, 1, gcCtx.itemsFound);
 
-    // Re-verify at return time: while a place is still streaming in, an
-    // Instance can be freed and its memory reused between the walk above
-    // and the caller reading the result (the same hazard getscripts guards
-    // against). Drop entries that no longer read back as a loaded
-    // ModuleScript instead of handing the caller a stale userdata.
+
+
+
+
+
     {
         const int resultIdx = lua_gettop(L);
         const int count = static_cast<int>(lua_objlen(L, resultIdx));
@@ -928,12 +928,12 @@ __forceinline int getscripts(lua_State* L)
                   });
     L->global->GCthreshold = ullOldThreshold;
 
-    // The GC walk only sees instances that still have a Lua userdata alive. A
-    // script that errors removes its running thread, and once nothing else
-    // holds the wrapper the instance drops out of the walk even though it is
-    // still in the DataModel. Walk the DataModel as well so getscripts() lists
-    // every script the game can see, not just the ones a live thread keeps
-    // rooted. Identity is the instance address, so nothing is returned twice.
+
+
+
+
+
+
     {
         std::unordered_set<uintptr_t> seen;
         seen.reserve(static_cast<size_t>(Context.n) + 64);
@@ -999,10 +999,10 @@ __forceinline int getscripts(lua_State* L)
         lua_settop(L, top);
     }
 
-    // Re-verify every entry at return time: an instance collected during
-    // the walks can have its memory reused by an unrelated Instance
-    // subclass, and the stale wrapper would then hand callers a
-    // non-script. Drop entries whose class no longer reads as a script.
+
+
+
+
     {
         const int top = lua_gettop(L);
         int kept = 0;
@@ -1107,8 +1107,8 @@ inline void PushGCObjectRaw(lua_State* L, GCObject* gcObj, int tt)
     incr_top(L);
 }
 
-// Collects matching GC objects into a C++ vector instead of building a full
-// Lua table (avoids rawseti/rawgeti overhead for every candidate).
+
+
 std::vector<GCObject*> CollectGCObjectsOfType(lua_State* L, int targetType)
 {
     lua_rawcheckstack(L, 4);
@@ -1138,13 +1138,13 @@ std::vector<GCObject*> CollectGCObjectsOfType(lua_State* L, int targetType)
     return objects;
 }
 
-// Snapshot grace for getgc: the result table is weak (kvs), so the next GC
-// atomic nils entries whose objects died, and table.find stops at the first
-// nil. Entries can therefore hole out ahead of live ones in the window
-// between getgc returning and the caller searching the result. Keep the GC
-// threshold raised through the walk and for a short grace after return
-// (150ms, capped at 1s of continuous pause); a watchdog thread restores the
-// saved threshold when the grace expires.
+
+
+
+
+
+
+
 static std::mutex gcPauseMutex;
 static std::condition_variable gcPauseCv;
 static bool gcPauseActive = false;
@@ -1159,9 +1159,9 @@ static std::atomic<bool> gcWatchdogRunning{false};
 static void gcPauseWatchdog()
 {
     gcWatchdogRunning.store(true);
-    // Sleep on the condition variable instead of polling every 2ms: idle
-    // indefinitely until gcPauseBegin signals, otherwise until the current
-    // grace deadline (recomputed whenever gcPauseExtend moves it).
+
+
+
     std::unique_lock<std::mutex> lock(gcPauseMutex);
     for (;;)
     {
@@ -1236,13 +1236,13 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
     lua_rawcheckstack(L, 4);
     luaC_threadbarrier(L);
 
-    // Live-first insertion for direct getgc calls: compute the reachable set
-    // with a read-only traversal from GC roots (mirroring lgc.cpp marking
-    // edges, weak tables treated as strong). The GC is not advanced, stepped
-    // or swept here. Candidates are collected during the walk and inserted
-    // live-first, then all remaining candidates appended as fallback, so
-    // weak-held objects stay present while strongly reachable entries sit
-    // ahead of any entry the next atomic can nil into a hole.
+
+
+
+
+
+
+
     std::unordered_set<GCObject*> liveSet;
     if (liveFirst)
     {
@@ -1343,8 +1343,8 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
             markRoot(reinterpret_cast<GCObject*>(g->builtinPcall));
         if (g->builtinXpcall)
             markRoot(reinterpret_cast<GCObject*>(g->builtinXpcall));
-        // String table root intentionally skipped: strings are leaf objects
-        // that getgc never returns, and they have no edges to wanted types.
+
+
         {
             int guard = 0;
             for (UpVal* uv = g->uvhead.u.open.next; uv && uv != &g->uvhead && guard++ < 100000; uv = uv->u.open.next)
@@ -1618,8 +1618,8 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
 
     gcPauseBegin(L->global);
 
-    // Page lists are mutated by allocations on other threads while walking,
-    // so repeat until a pass finds nothing new (bounded).
+
+
     std::unordered_set<GCObject*> seen;
     GCContext.seen = &seen;
     const auto visitOnce = [&]()
@@ -1631,11 +1631,11 @@ void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
                 const auto context = static_cast<GCOContext*>(ctx);
                 const auto luaThread = context->luaThread;
 
-                // No isdead filter: a just-allocated object can carry the
-                // other white bit mid-cycle and look dead until marking
-                // reaches it, yet its block is still valid (freed blocks
-                // already read LUA_TNIL in visitpage, and the raised
-                // GCthreshold above stops any sweep during the walk).
+
+
+
+
+
                 const auto gcObjectType = gcObj->gch.tt;
                 if (gcObjectType == LUA_TFUNCTION ||
                     (context->includeTables && (gcObjectType == LUA_TTABLE || gcObjectType == LUA_TTHREAD ||
@@ -1755,9 +1755,9 @@ static LuaTable* SafeGetClosureEnv(const Closure* fn) noexcept
 
 static int PushCallingScript(lua_State* L, lua_State* Source)
 {
-    // A stale or reused CallInfo can carry a non-stack func slot;
-    // ttisfunction(Frame->func) would dereference it. Bound the walk to
-    // this thread's own ci array and stack allocation first.
+
+
+
     if (!Source || !Source->base_ci || !Source->end_ci || Source->ci < Source->base_ci || Source->ci >= Source->end_ci)
     {
         lua_pushnil(L);
@@ -1769,7 +1769,7 @@ static int PushCallingScript(lua_State* L, lua_State* Source)
 
     for (CallInfo* Frame = Source->ci; Frame >= Source->base_ci; --Frame)
     {
-        // The base frame carries no function; ttisfunction dereferences it.
+
         if (!Frame->func || Frame->func < stackLo || Frame->func >= stackHi || !ttisfunction(Frame->func))
             continue;
 
@@ -1794,15 +1794,15 @@ static int PushCallingScript(lua_State* L, lua_State* Source)
 
 int getcallingscript(lua_State* L)
 {
-    // OTH hook callbacks execute on an isolated lua_State; stack queries are
-    // documented to observe the original calling thread instead.
+
+
     lua_State* Source = Oth::GetOriginalThread(L);
     return PushCallingScript(L, Source ? Source : L);
 }
 
-// The client frees a thread's extra space once the script thread finishes, so a
-// finished thread can still carry a Script pointer that belongs to a different
-// script. A thread only belongs to `script` when its environment names it too.
+
+
+
 static bool ThreadEnvironmentNamesScript(lua_State* L, lua_State* thread, std::uintptr_t script)
 {
     if (!thread || !thread->gt || thread->gt->tt != LUA_TTABLE)
@@ -1829,10 +1829,10 @@ static lua_State* FindScriptThread(lua_State* L, std::uintptr_t script)
     if (!L || !L->global || !script)
         return nullptr;
 
-    // Prefer live threads, and a thread whose env names the script over raw
-    // pointer matches. Dead threads are only a last resort: LocalScripts like
-    // RbxCharacterSounds leave many finished coroutines behind and may have no
-    // live one, but Animate has a live thread that must win over dead ones.
+
+
+
+
     lua_State* fallbackLive = nullptr;
     lua_State* fallbackDead = nullptr;
     lua_State* fallbackDeadEnv = nullptr;
@@ -1865,7 +1865,7 @@ static lua_State* FindScriptThread(lua_State* L, std::uintptr_t script)
             if (thread->global->mainthread != L->global->mainthread)
                 continue;
 
-            // Rank live threads ahead of finished/errored coroutines.
+
             const int coStatus = lua_costatus(L, thread);
             const bool dead = (coStatus == LUA_COFIN || coStatus == LUA_COERR);
             const bool envNames = ThreadEnvironmentNamesScript(L, thread, script);
@@ -1996,8 +1996,8 @@ int checkcaller(lua_State* L)
     }
     if (Caller && Caller->userdata)
     {
-        // A live game script owns this thread. Its capability word can still
-        // read as MaxCapabilities after an identity test, so ownership wins.
+
+
         if (!Caller->userdata->Script.expired())
         {
             lua_pushboolean(L, false);
@@ -2099,9 +2099,9 @@ int getscriptclosure(lua_State* L)
         return 1;
     }
 
-    // 0.751.0.7511605's LuaVMLoad expects the 8-byte plain marker followed by
-    // the raw decoded Luau bytecode. The compare target moved in .rdata from
-    // 0x6BC2388 to 0x6BC23F0 (+0x68); the old address now contains zeros.
+
+
+
     const uint64_t magic = *reinterpret_cast<const uint64_t*>(REBASE(0x6BC23F0));
     std::string payload;
     payload.resize(sizeof(magic) + decoded.size());
@@ -2282,7 +2282,7 @@ int getallthreads(lua_State* L)
     if (!g)
         return 1;
 
-    // Walk all GC pages and collect reachable threads
+
     const auto oldGCThreshold = g->GCthreshold;
     g->GCthreshold = SIZE_MAX;
 
@@ -2367,7 +2367,7 @@ inline uint64_t o1(uint64_t w)
 {
     return rotr64(w, 19) ^ rotr64(w, 61) ^ (w >> 6);
 }
-} // namespace shaiscute
+}
 
 inline std::string shatobyfron(const std::string& msg)
 {
@@ -2455,7 +2455,7 @@ int getscripthash(lua_State* L)
 
     std::string rawData;
 
-    // Check if script has bytecode in engine
+
     std::string bytecode;
     bool hasBytecode = false;
     try
@@ -2473,7 +2473,7 @@ int getscripthash(lua_State* L)
     }
     else
     {
-        // Check if Source property is set and non-empty (for cloned/in-memory scripts)
+
         lua_getfield(L, 1, "Source");
         if (lua_isstring(L, -1))
         {
@@ -2487,7 +2487,7 @@ int getscripthash(lua_State* L)
         lua_pop(L, 1);
     }
 
-    // If no bytecode and no source, return nil (per UNC standard)
+
     if (rawData.empty())
     {
         lua_pushnil(L);
@@ -2499,8 +2499,8 @@ int getscripthash(lua_State* L)
     return 1;
 }
 
-// find the coroutine belonging to `script` and push its globals table —
-// that table is the environment the module actually runs with
+
+
 static bool PushThreadEnvForScript(lua_State* L, std::uintptr_t script)
 {
     lua_State* thread = FindScriptThread(L, script);
@@ -2515,9 +2515,9 @@ static bool PushThreadEnvForScript(lua_State* L, std::uintptr_t script)
     return true;
 }
 
-// every closure the module body creates carries the module's env — pull a
-// Lua closure out of require()'s return value (function or export table)
-// and getfenv it. C closures are skipped: theirs point at foreign envs.
+
+
+
 static bool PushEnvFromExport(lua_State* L, int idx, int depth)
 {
     if (idx < 0)
@@ -2547,8 +2547,8 @@ static bool PushEnvFromExport(lua_State* L, int idx, int depth)
             lua_getfenv(L, -1);
             if (lua_istable(L, -1))
             {
-                lua_remove(L, -2); // drop the closure
-                lua_remove(L, -2); // drop the key
+                lua_remove(L, -2);
+                lua_remove(L, -2);
                 return true;
             }
             lua_pop(L, 1);
@@ -2557,8 +2557,8 @@ static bool PushEnvFromExport(lua_State* L, int idx, int depth)
         {
             if (PushEnvFromExport(L, -1, depth - 1))
             {
-                lua_remove(L, -2); // drop the nested table
-                lua_remove(L, -2); // drop the key
+                lua_remove(L, -2);
+                lua_remove(L, -2);
                 return true;
             }
         }
@@ -2597,25 +2597,25 @@ int getmenv(lua_State* L)
 
     const std::uintptr_t script = reinterpret_cast<std::uintptr_t>(*userdata);
 
-    // 1) the module already ran — its coroutine still owns the real env
+
     if (PushThreadEnvForScript(L, script))
         return 1;
 
-    // 2) load it (require caches, so this only runs the body once)
+
     lua_getglobal(L, "require");
     if (lua_isfunction(L, -1))
     {
         lua_pushvalue(L, 1);
         if (lua_pcall(L, 1, 1, 0) == 0)
         {
-            // it just executed — its coroutine env is alive right now
+
             if (PushThreadEnvForScript(L, script))
             {
                 lua_remove(L, -2);
                 return 1;
             }
 
-            // otherwise recover the env from a closure it returned
+
             if (PushEnvFromExport(L, -1, 4))
             {
                 lua_remove(L, -2);
@@ -2634,8 +2634,8 @@ int getmenv(lua_State* L)
         lua_pop(L, 1);
     }
 
-    // 3) last resort: env of the freshly loaded main chunk — a sandbox
-    //    table that still proxies reads to the real globals, has `script`
+
+
     lua_pushcclosure(L, getscriptclosure, nullptr, 0);
     lua_pushvalue(L, 1);
     if (lua_pcall(L, 1, 1, 0) == 0)
@@ -2797,7 +2797,7 @@ inline bool tableHasValues(lua_State* L, int tableIndex, int valuesIndex)
         lua_pop(L, 1);
         if (!found)
         {
-            lua_pop(L, 1); // pop key
+            lua_pop(L, 1);
             return false;
         }
     }
@@ -2866,7 +2866,7 @@ inline bool tableHasKeyTypes(lua_State* L, int tableIndex, int typesIndex)
         lua_pushvalue(L, -2);
         lua_rawget(L, tableIndex);
 
-        // Stack: option key, option type string, value read from candidate.
+
         if (lua_isstring(L, -2))
         {
             const char* wanted = lua_tostring(L, -2);
@@ -2936,7 +2936,7 @@ inline bool functionHasConstants(lua_State* L, Closure* cl, int constantsIndex)
             for (int i = 0; i < sizek; ++i)
             {
                 const TValue* kv = &k[i];
-                // debug.getconstants masks function/table constants as nil.
+
                 if (kv->tt == LUA_TFUNCTION || kv->tt == LUA_TTABLE)
                     continue;
                 if (tvalue_equal_fast(kv, wanted))
@@ -2949,7 +2949,7 @@ inline bool functionHasConstants(lua_State* L, Closure* cl, int constantsIndex)
         lua_pop(L, 1);
         if (!found)
         {
-            lua_pop(L, 1); // pop key
+            lua_pop(L, 1);
             return false;
         }
     }
@@ -2989,13 +2989,13 @@ inline bool functionHasUpvalues(lua_State* L, Closure* cl, int upvaluesIndex)
         lua_pop(L, 1);
         if (!found)
         {
-            lua_pop(L, 1); // pop key
+            lua_pop(L, 1);
             return false;
         }
     }
     return true;
 }
-} // namespace FilterGCUtils
+}
 
 inline int filtergc(lua_State* L)
 {
@@ -3193,7 +3193,7 @@ inline int filtergc(lua_State* L)
             }
             lua_pop(L, 1);
 
-            // Keep string/table options pinned on stack until after the loop.
+
             lua_getfield(L, filterOptions, "Name");
             if (!lua_isnil(L, -1))
                 requiredName = lua_tostring(L, -1);
@@ -3531,17 +3531,17 @@ int isexecutorthread(lua_State* L)
     return 1;
 }
 
-// iscorescript(value)
-//
-// Accepts a script Instance (or a thread, resolved to its script) and
-// reports whether it belongs to Roblox's CoreScripts by walking the
-// instance's full name. Core scripts live under CoreGui / CorePackages, so
-// a prefix test is enough and avoids a costly ancestry walk per call.
+
+
+
+
+
+
 int iscorescript(lua_State* L)
 {
     luaL_checkany(L, 1);
 
-    // Resolve a thread to the script that owns it.
+
     if (lua_isthread(L, 1))
     {
         getscriptthread(L);
@@ -3574,7 +3574,7 @@ int iscorescript(lua_State* L)
         return 1;
     }
 
-    // Descends from CoreGui / CorePackages?
+
     bool core = false;
     lua_getfield(L, 1, ("Parent"));
     int depth = 0;
@@ -3592,9 +3592,9 @@ int iscorescript(lua_State* L)
         if (lua_isstring(L, -1))
         {
             const char* name = lua_tostring(L, -1);
-            // A user-created script parented straight to CoreGui is not a core
-            // script. Roblox's own modules live below CoreGui.RobloxGui or in
-            // CorePackages, so only those containers qualify.
+
+
+
             if (!strcmp(name, ("CorePackages")) || !strcmp(name, ("RobloxGui")))
             {
                 core = true;
@@ -3682,4 +3682,4 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("disassemble"), disassemble, Script::funcnameinc++);
     Environment->make_global(L, ("getallthreads"), getallthreads, Script::funcnameinc++);
 }
-} // namespace Script
+}

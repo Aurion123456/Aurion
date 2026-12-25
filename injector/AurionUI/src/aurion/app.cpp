@@ -74,7 +74,7 @@ SetRow Sld(std::wstring id, std::wstring label, std::wstring desc, int lo, int h
     SetRow r; r.id = std::move(id); r.label = std::move(label); r.desc = std::move(desc);
     r.type = SetType::Slider; r.minV = lo; r.maxV = hi; r.step = step; r.suffix = std::move(suffix);
     r.step = step; r.minV = lo; r.maxV = hi;
-    r.key = std::to_wstring(def); // default stored temporarily
+    r.key = std::to_wstring(def);
     return r;
 }
 SetRow Chc(std::wstring id, std::wstring label, std::wstring desc, std::vector<std::wstring> choices, int def) {
@@ -177,7 +177,7 @@ std::wstring GetClipboardText(HWND hwnd) {
     return out;
 }
 
-// ---------- editor selection helpers ----------
+
 
 void NormalizeSel(const Tab& t, int& sl, int& sc, int& el, int& ec) {
     sl = t.anchorLine; sc = t.anchorCol; el = t.caretLine; ec = t.caretCol;
@@ -226,14 +226,14 @@ const LibraryDef kLibrary[] = {
 
 void BuildMenus(App& a, int index, std::vector<MenuEntry>& m);
 
-} // namespace
+}
 
 const wchar_t* const kLibraryNames[4] = { L"Infinite Yield", L"Dex Explorer", L"SimpleSpy", L"Hydroxide" };
 bool ContainsStr(const std::wstring& hay, const std::wstring& needle) { return ContainsI(hay, needle); }
 
-// =====================================================================
-// Init
-// =====================================================================
+
+
+
 
 void App::Init(HWND h) {
     hwnd = h;
@@ -339,10 +339,10 @@ void App::Init(HWND h) {
 
     for (auto& c : categories) StoreDefaults(*this, c.rows);
 
-    // Appearance sub-tabs defaults
+
     for (const wchar_t* t : { L"Background", L"Effects", L"Music" }) StoreDefaults(*this, AppearanceRows(t));
 
-    // ---- themes ----
+
     themes = {
         { L"Aurion V1",        0x1E1E1E, 0x262626, 0x1A1A1A, 0x8A8A8A, { 0xD4D4D4, 0xA8A8A8, 0xE0E0E0, 0x8A8A8A }, 0xF2F2F2, false, false, 0 },
         { L"Obsidian",      0x0B0D10, 0x1B1F27, 0x07090C, 0x8A92A3, { 0xE0E0E0, 0x7AA2F7, 0xA9B1D6, 0x565F89 }, 0xE6E6E6, false, true, 0 },
@@ -367,7 +367,7 @@ void App::Init(HWND h) {
         { L"Noel",          0x160909, 0x3A1414, 0x0C0505, 0xD1B29A, { 0xFCA5A5, 0x86EFAC, 0xFDE68A, 0xF87171 }, 0xEF4444, false, true, 0 },
     };
 
-    // ---- snippets ----
+
     snippets = {
         { L"Print header", L"-- Script created in Aurion V1\nprint(\"[Aurion V1] loaded\")\n" },
         { L"Player helper", L"local Players = game:GetService(\"Players\")\nlocal LocalPlayer = Players.LocalPlayer\n\nlocal function getCharacter()\n    return LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()\nend\n" },
@@ -377,14 +377,14 @@ void App::Init(HWND h) {
         { L"Instance from string", L"local function fromString(source)\n    local fn, err = loadstring(source)\n    if not fn then\n        error(err, 2)\n    end\n    return fn()\nend\n" },
     };
 
-    // ---- recent (fresh profile starts empty; entries appear as files are opened or hub scripts run) ----
 
-    // ---- hub scripts ----
+
+
     auto addHub = [&](std::wstring source, std::wstring tag, std::wstring title, int views, int likes, bool key, bool verified, bool featured, int art, int age, std::wstring code) {
         HubScript s; s.source = std::move(source); s.sourceTag = std::move(tag); s.title = std::move(title);
         s.views = views; s.likes = likes; s.key = key; s.verified = verified; s.featured = featured; s.art = art; s.age = age;
-        // Built-in catalog has no API isPatched field: derive the same rule
-        // the Script Hub filter always used for seeded entries.
+
+
         s.patched = s.age >= 11 || s.title.find(L"Skysaken") != std::wstring::npos;
         SplitLines(code, s.lines);
         hub.push_back(std::move(s));
@@ -451,8 +451,8 @@ void App::Init(HWND h) {
     startupAnimDone = false;
     RebuildSettingsRows();
     LoaderInit(hwnd);
-    // Start the clock once init is done so heavy first-run work never eats the
-    // loading animation; 8 ms ticks give the fade/progress a 120 Hz cadence.
+
+
     startupAnimStart = GetTickCount64();
     backgroundAnimStart = startupAnimStart;
     SetTimer(hwnd, 1, 8, nullptr);
@@ -586,7 +586,7 @@ void App::RebuildSettingsRows() {
                 if (matches(r)) settingsRows.push_back(r);
             }
         }
-        // Theme cards are searchable too; picking a row applies that theme.
+
         for (const ThemeDef& th : themes) {
             SetRow r;
             r.id = L"theme:" + th.name;
@@ -608,8 +608,8 @@ void App::RebuildSettingsRows() {
 }
 
 void App::ApplyThemePalette(const ThemeDef& th) {
-    // RawHex never consults the live palette, so building the new palette from
-    // a theme definition is deterministic even while LegacyRemap is enabled.
+
+
     const Color bg1 = RawHex(th.bg1);
     const Color bg2 = RawHex(th.bg2);
     const Color panel = RawHex(th.panel);
@@ -636,8 +636,8 @@ void App::ApplyThemePalette(const ThemeDef& th) {
     Col::Info = Col::TextDim;
     Col::LuaBlue = Col::Text2;
 
-    // Opaque flat grey shell: no glass alpha anywhere, so the desktop never
-    // shows through the panels, menus, popups or dialogs.
+
+
     Col::GlassTitle = MixColor(bg1, bg2, 0.35f);
     Col::GlassRail = panel;
     Col::GlassSide = panel;
@@ -654,8 +654,8 @@ void App::ApplyThemePalette(const ThemeDef& th) {
     Col::Chip = MixColor(panel, text, th.light ? 0.05f : 0.06f);
     Col::ChipHot = MixColor(panel, text, th.light ? 0.09f : 0.10f);
     Col::ChipActive = MixColor(panel, text, th.light ? 0.13f : 0.14f);
-    // Widget literals are neutral greys passed through Hex(); enable the
-    // neutral remap now that the palette tokens hold the selected theme.
+
+
     Col::LegacyRemap = true;
     selectedTheme = th.name;
     noelTheme = th.name == L"Noel";
@@ -866,9 +866,9 @@ std::vector<int> App::FilteredAccounts() const {
     return out;
 }
 
-// =====================================================================
-// Menus
-// =====================================================================
+
+
+
 
 namespace {
 MenuEntry Item(std::wstring label, std::wstring shortcut, int action, int arg = 0, bool enabled = true, bool checked = false) {
@@ -881,7 +881,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
     m.clear();
     bool script = a.ActiveIsScript();
     switch (index) {
-    case 0: // File
+    case 0:
         m = {
             Item(L"New Script", L"Ctrl+N", ActNewScript),
             Item(L"Open File\u2026", L"Ctrl+O", ActOpenFile),
@@ -895,7 +895,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Settings", L"Ctrl+,", ActNavSettings),
         };
         break;
-    case 1: // Edit
+    case 1:
         m = {
             Item(L"Undo", L"Ctrl+Z", ActUndo, 0, script),
             Item(L"Redo", L"Ctrl+Y", ActRedo, 0, script),
@@ -907,14 +907,14 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Select All", L"Ctrl+A", ActSelectAll, 0, script),
         };
         break;
-    case 2: // Selection
+    case 2:
         m = {
             Item(L"Select All", L"Ctrl+A", ActSelectAll, 0, script),
             Item(L"Copy Selection", L"Ctrl+C", ActCopyAll, 0, script),
             Item(L"Clear Buffer", L"", ActClearBuf, 0, script),
         };
         break;
-    case 3: // View
+    case 3:
         m = {
             Item(L"Activity Bar", L"", ActToggleActivity, 0, true, a.showActivityBar),
             Item(L"Explorer", L"", ActToggleExplorer, 0, true, a.IsOn(L"showScriptExplorer")),
@@ -924,7 +924,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Full Screen", L"F11", ActFullScreen),
         };
         break;
-    case 4: // Go
+    case 4:
         m = {
             Item(L"Home", L"", ActGoHome),
             Item(L"Editor", L"", ActNavEditor),
@@ -933,7 +933,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Settings", L"Ctrl+,", ActNavSettings),
         };
         break;
-    case 5: // Run
+    case 5:
         m = {
             Item(L"Run Script", L"F5", ActTbRun, 0, script),
             Item(L"Execute on Targets", L"Ctrl+Enter", ActRunScript, 0, script),
@@ -943,14 +943,14 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Close All Tabs", L"Ctrl+Shift+W", ActCloseAll, 0, a.tabs.size() > 1),
         };
         break;
-    case 6: // Terminal
+    case 6:
         m = {
             Item(L"Toggle Console", L"Ctrl+`", ActToggleConsole),
             Item(L"Copy Output", L"", ActCopyOutput, 0, (a.logView && !a.logView->empty())),
             Item(L"Clear Console", L"", ActClearOutput),
         };
         break;
-    case 7: // Help
+    case 7:
         m = {
             Item(L"About Aurion V1", L"", ActAbout),
             Item(L"Join the Discord", L"", ActDiscord),
@@ -959,7 +959,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Aurion V1 Loader v1.1.0", L"", 0, 0, false),
         };
         break;
-    case 8: // Layout customize
+    case 8:
         m = {
             WithIcon(Item(L"Activity Bar", L"", ActToggleActivity, 0, true, a.showActivityBar), Icon::PanelLeft),
             WithIcon(Item(L"Explorer", L"", ActToggleExplorer, 0, true, a.IsOn(L"showScriptExplorer")), Icon::Folder),
@@ -970,7 +970,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
             Item(L"Landscape", L"1520x1020", ActWinLandscape, 0, true, a.winW >= a.winH),
         };
         break;
-    case 9: // Toolbar overflow: every editor/loader command in one compact menu
+    case 9:
         m = {
             WithIcon(Item(L"Open\u2026", L"Ctrl+O", ActOpenFile), Icon::FolderOpen),
             WithIcon(Item(L"Save", L"Ctrl+S", ActTbSave, 0, script), Icon::Save),
@@ -993,9 +993,9 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
         m.push_back(WithIcon(Item(L"Clear Output", L"", ActClearOutput), Icon::Trash));
         m.push_back(WithIcon(Item(L"Snippets", L"", ActTbSnippets, 0, script), Icon::Sparkles));
         break;
-    case 10: // Instance chip: execution targets and instance checklist.
-        // Rendered by RenderInstanceMenu with a segmented mode switch and
-        // dedicated rows; entries exist here for hit routing and refresh.
+    case 10:
+
+
         m = {
             Item(L"All instances", L"", ActLoaderToggleAll, 1, !a.instances.empty()),
             Item(L"Selected only", L"", ActLoaderToggleAll, 0, !a.instances.empty()),
@@ -1010,7 +1010,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
         m.push_back(Sep());
         m.push_back(Item(L"Refresh targets", L"", ActLoaderRefresh));
         break;
-    case 11: { // Tab strip overflow: hidden tabs stay reachable.
+    case 11: {
         for (int idx : a.overflowTabIndices) {
             if (idx < 0 || idx >= static_cast<int>(a.tabs.size())) continue;
             const Tab& t = a.tabs[static_cast<size_t>(idx)];
@@ -1024,7 +1024,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
     }
 }
 
-} // namespace
+}
 
 void App::OpenMenu(int index) {
     if (openMenu == index) { ClosePopups(); return; }
@@ -1051,9 +1051,9 @@ void App::GoPage(Page p) {
     Invalidate();
 }
 
-// =====================================================================
-// Actions
-// =====================================================================
+
+
+
 
 void App::ResizeWindowDip(float dipW, float dipH)
 {
@@ -1098,8 +1098,8 @@ void App::Do(int action, int arg) {
         if (arg < 0 || arg >= static_cast<int>(popup.size())) return;
         MenuEntry e = popup[static_cast<size_t>(arg)];
         if (!e.enabled || e.action == 0) return;
-        // Target mode and instance ticks keep the menu open so the checklist
-        // updates in place; every other item closes it like a normal menu.
+
+
         const bool liveToggle = openMenu == 10 &&
             (e.action == ActLoaderInstance || e.action == ActLoaderToggleAll);
         if (!liveToggle) ClosePopups();
@@ -1227,7 +1227,7 @@ void App::Do(int action, int arg) {
             Tab& t = ActiveTab();
             PushUndo(t);
             DeleteSelection(t);
-            // Insert snippet as block starting on a fresh line if caret is mid-line.
+
             if (t.caretCol > 0) {
                 std::wstring rest = t.lines[static_cast<size_t>(t.caretLine)].substr(static_cast<size_t>(t.caretCol));
                 t.lines[static_cast<size_t>(t.caretLine)].resize(static_cast<size_t>(t.caretCol));
@@ -1318,7 +1318,7 @@ void App::Do(int action, int arg) {
             settingsCategory = categories[static_cast<size_t>(arg)].name;
             settingsSearch.clear();
             if (settingsCategory == L"Appearance") {
-                // keep current appearance tab, default Themes
+
                 if (appearanceTab.empty()) appearanceTab = L"Themes";
             }
             settingsScroll = 0;
@@ -1385,7 +1385,7 @@ void App::Do(int action, int arg) {
             } else if (row.id == L"capturePrivacy" && hwnd) {
                 SetWindowDisplayAffinity(hwnd, on ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
             } else if (row.id == L"showAccountChip") {
-                // reflected on Home
+
             } else if (row.id == L"multiInstance") {
                 multiInstance = on;
                 config.multiInstance = on;
@@ -1583,8 +1583,8 @@ void App::Do(int action, int arg) {
     case ActHubSource:
         hubSource = arg;
         hubScroll = 0;
-        // Entering ScriptBlox for the first time loads the live catalog;
-        // previously the source only switched to the seeded placeholders.
+
+
         if (hubSource == 2 && !hubLoaded.load())
             StartHubFetch(false);
         break;
@@ -1709,7 +1709,7 @@ void App::Do(int action, int arg) {
             Toast(L"Removed account: " + removed);
         }
         break;
-    // ---- loader actions ----
+
     case ActLoaderProcess: {
         const uint64_t now = GetTickCount64();
         const bool dbl = (lastProcessClickArg == arg &&
@@ -1730,9 +1730,9 @@ void App::Do(int action, int arg) {
         if (arg >= 0 && arg < static_cast<int>(instances.size())) {
             const std::string& id = instances[static_cast<size_t>(arg)].id;
             if (targetAll) {
-                // Picking a row while "All instances" is active narrows the
-                // target to just that instance instead of silently ticking it
-                // behind the global mode.
+
+
+
                 targetAll = false;
                 selectedInstances.clear();
                 selectedInstances.insert(id);
@@ -1771,7 +1771,7 @@ void App::Do(int action, int arg) {
         StartRobloxDelete();
         return;
     case ActScriptHub:
-        hubSource = 2; // ScriptBlox
+        hubSource = 2;
         hubScroll = 0;
         GoPage(Page::Hub);
         StartHubFetch(false);
@@ -1834,9 +1834,9 @@ void App::Do(int action, int arg) {
     Invalidate();
 }
 
-// =====================================================================
-// Editor operations
-// =====================================================================
+
+
+
 
 void App::PushUndo(Tab& t) {
     Tab::Snap s; s.lines = t.lines; s.line = t.caretLine; s.col = t.caretCol;
@@ -2009,8 +2009,8 @@ void App::CopyActive() {
 
 void App::CopyOutput() {
     if (!shared) return;
-    // Copy the whole console log (unfiltered, newest snapshot from the sink),
-    // one "[time] LEVEL message" line per entry for pasting into a report.
+
+
     const auto entries = shared->log.snapshot();
     if (!entries || entries->empty()) {
         Toast(L"No console logs to copy.");
@@ -2115,8 +2115,8 @@ void App::HubPlay(int hubIndex) {
     std::wstring title = s.title;
     if (title.size() > 32) title = title.substr(0, 30) + L"\u2026";
     if (s.source == L"ScriptBlox") {
-        // ScriptBlox entries launch straight from the card: one click executes
-        // the fetched source on the selected targets, no editor round-trip.
+
+
         if (StartExecuteText(JoinLines(s.lines), false))
             Toast(L"Launching \"" + title + L"\"");
         Invalidate();
@@ -2175,9 +2175,9 @@ void App::ApplySliderX(float x) {
     numbers[dragSliderId] = value;
 }
 
-// =====================================================================
-// Input
-// =====================================================================
+
+
+
 
 void App::OnMouseMove(float x, float y) {
     mx = x; my = y;
@@ -2240,7 +2240,7 @@ void App::OnMouseDown(float x, float y) {
                 Do(h.action, h.arg);
                 return;
             }
-            // Clicking a menu trigger while a popup is open either closes that popup or switches menus.
+
             if (h.action == ActTitleMenu || h.action == ActToggleLayout || h.action == ActInstanceMenu) {
                 Do(h.action, h.arg);
                 return;
@@ -2273,7 +2273,7 @@ void App::OnMouseDown(float x, float y) {
         return;
     }
 
-    // Click into editor text area
+
     if (page == Page::Editor && ActiveIsScript() && InRect(editorArea, x, y)) {
         SetFocus(Focus::Editor);
         SetCaretFromPoint(x, y);
@@ -2285,7 +2285,7 @@ void App::OnMouseDown(float x, float y) {
         return;
     }
 
-    // Clicking empty space clears text-input focus.
+
     if (focus != Focus::Editor) focus = Focus::None;
     Invalidate();
 }
@@ -2402,7 +2402,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         else if (vk == VK_RETURN) ResolveConfirm(2);
         return;
     }
-    // Global shortcuts
+
     if (ctrl && vk == VK_RETURN) { StartExecute(); return; }
     if (ctrl && vk == VK_OEM_3) { ToggleConsole(); return; }
     if (ctrl && !shift && vk == 'N') { Do(ActNewScript, 0); return; }
@@ -2413,7 +2413,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         else { int cur = activeTab; if (ActiveIsScript()) CloseTab(cur); }
         return;
     }
-    if (ctrl && vk == 0xBC /* VK_OEM_COMMA */) { GoPage(Page::Settings); return; }
+    if (ctrl && vk == 0xBC ) { GoPage(Page::Settings); return; }
     if (ctrl && shift && vk == 'H') { hubSource = 2; hubScroll = 0; GoPage(Page::Hub); StartHubFetch(false); return; }
     if (vk == VK_OEM_2 && page == Page::Hub && focus == Focus::None) { SetFocus(Focus::HubSearch); Invalidate(); return; }
     if (vk == VK_F5) { RunActive(); return; }
@@ -2428,7 +2428,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         return;
     }
 
-    // Popup keyboard nav: Up/Down cycle enabled rows, Enter activates.
+
     if (openMenu >= 0 && !popup.empty()) {
         if (vk == VK_DOWN || vk == VK_UP) {
             const int count = static_cast<int>(popup.size());
@@ -2454,7 +2454,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         }
     }
 
-    // Non-editor text inputs
+
     if (focus != Focus::Editor && focus != Focus::None) {
         if (vk == VK_BACK) {
             std::wstring& text = FocusText();
@@ -2471,8 +2471,8 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         if (vk == VK_RETURN) {
             if (focus == Focus::VersionsInput) Do(ActVerDownload, 0);
             else if (focus == Focus::HubSearch) {
-                // Catalog search is local over the fully prefetched ScriptBlox
-                // catalog; Enter just commits the filter and releases focus.
+
+
                 hubScroll = 0;
                 focus = Focus::None;
                 Invalidate();
@@ -2492,7 +2492,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
             return;
         }
         if (ctrl && vk == 'A') {
-            // select-all not supported in single-line fields; no-op
+
             return;
         }
         return;
@@ -2567,7 +2567,7 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         DeleteSelection(t);
         std::wstring& line = t.lines[static_cast<size_t>(t.caretLine)];
         int col = std::clamp(t.caretCol, 0, LineLen(line));
-        // Auto-indent: carry leading whitespace of the current line.
+
         int indent = 0;
         while (indent < col && (line[static_cast<size_t>(indent)] == L' ' || line[static_cast<size_t>(indent)] == L'\t')) ++indent;
         std::wstring rest = line.substr(static_cast<size_t>(col));
@@ -2627,12 +2627,12 @@ void App::OnKeyDown(int vk, bool ctrl, bool shift, bool alt) {
         if (ctrl) moveCaret(static_cast<int>(t.lines.size()) - 1, LineLen(t.lines.back()), shift);
         else moveCaret(t.caretLine, LineLen(t.lines[static_cast<size_t>(t.caretLine)]), shift);
         break;
-    case VK_PRIOR: { // Page Up
+    case VK_PRIOR: {
         int nl = std::max(0, t.caretLine - std::max(1, edVisibleLines - 1));
         moveCaret(nl, t.caretCol, shift);
         break;
     }
-    case VK_NEXT: { // Page Down
+    case VK_NEXT: {
         int nl = std::min(static_cast<int>(t.lines.size()) - 1, t.caretLine + std::max(1, edVisibleLines - 1));
         moveCaret(nl, t.caretCol, shift);
         break;

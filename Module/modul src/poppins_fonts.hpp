@@ -1,7 +1,7 @@
 #pragma once
 
-// Poppins font family (SIL Open Font License 1.1, Google Fonts).
-// Embedded so the module needs no external font files.
+
+
 namespace module::core::graphics::ui::fonts
 {
 inline constexpr unsigned char poppins_regular[] = {
@@ -24945,4 +24945,4 @@ inline constexpr unsigned char poppins_bold[] = {
 };
 inline constexpr int poppins_bold_size = 155996;
 
-} // namespace module::core::graphics::ui::fonts
+}

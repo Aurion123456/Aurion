@@ -85,7 +85,7 @@ inline std::string sha3(int bits, const char* data, size_t len)
     return out;
 }
 
-} // namespace sha3_impl
+}
 
 namespace sha224_impl
 {
@@ -183,4 +183,4 @@ inline std::string sha224(const char* data, size_t len)
     return out;
 }
 
-} // namespace sha224_impl
+}

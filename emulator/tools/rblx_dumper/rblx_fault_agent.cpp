@@ -1,6 +1,6 @@
-// rblx_fault_agent.cpp
-// C++20 / Windows x64 / MSVC (cl /std:c++20 /O2 /W4 /EHsc /LD rblx_fault_agent.cpp)
-// In-process page-faulting dump agent for RobloxPlayerBeta.exe.
+
+
+
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -15,8 +15,8 @@ namespace {
 
 HMODULE g_self_module = nullptr;
 
-// Isolated SEH helper: touches the page to trigger any target VEH/PAGE_GUARD handler,
-// then copies the full page immediately while it is readable.
+
+
 static bool seh_touch_and_copy(const void* src, void* dst, std::size_t bytes) {
     __try {
         volatile std::uint8_t touch = *reinterpret_cast<const volatile std::uint8_t*>(src);
@@ -28,8 +28,8 @@ static bool seh_touch_and_copy(const void* src, void* dst, std::size_t bytes) {
     }
 }
 
-// Isolated SEH helper: temporarily changes protection to PAGE_EXECUTE_READ or PAGE_READONLY,
-// copies the page, and restores the original protection.
+
+
 static bool seh_unprotect_and_copy(void* src, void* dst, std::size_t bytes) {
     DWORD old_prot = 0;
     if (!VirtualProtect(src, bytes, PAGE_EXECUTE_READ, &old_prot)) {
@@ -117,9 +117,9 @@ DWORD WINAPI fault_dump_worker(LPVOID) {
         const bool was_guarded_or_noaccess =
             ((mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0);
 
-        // Pass 1: Read-touch under SEH.
-        // If the page is guarded or encrypted behind a target VEH handler, touching it
-        // faults into the target's VEH first, decrypts/remaps the page, and resumes here.
+
+
+
         if (seh_touch_and_copy(reinterpret_cast<const void*>(page_va), image_out + offset, copy_bytes)) {
             if (was_guarded_or_noaccess) {
                 page_states[idx] = static_cast<std::uint8_t>(rbx_fault::PageState::Faulted);
@@ -131,7 +131,7 @@ DWORD WINAPI fault_dump_worker(LPVOID) {
             continue;
         }
 
-        // Pass 2: VirtualProtect fallback for PAGE_NOACCESS pages without a read-fault VEH.
+
         if (seh_unprotect_and_copy(reinterpret_cast<void*>(page_va), image_out + offset, copy_bytes)) {
             page_states[idx] = static_cast<std::uint8_t>(rbx_fault::PageState::Unprotected);
             ++hdr->pages_unprotected;
@@ -156,7 +156,7 @@ DWORD WINAPI fault_dump_worker(LPVOID) {
     return 0;
 }
 
-} // namespace
+}
 
 BOOL APIENTRY DllMain(HMODULE hModule, DWORD ul_reason_for_call, LPVOID) {
     if (ul_reason_for_call == DLL_PROCESS_ATTACH) {

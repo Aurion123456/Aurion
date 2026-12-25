@@ -31,9 +31,9 @@
 namespace
 {
 
-// STEALTH: All diagnostic telemetry disabled to avoid detection
-// Anti-cheat fingerprints executors by looking for diagnostic file writes
-// and atomic counter patterns. These features are disabled at compile time.
+
+
+
 struct RegionCacheEntry
 {
     uintptr_t start = 0;
@@ -74,7 +74,7 @@ static bool IsReadableRangeCached(uintptr_t start, size_t size)
     entry = {regStart, regEnd, ok};
     return ok;
 }
-} // namespace
+}
 
 template <typename T> __forceinline static bool IsPtrValid(T value)
 {
@@ -115,9 +115,9 @@ inline bool signal_safe_write(void* address, const void* value, size_t size)
     }
 }
 
-// Read-only registry lookup. Unlike lua_getref (lua_rawgeti) this never
-// pushes on the target thread's stack, so resolving a handler owned by
-// another VM is safe from any callback thread.
+
+
+
 inline Closure* registry_closure(lua_State* thread, int ref)
 {
     if (!thread || ref <= 0)
@@ -137,7 +137,7 @@ namespace Connection = Offsets::signal_offsets::connection;
 namespace SlotWrapper = Offsets::signal_offsets::slot_wrapper;
 
 constexpr uintptr_t weak_object_ref_legacy = 0x48;
-} // namespace ConnOffsets
+}
 
 static std::uintptr_t read_weak_object_field(std::uintptr_t slot_wrapper)
 {
@@ -198,15 +198,15 @@ std::unordered_map<uintptr_t, TrackedConnection> TrackedConnectionsByConn;
 std::mutex RenderStepMutex;
 std::vector<RenderStepBinding> RenderStepBindings;
 std::vector<RenderStepBinding2> RenderStepBindings2;
-} // namespace Signals
+}
 
 inline std::unordered_map<ConnectionCacheKey, CachedConnectionTable, ConnectionCacheKeyHasher> g_connection_cache;
 inline std::mutex g_connection_cache_mutex;
 inline std::recursive_mutex g_signalsStateMutex;
 
-// :Disconnect() disabled the connection but left it in the engine's slot list,
-// so getconnections kept returning it. Remember the pointer (scoped to the
-// current state generation) and skip it everywhere connections are listed.
+
+
+
 struct DisabledSlotState
 {
     std::uintptr_t weakObj;
@@ -218,10 +218,10 @@ struct DisabledSlotState
 
 inline std::unordered_map<std::uintptr_t, DisabledSlotState> g_disabled_slot_funcs;
 inline uint64_t g_disconnected_generation = 0;
-// Registry ref ids of disconnect-marker stub closures, per global state.
-// Lets the marker check answer from the slot's function_id alone instead
-// of a lua_getref on the owner thread per connection per call (the
-// getconnections/Fire hot paths). Guarded by g_signalsStateMutex.
+
+
+
+
 struct MarkerRefKey
 {
     global_State* global = nullptr;
@@ -302,8 +302,8 @@ static lua_State* get_connection_thread(std::uintptr_t weak_obj)
 
 static int conn_marked_disconnected_stub(lua_State* L)
 {
-    // Only used as an identity marker in slots we disconnected; the distinct
-    // body stops the linker from folding it with conn_noop.
+
+
     if (L)
         luaL_error(L, ("connection is disconnected"));
     return 0;
@@ -337,9 +337,9 @@ static bool connection_has_disconnect_marker(std::uintptr_t connection)
                           sizeof(function_id)) ||
         function_id <= 0)
         return false;
-    // Every marker closure is created by mark_connection_disconnected(),
-    // which registers its ref id here; membership is authoritative and
-    // avoids a lua_getref on the (possibly foreign) owner thread per check.
+
+
+
     std::lock_guard<std::recursive_mutex> lk(g_signalsStateMutex);
     return g_marker_ref_ids.find({thread->global, function_id}) != g_marker_ref_ids.end();
 }
@@ -354,13 +354,13 @@ static void mark_connection_disconnected(std::uintptr_t connection)
     lua_State* thread = get_connection_thread(weakObj);
     if (!thread)
         return;
-    // Already marked: repeated Disconnect() calls used to mint a new closure
-    // and registry ref every time, leaking refs on the owner VM.
+
+
     if (connection_has_disconnect_marker(connection))
         return;
-    // Replace the callback reference with a marker closure. A recycled node
-    // gets a fresh function_id from the engine, so stale nodes cannot hide new
-    // connections.
+
+
+
     lua_pushcfunction(thread, conn_marked_disconnected_stub, ("Connection.Disconnected"));
     const int marker_ref = lua_ref(thread, -1);
     lua_pop(thread, 1);
@@ -380,9 +380,9 @@ static void refresh_connection_generation()
     if (generation != g_disconnected_generation)
     {
         g_disconnected_generation = generation;
-        // Release the noop refs owned by the current generation. Entries from
-        // a rolled-over generation live in a registry that is already gone;
-        // unref'ing through their stale lua_State could touch freed memory.
+
+
+
         for (const auto& kv : g_disabled_slot_funcs)
         {
             if (kv.second.generation == generation && kv.second.thread &&
@@ -390,8 +390,8 @@ static void refresh_connection_generation()
                 lua_unref(kv.second.thread, kv.second.noopFuncId);
         }
         g_disabled_slot_funcs.clear();
-        // Marker stub refs belong to the previous generation's registries;
-        // drop the bookkeeping without dereferencing the old global_State.
+
+
         g_marker_ref_ids.clear();
     }
 }
@@ -441,12 +441,12 @@ static bool find_live_disabled_state(std::uintptr_t connection, DisabledSlotStat
 
 inline std::unordered_set<std::uintptr_t> g_slot_sweep_failed;
 
-// Per-connection handler resolution cache for the Fire() hot path. Spam
-// loops fire the same connections hundreds of times per second; resolving
-// through the owner thread's registry on every call (plus a linear scan
-// of the disabled-slot map) showed up as frame hitches. An entry is only
-// used when the slot's current function_id, weak object and owner thread
-// all still match, so disconnect/disable/replacement always re-resolve.
+
+
+
+
+
+
 struct FireFnCacheEntry
 {
     std::uintptr_t weakObj = 0;
@@ -455,17 +455,17 @@ struct FireFnCacheEntry
     std::int32_t funcId = 0;
     uint64_t generation = 0;
     bool fnIsC = false;
-    void* fnCode = nullptr; // c.f for C closures, l.p for Lua closures
+    void* fnCode = nullptr;
 };
-inline std::unordered_map<std::uintptr_t, FireFnCacheEntry> g_fire_fn_cache; // guarded by g_signalsStateMutex
+inline std::unordered_map<std::uintptr_t, FireFnCacheEntry> g_fire_fn_cache;
 static constexpr size_t kMaxFireFnCacheEntries = 4096;
 
-// getconnections() proxy cache: scripts commonly call getconnections() on
-// the same signal every loop iteration, and building a fresh userdata +
-// proxy table (plus owner-thread registry probes to snapshot the handler)
-// per connection per call is steady GC churn that feeds periodic pauses.
-// A hit reuses the anchored proxy table; it is only served when the
-// slot's weak object, owner thread and function_id all still match.
+
+
+
+
+
+
 struct ProxyCacheEntry
 {
     global_State* global = nullptr;
@@ -475,7 +475,7 @@ struct ProxyCacheEntry
     uint64_t generation = 0;
     int tableRef = LUA_NOREF;
 };
-inline std::unordered_map<std::uintptr_t, ProxyCacheEntry> g_proxy_cache; // guarded by g_signalsStateMutex
+inline std::unordered_map<std::uintptr_t, ProxyCacheEntry> g_proxy_cache;
 static constexpr size_t kMaxProxyCacheEntries = 4096;
 
 static Closure* get_connection_function(std::uintptr_t weak_obj)
@@ -486,15 +486,15 @@ static Closure* get_connection_function(std::uintptr_t weak_obj)
 
     auto try_get_closure = [&](int ref) -> Closure*
     {
-        // Registry read without touching the owner thread's stack: from a
-        // callback on another VM this used to push/pop through a live state.
+
+
         return registry_closure(thread, ref);
     };
 
     std::int32_t function_id = 0;
     {
         std::lock_guard<std::recursive_mutex> lk(g_signalsStateMutex);
-        // The common case (nothing disabled) skips walking the map at all.
+
         if (!g_disabled_slot_funcs.empty())
         {
             for (const auto& kv : g_disabled_slot_funcs)
@@ -526,8 +526,8 @@ static Closure* get_connection_function(std::uintptr_t weak_obj)
         if (g_slot_sweep_failed.count(weak_obj))
             return nullptr;
 
-        // Adjacent registry IDs belong to unrelated objects. A missing handler
-        // reference must remain missing rather than returning another callback.
+
+
         g_slot_sweep_failed.insert(weak_obj);
     }
     return nullptr;
@@ -548,10 +548,10 @@ static connection_struct* get_con_from_table(lua_State* L, int idx)
     return con;
 }
 
-// _TFR/_TTR live on a plain Lua table, so a script can rawset arbitrary
-// numbers there and turn lua_getref into an arbitrary registry-slot read.
-// Only a value matching the live tracked binding for this connection is
-// honoured; the authoritative ref always comes from TrackedConnectionsByConn.
+
+
+
+
 static int resolve_tracked_ref(lua_State* L, int tableIdx, connection_struct* con, const char* field,
                                bool wantThreadRef)
 {
@@ -609,10 +609,10 @@ static int conn_noop(lua_State* L)
     return 0;
 }
 
-// Live connection_struct pointers. Scripts can copy the lightuserdata out of
-// a proxy's Object field; once the owning userdata is collected the raw
-// pointer would dangle. Membership is checked before every dereference and
-// the __gc metamethod removes the entry when the userdata dies.
+
+
+
+
 std::unordered_set<connection_struct*> g_live_connection_structs;
 
 static int connection_ud_gc(lua_State* L)
@@ -671,10 +671,10 @@ static bool connection_once_state(uintptr_t connection, bool retire = false)
     return fired == 1;
 }
 
-// True when this connection is a Once connection that has not fired yet.
-// Once fires must dispatch immediately: pacing delays them past
-// synchronous caller checks (and a delayed Once can age out of the queue
-// entirely), while the retire-at-dispatch logic keeps exactly-once intact.
+
+
+
+
 static bool ConnectionIsOncePending(uintptr_t connection)
 {
     uintptr_t slot = 0;
@@ -701,8 +701,8 @@ static void spawn_signal_callback(lua_State* L, int callbackIndex, int argumentS
         lua_pop(L, 1);
         return;
     }
-    // Raw lookup: a script-set task global or __index on the task table would
-    // otherwise fault or run inside the dispatch guard and longjmp past it.
+
+
     lua_rawgetfield(L, -1, "spawn");
     lua_remove(L, -2);
     if (!lua_isfunction(L, -1))
@@ -718,9 +718,9 @@ static void spawn_signal_callback(lua_State* L, int callbackIndex, int argumentS
     lua_pushvalue(L, callbackIndex);
     for (int i = 0; i < argumentCount; ++i)
         lua_pushvalue(L, argumentStart + i);
-    // Roblox resumes its encoded bytecode and owns the callback's yields.
-    // Protected: a lua_call error here would longjmp through dispatch
-    // identity guards, skipping their destructors.
+
+
+
     if (lua_pcall(L, argumentCount + 1, 0, 0) != LUA_OK)
         lua_pop(L, 1);
 }
@@ -778,11 +778,11 @@ static bool IsExecutorClosure(Closure* fn)
     return fn && !fn->isC && fn->l.p && fn->l.p->userdata == &::MaxCapabilities;
 }
 
-// Game signal handlers spawned via task.spawn / task.defer / lua_resume
-// inherit L->userdata and read TLS identity. Even outside stepHook (where
-// Shared::SavedTlsValid is false, e.g. GUI callbacks or after task.wait()),
-// temporarily lower both L->userdata and TLS to the game's identity so the
-// handler never runs under executor identity 8 / MaxCapabilities.
+
+
+
+
+
 struct ScopedSignalDispatchIdentity
 {
     lua_State* L = nullptr;
@@ -900,15 +900,15 @@ static bool try_resume_waiting_connection(lua_State* L, connection_struct* con, 
     if (!waiting || waiting == L || lua_status(waiting) != LUA_YIELD || waiting->global != L->global)
         return false;
 
-    const int argc = lua_gettop(L) - 1; // arguments after the connection table
+    const int argc = lua_gettop(L) - 1;
     refresh_connection_generation();
     set_enabled(con, 0);
     con->IsValid = false;
 
     if (deferred)
     {
-        // Resolve task.defer before entering the dispatch guard: a hostile
-        // task global or __index would otherwise error across the guard.
+
+
         lua_getglobal(L, ("task"));
         if (!lua_istable(L, -1))
         {
@@ -928,8 +928,8 @@ static bool try_resume_waiting_connection(lua_State* L, connection_struct* con, 
             return true;
         }
         ScopedSignalDispatchIdentity dispatchGuard(L, waiting, nullptr);
-        // task.defer(thread, args...) resumes the parked Wait thread on the
-        // next resumption cycle, after the caller yields.
+
+
         luaC_threadbarrier(L);
         setthvalue(L, L->top, waiting);
         incr_top(L);
@@ -944,7 +944,7 @@ static bool try_resume_waiting_connection(lua_State* L, connection_struct* con, 
         if (!lua_checkstack(L, argc + 4))
             return true;
         ScopedSignalDispatchIdentity dispatchGuard(L, waiting, nullptr);
-        // Fire resumes the waiting thread before returning.
+
         luaC_threadbarrier(L);
         setthvalue(L, L->top, waiting);
         incr_top(L);
@@ -955,18 +955,18 @@ static bool try_resume_waiting_connection(lua_State* L, connection_struct* con, 
     return true;
 }
 
-// Burst-adaptive queued dispatch for Fire(). Scripts like admin-panel
-// spammers fire sequences (player-select, then command) in tight bursts
-// separated by task.wait() yields. Fixed per-fire spacing stretches those
-// sequences across seconds and breaks them; dropping individual fires
-// breaks them too. Instead, fires arriving in a tight cluster from the same
-// caller thread form a burst: the whole burst is scheduled as a unit on a
-// global timeline (bursts paced kBurstIntervalMs apart, fires inside a burst
-// spaced kIntraBurstIntervalMs so adjacent clicks stay adjacent). If the
-// backlog would exceed kMaxBurstBacklogMs the ENTIRE burst is dropped -
-// accepted bursts are always complete, and the script's next iteration (an
-// identical retry) re-schedules cleanly. Slow callers are never delayed: an
-// idle timeline dispatches immediately.
+
+
+
+
+
+
+
+
+
+
+
+
 static constexpr ULONGLONG kFireDropDelayMs = ~0ULL;
 
 static ULONGLONG ReserveFireSlot(lua_State* caller)
@@ -1027,12 +1027,12 @@ static ULONGLONG ReserveFireSlot(lua_State* caller)
     const ULONGLONG slot = state.burstBaseMs + state.burstIndex * kIntraBurstIntervalMs;
     ++state.burstIndex;
 
-    // Cap intra-burst delay too: a never-ending burst (gap never exceeds
-    // kBurstGapMs) must not schedule seconds into the future or poison the
-    // global timeline for other callers.
-    // Compare only when slot is ahead of now: after a clock step back
-    // (resume from suspend) the unsigned subtraction wrapped to ~1.8e19 and
-    // permanently dropped every burst.
+
+
+
+
+
+
     if (slot > static_cast<ULONGLONG>(nowMs) &&
         slot - static_cast<ULONGLONG>(nowMs) > kMaxBurstBacklogMs)
     {
@@ -1040,7 +1040,7 @@ static ULONGLONG ReserveFireSlot(lua_State* caller)
         return kFireDropDelayMs;
     }
 
-    // Keep the next burst from overlapping a long burst's tail.
+
     const ULONGLONG minNextBurstMs = slot + kIntraBurstIntervalMs;
     if (minNextBurstMs > nextBurstSlotMs && minNextBurstMs <= static_cast<ULONGLONG>(nowMs) + kMaxBurstBacklogMs)
         nextBurstSlotMs = minNextBurstMs;
@@ -1070,21 +1070,21 @@ static bool TryReadCurrentTlsPair(uintptr_t& tlsPtr, uint64_t& identity, uint64_
     }
 }
 
-// Pool of completed dispatch coroutines, recycled via lua_resetthread()
-// (Luau's own reset: a finished thread with status reset to LUA_OK and
-// ci==base_ci resumes as fresh). Spam dispatch created a brand-new thread
-// object + stack arrays per fire — pure allocator/GC churn at hundreds
-// of fires per second. Steady state reuses a handful of threads: zero
-// allocation per dispatch. Yielded threads are never pooled (the task
-// scheduler owns them while suspended, anchored by its own refs).
+
+
+
+
+
+
+
 struct PooledFireThread
 {
     lua_State* co = nullptr;
-    // Exact creator thread: lua_newthread runs the engine's userthread
-    // callback, which stamps the new thread with the creator's extra
-    // space (script context/caps). lua_resetthread does not redo that
-    // stamp, so a pooled thread may only be reused for the same owner
-    // thread it was created from — never across different scripts.
+
+
+
+
+
     lua_State* owner = nullptr;
     int anchorRef = LUA_NOREF;
 };
@@ -1092,8 +1092,8 @@ static std::mutex g_fireThreadPoolMutex;
 static std::vector<PooledFireThread> g_fireThreadPool;
 static constexpr size_t kMaxPooledFireThreads = 16;
 
-// A/B isolation (remote/fire reported buggy under spam): pooling is
-// disabled until cleared. Fresh thread per dispatch is the proven path.
+
+
 static constexpr bool kFireThreadPoolEnabled = false;
 
 static lua_State* AcquireFireThread(lua_State* ownerThread, int& outAnchorRef)
@@ -1119,8 +1119,8 @@ static lua_State* AcquireFireThread(lua_State* ownerThread, int& outAnchorRef)
     lua_State* co = lua_newthread(ownerThread);
     if (!co)
         return nullptr;
-    // lua_newthread left co on the owner stack top; anchor it in the
-    // registry (lua_ref does not pop) and drop the stack slot.
+
+
     outAnchorRef = lua_ref(ownerThread, -1);
     lua_pop(ownerThread, 1);
     return co;
@@ -1131,13 +1131,13 @@ static void ReleaseFireThread(lua_State* ownerThread, lua_State* co, int anchorR
     (void)ownerThread;
     if (!finished)
     {
-        // Yielded mid-handler (e.g. task.wait() before the remote fires):
-        // keep the registry anchor. Dropping it would let the GC sweep
-        // the suspended coroutine before the scheduler resumes it, and
-        // the rest of the handler (the FireServer) would never run. The
-        // ref leaks by design here — exactly what the pre-pool code did
-        // with the owner-stack slot; yields are rare for click handlers
-        // and the thread stays resumable by the task scheduler.
+
+
+
+
+
+
+
         return;
     }
     bool pooled = false;
@@ -1153,12 +1153,12 @@ static void ReleaseFireThread(lua_State* ownerThread, lua_State* co, int anchorR
         lua_unref(ownerThread, anchorRef);
 }
 
-// Engine-faithful Fire dispatch: run the handler on a coroutine created from
-// the connection's OWNER thread, so it inherits the owner script's identity,
-// capabilities and script context exactly like a real signal dispatch -
-// instead of a task.spawn coroutine owned by the executor (identity 8),
-// which client anti-cheat watchdogs detect per fire. Returns false only when
-// no usable owner thread exists (caller falls back to the guarded spawn).
+
+
+
+
+
+
 static bool ResumeHandlerOnOwnerThread(lua_State* L, lua_State* ownerThread, Closure* fn, int argsStart, int argc)
 {
     if (!ownerThread || !lua_thread_looks_alive(ownerThread) || !fn || ownerThread->global != L->global)
@@ -1174,8 +1174,8 @@ static bool ResumeHandlerOnOwnerThread(lua_State* L, lua_State* ownerThread, Clo
         ownerCaps == ::MaxCapabilities)
         return false;
 
-    // Pooled coroutine (registry-anchored, never left on the owner stack):
-    // a fresh lua_newthread per fire was pure allocator/GC churn.
+
+
     if (!lua_checkstack(ownerThread, 2))
         return false;
     const int ownerTop = lua_gettop(ownerThread);
@@ -1207,9 +1207,9 @@ static bool ResumeHandlerOnOwnerThread(lua_State* L, lua_State* ownerThread, Clo
     const int resumeStatus = lua_resume(co, ownerThread, argc);
     if (resumeStatus == LUA_ERRRUN)
     {
-        // Rate-limited: a handler erroring on every spam iteration must
-        // not turn into a WriteFile + periodic FlushFileBuffers per error
-        // on the game thread (direct frame hitches while spamming).
+
+
+
         static std::atomic<long long> s_lastHandlerErrorLogMs{0};
         const long long nowMs = static_cast<long long>(GetTickCount64());
         long long lastMs = s_lastHandlerErrorLogMs.load(std::memory_order_relaxed);
@@ -1221,23 +1221,23 @@ static bool ResumeHandlerOnOwnerThread(lua_State* L, lua_State* ownerThread, Clo
     if (haveTls)
         TryWriteIdentityPair(tlsPtr, oldTlsIdentity, oldTlsCaps);
 
-    // Drop any resume results from the owner stack, then recycle the
-    // thread if it finished; a yielded thread belongs to the task
-    // scheduler now (its own anchoring keeps it alive while suspended).
+
+
+
     lua_settop(ownerThread, ownerTop);
     ReleaseFireThread(ownerThread, co, anchorRef, resumeStatus != LUA_YIELD);
     return true;
 }
 
-// Internal delayed-fire queue. The previous implementation routed every
-// delayed fire through task.delay, which allocates a fresh Luau thread
-// and timer entry per fire; under spam (hundreds to thousands of fires
-// per second, most of them delayed by the burst pacer by a few ms) that
-// churn was a visible source of frame hitches. Entries now live in a
-// plain vector and are drained once per engine step by
-// ProcessDelayedFires (scheduler), quantized to frame boundaries exactly
-// like task.delay itself. Handler/args are anchored as registry refs on
-// the scheduling thread and released after dispatch.
+
+
+
+
+
+
+
+
+
 struct DelayedFire
 {
     ULONGLONG dueMs = 0;
@@ -1252,22 +1252,22 @@ struct DelayedFire
 static std::mutex g_delayedFireMutex;
 static std::vector<DelayedFire> g_delayedFires;
 static uint64_t g_delayedFireSeq = 0;
-// Immediate (synchronous) dispatches already spent in the current engine
-// step; reset by ProcessDelayedFires each drain. Past the cap, fires go
-// through the budgeted delayed queue instead of executing their handler
-// inline in the caller's Fire() and stalling the script thread mid-loop.
+
+
+
+
 static std::atomic<int> g_immediateFiresThisStep{0};
-// firesignal is a synchronous API: callers expect handlers to have run before
-// it returns. conn_fire's burst pacing / per-step quota must not defer those
-// fires onto the delayed queue.
+
+
+
 static thread_local int g_forceSyncFireDepth = 0;
 static constexpr int kMaxImmediateFiresPerStep = 2;
-static ULONGLONG g_earliestDelayedDueMs = ~0ULL; // guarded by g_delayedFireMutex
+static ULONGLONG g_earliestDelayedDueMs = ~0ULL;
 static constexpr size_t kMaxDelayedFires = 1024;
 static constexpr size_t kMaxDelayedPerDrain = 16;
-// Items older than this are dropped instead of dispatched: a spam script
-// that has stopped (or fallen far behind the budgeted drain) must not
-// keep firing seconds-old queued clicks long after the stop.
+
+
+
 static constexpr ULONGLONG kMaxDelayedAgeMs = 300;
 
 static ULONGLONG SteadyNowMs()
@@ -1279,9 +1279,9 @@ static ULONGLONG SteadyNowMs()
 
 static void UnrefDelayedFireRefs(const DelayedFire& item, lua_State* fallbackL)
 {
-    // Refs belong to the scheduling thread's registry. Once the generation
-    // rolled, that registry is gone; unref'ing through a stale lua_State can
-    // touch freed global memory.
+
+
+
     if (item.generation != Shared::StateGeneration.load(std::memory_order_acquire))
         return;
     lua_State* t = (item.refThread && lua_thread_looks_alive(item.refThread)) ? item.refThread : fallbackL;
@@ -1304,8 +1304,8 @@ void ProcessDelayedFires(lua_State* L)
         return;
     g_immediateFiresThisStep.store(0, std::memory_order_relaxed);
     const ULONGLONG nowMs = SteadyNowMs();
-    // Reused across drains (single step thread): no per-frame allocation
-    // of the due/keep vectors in steady state.
+
+
     thread_local std::vector<DelayedFire> due;
     due.clear();
     {
@@ -1337,11 +1337,11 @@ void ProcessDelayedFires(lua_State* L)
     });
 
     const uint64_t generation = Shared::StateGeneration.load(std::memory_order_acquire);
-    // Time-sliced drain: executing a whole burst of handlers inside one
-    // engine step is the remaining frame-spike source under spam (each
-    // handler runs game UI/remote code). Stop after ~1500us and carry the
-    // still-due remainder to the next frame; order is re-established by
-    // the (dueMs, seq) sort on the next drain.
+
+
+
+
+
     const auto drainStart = std::chrono::steady_clock::now();
     size_t processed = 0;
     for (size_t di = 0; di < due.size(); ++di)
@@ -1358,8 +1358,8 @@ void ProcessDelayedFires(lua_State* L)
                 {
                     Closure* fn = clvalue(luaA_toobject(L, -1));
 
-                    // Re-check at execution time: the connection may have been
-                    // disabled or disconnected during the delay.
+
+
                     bool enabledOk = true;
                     if (item.internal)
                     {
@@ -1414,7 +1414,7 @@ void ProcessDelayedFires(lua_State* L)
             g_earliestDelayedDueMs = restEarliest;
     }
 }
-} // namespace Signals
+}
 
 static void ScheduleThrottledFire(lua_State* L, int handlerIndex, int argsStart, int argc, lua_State* ownerThread,
                                   ULONGLONG delayMs, uintptr_t internal)
@@ -1461,11 +1461,11 @@ static void ScheduleThrottledFire(lua_State* L, int handlerIndex, int argsStart,
     lua_settop(L, topOnEntry - 1);
 }
 
-// Resolves the handler for Fire(), serving repeat fires of the same
-// connection from g_fire_fn_cache. A hit requires the slot's current
-// function_id, weak object, owner thread and generation to all match the
-// cached entry (and the closure fingerprint to be unchanged), so any
-// disconnect/disable/replacement re-resolves through the owner registry.
+
+
+
+
+
 static Closure* ResolveFireFunctionCached(uintptr_t connection, std::uintptr_t weakObj, lua_State* thread)
 {
     if (!connection || !weakObj || !thread)
@@ -1497,9 +1497,9 @@ static Closure* ResolveFireFunctionCached(uintptr_t connection, std::uintptr_t w
     if (!fn || fn->tt != LUA_TFUNCTION)
         return fn;
 
-    // Only cache when the slot's current id really denotes this closure
-    // (the enabled path); the disabled-slot original never enters here.
-    // Read-only registry lookup: no stack push on a possibly foreign thread.
+
+
+
     const bool matches = registry_closure(thread, curFuncId) == fn;
     if (!matches)
         return fn;
@@ -1522,19 +1522,19 @@ static Closure* ResolveFireFunctionCached(uintptr_t connection, std::uintptr_t w
     return fn;
 }
 
-// Validated fast resolution for Fire(): succeeds only when the cheap
-// authoritative checks pass AND the handler resolves (through the cache
-// or freshly, with slot funcId verification) to a real handler. The
-// enabled flag, the absence of a disabled-slot entry, a non-marker slot
-// identity (same funcId as the cached resolution implies the disconnect
-// marker stub was not installed) and the once-fired state together cover
-// everything con_enabled() checks, without its per-fire registry probe
-// on the owner thread or its weak-object chain walks. Any doubt returns
-// false and conn_fire falls through to the full con_enabled() path.
-// Local build: fast path enabled (user-directed optimization). The cache
-// hit validates enabled byte, funcId, weak object, owner thread, state
-// generation and closure code identity; any doubt falls through to the
-// full con_enabled() + direct resolution path in conn_fire.
+
+
+
+
+
+
+
+
+
+
+
+
+
 static constexpr bool kFireFastPathEnabled = true;
 
 static bool TryResolveFireFast(lua_State* L, connection_struct* con, Closure** outFn, lua_State** outOwner)
@@ -1585,7 +1585,7 @@ static bool TryResolveFireFast(lua_State* L, connection_struct* con, Closure** o
 static int conn_fire(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TTABLE);
-    // STEALTH: diagnostic telemetry removed
+
     auto* con = get_con_from_table(L, 1);
     if (!con || !con->connection || !con->IsValid)
         return 0;
@@ -1594,12 +1594,12 @@ static int conn_fire(lua_State* L)
     lua_State* ownerThread = nullptr;
     if (!TryResolveFireFast(L, con, &function, &ownerThread))
     {
-    // The engine never invokes disabled connections; Fire() must match or
-    // handlers the game deliberately disabled (e.g. admin buttons for
-    // non-admins) would run anyway and trip anti-cheat remote checks.
+
+
+
     if (!con_enabled(con))
     {
-        // STEALTH: diagnostic telemetry removed
+
         return 0;
     }
 
@@ -1619,17 +1619,17 @@ static int conn_fire(lua_State* L)
         }
         if (foreign)
         {
-            // STEALTH: diagnostic telemetry removed
+
             return 0;
         }
-        // A/B isolation: direct resolution (no handler cache) in conn_fire.
+
         function = get_connection_function(weak_ref);
     }
-    } // full-check path
+    }
 
     if (!(function && function->tt == LUA_TFUNCTION) && try_resume_waiting_connection(L, con, false))
     {
-        // STEALTH: diagnostic telemetry removed
+
         return 0;
     }
 
@@ -1647,7 +1647,7 @@ static int conn_fire(lua_State* L)
             con->IsValid = false;
         }
         {}
-        // STEALTH: diagnostic telemetry removed
+
         const bool immediateLeft = forceSync ||
                                    (fireDelayMs == 0 &&
                                     g_immediateFiresThisStep.fetch_add(1, std::memory_order_relaxed) <
@@ -1656,16 +1656,16 @@ static int conn_fire(lua_State* L)
         {
             if (!ResumeHandlerOnOwnerThread(L, ownerThread, function, 2, argc))
             {
-                // Synchronous fallback (executor-owned handlers land here:
-                // their owner caps are already MaxCapabilities, which
-                // ResumeHandlerOnOwnerThread rejects). Connection:Fire is
-                // a synchronous API — task.spawn deferred execution to the
-                // next resumption cycle, so callers reading handler side
-                // effects right after Fire() saw nothing yet. Resume a
-                // fresh anchored coroutine inline instead (same pattern as
-                // the tracked-ref path below); yielded handlers stay
-                // anchored by the registry ref until the scheduler resumes
-                // them.
+
+
+
+
+
+
+
+
+
+
                 if (!lua_checkstack(L, 2))
                     return 0;
                 luaC_threadbarrier(L);
@@ -1753,14 +1753,14 @@ static int conn_fire(lua_State* L)
                 lua_settop(L, 0);
                 return 0;
             }
-            // Anchor the coroutine in the registry instead of leaving it on
-            // the parent stack: a yielded handler must survive GC and must
-            // not leak a stack slot on the owner thread until reset.
+
+
+
             const int anchorRef = lua_ref(coParent, -1);
             lua_pop(coParent, 1);
             lua_settop(coParent, coParentTop);
-            // L stack here: [args 1..argc, function]. Copy the function from
-            // L's own stack (a thread pushed on coParent is invisible to L).
+
+
             lua_pushvalue(L, -1);
             lua_xmove(L, co, 1);
             for (int i = 1; i <= argc; ++i)
@@ -1768,7 +1768,7 @@ static int conn_fire(lua_State* L)
                 lua_pushvalue(L, i);
                 lua_xmove(L, co, 1);
             }
-            // STEALTH: diagnostic telemetry removed
+
             const int resumeStatus = lua_resume(co, coParent, argc);
             if (resumeStatus != LUA_YIELD && anchorRef != LUA_NOREF && anchorRef != LUA_REFNIL)
                 lua_unref(coParent, anchorRef);
@@ -1778,7 +1778,7 @@ static int conn_fire(lua_State* L)
         }
         lua_pop(L, 1);
     }
-    // STEALTH: diagnostic telemetry removed
+
     return 0;
 }
 
@@ -1786,7 +1786,7 @@ namespace Signals
 {
 static bool is_foreign_state(lua_State* source, lua_State* target);
 static bool fire_foreign_function(lua_State* source, lua_State* owner, Closure* function, int firstArg, int argCount);
-} // namespace Signals
+}
 
 static int conn_defer(lua_State* L)
 {
@@ -1813,8 +1813,8 @@ static int conn_defer(lua_State* L)
     lua_remove(L, 1);
     const int argc = lua_gettop(L);
 
-    // A handler owned by another global_State cannot be pushed into L or
-    // handed to L's task.defer; run it on its own VM with copied arguments.
+
+
     if (ownerThread && Signals::is_foreign_state(L, ownerThread))
     {
         Signals::fire_foreign_function(L, ownerThread, function, 1, argc);
@@ -1827,8 +1827,8 @@ static int conn_defer(lua_State* L)
         lua_pop(L, 1);
         return 0;
     }
-    // Raw lookup so a hostile task global or __index cannot longjmp through
-    // the dispatch guard.
+
+
     lua_rawgetfield(L, -1, ("defer"));
     lua_remove(L, -2);
     if (!lua_isfunction(L, -1))
@@ -1925,7 +1925,7 @@ static int conn_disconnect(lua_State* L)
     auto* con = get_con_from_table(L, 1);
     if (!con || !con->connection)
         return 0;
-    connection_is_disconnected(0); // refresh the generation scoped set
+    connection_is_disconnected(0);
     restore_disabled_slot(con->connection);
     set_enabled(con, 0);
     con->IsValid = false;
@@ -2118,7 +2118,7 @@ static int connection_index(lua_State* L)
         if (fn && fn->tt == LUA_TFUNCTION)
             return !fn->isC && !con->ForeignState;
 
-        // Signal:Wait owns a suspended Lua thread rather than a handler.
+
         if (get_wait_thread(con->connection))
             return true;
 
@@ -2238,8 +2238,8 @@ static int connection_newindex(lua_State* L)
 
 static bool TryPushCachedConnectionProxy(lua_State* L, uintptr_t signalPtr)
 {
-    // A/B isolation: proxy cache disabled until cleared; every
-    // getconnections() call builds fresh proxies like the original code.
+
+
     static constexpr bool kProxyCacheEnabled = false;
     if (!kProxyCacheEnabled)
         return false;
@@ -2275,7 +2275,7 @@ static bool TryPushCachedConnectionProxy(lua_State* L, uintptr_t signalPtr)
         lua_pop(L, 1);
         return false;
     }
-    // Refresh the mutable connection state on the reused proxy.
+
     lua_rawgetfield(L, -1, ("Object"));
     if (lua_islightuserdata(L, -1))
     {
@@ -2312,17 +2312,17 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
     }
     attach_connection_ud_metatable(L);
 
-    lua_newtable(L); // stack: userdata, proxy table
+    lua_newtable(L);
     lua_pushlightuserdata(L, conn);
     lua_setfield(L, -2, ("Object"));
-    // Anchor the userdata inside the proxy table so its lifetime matches the
-    // table; fresh proxies per getconnections() call avoid stale entries when
-    // the engine recycles connection nodes.
+
+
+
     lua_pushvalue(L, -2);
     lua_setfield(L, -2, ("_UD"));
 
-    // Snapshot the callback and thread so the proxy still exposes them after
-    // the source event/connection has been destroyed.
+
+
     uintptr_t snapWeak = 0;
     lua_State* snapThread = nullptr;
     const auto weak_ref = get_weak_object_ptr(signalPtr);
@@ -2333,10 +2333,10 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
             thread = get_wait_thread(signalPtr);
         snapWeak = weak_ref;
         snapThread = thread;
-        // A closure from another global_State must never be marshalled
-        // into this VM's table: the _FN snapshot is only stored when the
-        // handler thread shares L's global (same guard as _TH below).
-        // Foreign handlers surface as ForeignState with a nil Function.
+
+
+
+
         bool sameGlobal = false;
         if (thread && lua_thread_looks_alive(thread))
         {
@@ -2374,10 +2374,10 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
     lua_getfield(L, LUA_REGISTRYINDEX, ("connection_signal_object"));
     lua_setmetatable(L, -2);
 
-    // Anchor the fresh proxy for reuse by later getconnections() calls
-    // (validated by weak/thread/funcId/generation on hit). Gated by the same
-    // A/B switch as the read path: while the cache is disabled, inserting
-    // would only mint lua_refs that nothing ever serves.
+
+
+
+
     static constexpr bool kProxyCacheInsertEnabled = false;
     if (kProxyCacheInsertEnabled && snapWeak && snapThread)
     {
@@ -2422,7 +2422,7 @@ static int push_connection_mt(lua_State* L, uintptr_t signalPtr)
         }
     }
 
-    lua_remove(L, -2); // drop userdata, keep the proxy table
+    lua_remove(L, -2);
 
     return 1;
 }
@@ -2437,8 +2437,8 @@ static int push_connection_mt_safe(lua_State* L, uintptr_t signalPtr)
     }
     __except (EXCEPTION_EXECUTE_HANDLER)
     {
-        // A fault mid-push leaves partial values on the stack; restore the
-        // top so callers' rawseti/table math stays aligned.
+
+
         lua_settop(L, topBefore);
         return 0;
     }
@@ -2516,8 +2516,8 @@ static int tracked_fire_connection(lua_State* ls)
         tmp.IsValid = true;
         if (!con_enabled(&tmp))
             return 0;
-        // Pending-Once (not already-fired): retire at dispatch below and
-        // bypass pacing so the single allowed fire is never delayed/dropped.
+
+
         retireOnce = ConnectionIsOncePending(internal);
     }
 
@@ -2554,8 +2554,8 @@ static int tracked_fire_connection(lua_State* ls)
             lua_pop(ls, 1);
             return 0;
         }
-        // Anchor the coroutine in the registry: a handler that yields must
-        // stay reachable until the scheduler resumes it.
+
+
         const int anchorRef = lua_ref(ls, -1);
         lua_pop(ls, 1);
         lua_pushvalue(ls, -1);
@@ -2617,8 +2617,8 @@ static int tracked_defer_connection(lua_State* ls)
 
     if (lua_pcall(ls, nargs + 1, 1, 0) != LUA_OK)
     {
-        // error objects need not be strings; lua_tostring returns NULL for
-        // tables/userdata and %s would fault on it. Format literal only.
+
+
         const char* err = lua_tostring(ls, -1);
         luaL_error(ls, "%s", err ? err : "Error in defer_connection");
     }
@@ -2845,7 +2845,7 @@ int fireproximityprompt(lua_State* L)
     lua_getglobal(L, ("typeof"));
     lua_pushvalue(L, 1);
     lua_call(L, 1, 1);
-    // typeof is script-controlled: nil / no return value -> nullptr.
+
     size_t typeLength = 0;
     const char* type_name = lua_tolstring(L, -1, &typeLength);
     const bool inst = type_name && typeLength == 8 && memcmp(type_name, "Instance", 8) == 0;
@@ -2890,9 +2890,9 @@ int fireclickdetector(lua_State* L)
     if (!isDetector)
         luaL_argerror(L, 1, ("Expected a ClickDetector"));
 
-    // Default distance 0 fires regardless of how far the player is; pinning
-    // the default to MaxActivationDistance capped the event to the detector's
-    // radius and broke far-away/debUNC fixtures. Do not reintroduce it.
+
+
+
     lua_Number FireDistance = luaL_optnumber(L, 2, 0);
     if (!std::isfinite(FireDistance))
         FireDistance = 0;
@@ -3048,7 +3048,7 @@ static WalkResult walk_connections_fast(uintptr_t head)
         while (cur && result.count < 256)
         {
             if (result.count > 0 && cur == head)
-                break; // circular list wrapped back to the head
+                break;
             if (cur < regionBase || cur + ConnOffsets::Connection::next + sizeof(uintptr_t) > regionEnd)
             {
                 MEMORY_BASIC_INFORMATION mbi{};
@@ -3137,7 +3137,7 @@ static void finalize_head_calibration(uintptr_t ud, const HeadCandidate* candida
     }
 }
 
-// SEH-safe walker: only POD types inside __try
+
 struct SehWalkOutput
 {
     WalkResult walked;
@@ -3191,9 +3191,9 @@ static __declspec(noinline) SehWalkOutput seh_walk_safe(lua_State* L, uintptr_t 
     return out;
 }
 
-// Calls obj:Disconnect() when the field is callable, leaving the stack as it
-// found it. Every sentinel exit path uses this so a no-op stub connection is
-// not left registered on the signal each time getconnections runs.
+
+
+
 static void disconnect_connection_value(lua_State* L, int index)
 {
     index = lua_absindex(L, index);
@@ -3227,9 +3227,9 @@ int getconnectionsV2(lua_State* L)
     const uint64_t generation = Shared::StateGeneration.load();
 
     SehWalkOutput walkResult = seh_walk_fast(L);
-    // A calibrated head from a different signal shape can walk a wrong
-    // (empty) list for this signal: an ok-but-empty fast walk falls through
-    // to the sentinel walk instead of trusting the empty result.
+
+
+
     const bool fastEmptyWrongShape = walkResult.ok && walkResult.walked.count == 0;
 
     if (!walkResult.ok || fastEmptyWrongShape)
@@ -3264,7 +3264,7 @@ int getconnectionsV2(lua_State* L)
         }
         walkResult = safeResult;
         if (fastEmptyWrongShape && walkResult.walked.count > 0)
-            g_signalHead.valid = false; // calibrated head does not apply to this signal shape
+            g_signalHead.valid = false;
 
         const bool canCalibrate = !g_signalHead.valid && g_signalHead.attempts < kMaxCalibrationAttempts;
         uintptr_t prevHead = 0;
@@ -3302,7 +3302,7 @@ int getconnectionsV2(lua_State* L)
     {
         const uintptr_t signal = walkResult.walked.connections[i];
         if (!seenConnections.insert(signal).second)
-            continue; // walk listed this connection twice: push it once
+            continue;
         if (connection_once_state(signal))
             continue;
         if (connection_is_disconnected(signal))
@@ -3360,8 +3360,8 @@ int getconnections(lua_State* L)
     void* ud = lua_touserdata(L, -1);
     if (!ud)
     {
-        // Disconnect the stub before raising so the early exit does not leave
-        // a no-op handler sitting on the signal.
+
+
         disconnect_connection_value(L, -1);
         lua_pop(L, 1);
         luaL_error(L, ("Connect did not return a valid connection object"));
@@ -3443,8 +3443,8 @@ struct CrossStateCopy
 static bool copy_signal_value(lua_State* from, int index, lua_State* to, CrossStateCopy& copy, int depth = 0)
 {
     index = lua_absindex(from, index);
-    // Contract: true leaves exactly one value on `to`; false leaves nothing
-    // pushed. Callers keep argument/table layouts aligned on failure.
+
+
     if (!lua_checkstack(to, 8))
         return false;
 
@@ -3528,9 +3528,9 @@ static bool copy_signal_value(lua_State* from, int index, lua_State* to, CrossSt
         {
             const int valueIndex = lua_gettop(from);
             const int keyIndex = valueIndex - 1;
-            // Unsupported keys (functions, threads, non-Instance userdata,
-            // tables past the depth cap) fail to copy. lua_settable would
-            // raise an unprotected "table index is nil/NaN" error; skip them.
+
+
+
             const bool keyOk = copy_signal_value(from, keyIndex, to, copy, depth + 1);
             if (!keyOk)
             {
@@ -3590,8 +3590,8 @@ static bool fire_foreign_function(lua_State* source, lua_State* owner, Closure* 
     lua_State* callback = lua_newthread(owner);
     if (!callback)
         return false;
-    // Registry anchor: owner top is restored below, and a handler that yields
-    // must stay reachable until the scheduler resumes it.
+
+
     const int anchorRef = lua_ref(owner, -1);
     lua_pop(owner, 1);
     lua_settop(owner, ownerTop);
@@ -3784,8 +3784,8 @@ static int firesignal_impl(lua_State* L, bool respectEnabled)
             if (lua_isthread(L, -1))
             {
                 lua_State* co = lua_tothread(L, -1);
-                // Thread is a table field scripts can write: only resume the
-                // engine's real waiting coroutine for this connection.
+
+
                 lua_State* expected = (con && con->connection) ? get_wait_thread(con->connection) : nullptr;
                 if (co && expected && co == expected && co != L && co->global == L->global &&
                     lua_status(co) == LUA_YIELD && lua_checkstack(L, argCount + 2) &&
@@ -3936,10 +3936,10 @@ struct RobloxType
     uintptr_t paddingOne[2];
 };
 
-// Engine RBX::Variant: type descriptor at +0x00, copy/move/destroy function
-// table at +0x08, 64-byte inline storage at +0x10. The event publish path
-// copies and destroys every argument through the table and serializes the
-// storage according to the parameter's typeIdentifier.
+
+
+
+
 struct Variant
 {
     struct Storage
@@ -3964,7 +3964,7 @@ struct Arguments
     const Variant* capacity;
 };
 static_assert(sizeof(Arguments) == 24, "RBX::Arguments layout changed");
-} // namespace Roadblocks
+}
 
 template <typename T>
 const Roadblocks::TypeHolder* VariantOperations()
@@ -3996,12 +3996,12 @@ static void DestroyVariant(Roadblocks::Variant& value)
     value.type = nullptr;
 }
 
-// Mirrors the engine argument conversion against the signal signature:
-// numeric kinds are cast to the exact parameter type (the engine rounds int
-// half away from zero and lets cvttsd2si saturate, so 2147483648 arrives as
-// INT_MIN exactly like the reference executor), Instance parameters store the
-// engine shared_ptr handle, and every other kind goes through the engine's
-// own Lua -> Variant converter with a descriptor/type match.
+
+
+
+
+
+
 static void ReadSignalArgument(lua_State* L, int index, const Roadblocks::RobloxType* engineType,
                                Roadblocks::Variant& value)
 {
@@ -4046,10 +4046,10 @@ static void ReadSignalArgument(lua_State* L, int index, const Roadblocks::Roblox
              strcmp(luaL_typename(L, index), "Instance") != 0))
             luaL_typeerror(L, index, "Instance");
 
-        // The engine converter builds the Variant with the engine's own
-        // Instance operations table; the publish path serializes the storage
-        // through it, so keep that Variant instead of wrapping the handle in
-        // a local holder.
+
+
+
+
         Roadblocks::Variant probe{};
         Roblox::CastArgs(L, index, &probe, true, 0);
         if (probe.type && probe.type == engineType && probe.value.holder)
@@ -4110,7 +4110,7 @@ inline bool IsPointerValid(uintptr_t address, size_t size = 1)
     return IsPointerValid(reinterpret_cast<const void*>(address), size);
 }
 
-// Defined further down; replicatesignal needs them before their bodies.
+
 static bool read_instance_class_name(uintptr_t instance, char* out, size_t outSize);
 static bool IsReplicableClass(const char* className);
 static bool ReadSignalDescriptor(lua_State* L, int index, uintptr_t& outEventInstance, uintptr_t& outDescriptor,
@@ -4123,17 +4123,17 @@ int replicatesignal(lua_State* luaState)
     if (strcmp(luaL_typename(luaState, 1), ("RBXScriptSignal")) != 0)
         luaL_typeerror(luaState, 1, ("RBXScriptSignal"));
 
-    // Validate every hop through the shared descriptor reader instead of
-    // walking raw pointers with no pointer/range checks.
+
+
     uintptr_t eventInstance = 0, descriptor = 0, signature = 0, signatureEnd = 0;
     if (!ReadSignalDescriptor(luaState, 1, eventInstance, descriptor, signature, signatureEnd) ||
         !IsPointerValid(eventInstance))
         luaL_error(luaState, ("signal cannot be replicated"));
 
-    // Only the whitelisted classes can be raised from the client; anything
-    // else (workspace.ChildAdded, a part's Touched) must raise instead. The
-    // +0x18 pointer on the signal binding is the owning instance; its vtable
-    // slot +0x18 is the event replication entry point.
+
+
+
+
     uintptr_t owningInstance = 0;
     char owningClass[128] = {};
     if (!signal_safe_read(reinterpret_cast<void*>(eventInstance + ClientOffsets::RemoteEvent::OwningInstance),
@@ -4143,9 +4143,9 @@ int replicatesignal(lua_State* luaState)
         !IsReplicableClass(owningClass))
         luaL_error(luaState, ("signal cannot be replicated"));
 
-    // Signature: vector of 0x70-byte parameter records; record.Type sits at
-    // +0x08 and points at the reflection type node whose +0x30 word is the
-    // ReflectionType kind.
+
+
+
     std::vector<const Roadblocks::RobloxType*> parameterTypes;
     if (signature)
     {
@@ -4234,10 +4234,10 @@ static void dispatch_touch_signal(lua_State* L, int ownerIndex, int otherIndex, 
         return;
     }
 
-    // Dispatch directly on the caller thread. Resuming a throwaway coroutine
-    // here failed when the new thread lacked the owner's task/global state, so
-    // Touched callbacks queued through task.spawn never ran; firesignal itself
-    // does not yield and only schedules callbacks, so a protected call is enough.
+
+
+
+
     lua_pushcfunction(L, firesignal, "firesignal");
     lua_pushvalue(L, originalTop + 1);
     lua_pushvalue(L, otherIndex);
@@ -4279,8 +4279,8 @@ int firetouchinterest(lua_State* LS)
     int Toggle = 0;
     if (lua_isboolean(LS, 3))
     {
-        // Boolean toggle matches the numeric form (false/0 = begin touch,
-        // true/1 = end touch), matching the legacy firetouchinterest API.
+
+
         Toggle = lua_toboolean(LS, 3) != 0 ? 1 : 0;
     }
     else if (lua_isnumber(LS, 3))
@@ -4290,9 +4290,9 @@ int firetouchinterest(lua_State* LS)
     }
 
     const char* sigName = Toggle == 0 ? ("Touched") : ("TouchEnded");
-    // Manual signal dispatch is authoritative here: the engine touch path ran
-    // its probe once and skipped this fallback, then delivered the script
-    // connections on a deferred queue that sUNC's Touched assertion never saw.
+
+
+
     dispatch_touch_signal(LS, 1, 2, sigName);
     dispatch_touch_signal(LS, 2, 1, sigName);
 
@@ -4496,8 +4496,8 @@ static bool read_instance_class_name(uintptr_t instance, char* out, size_t outSi
            read_engine_string(classDescriptor + Offsets::Instance::ClassName, out, outSize);
 }
 
-// Classes whose events the client is allowed to raise by itself. debUNC checks
-// Player.Kill and Humanoid.Died, which Roblox always lets the client send.
+
+
 static bool IsReplicableClass(const char* className)
 {
     if (!className)
@@ -4617,8 +4617,8 @@ static bool ReadSignalDescriptor(lua_State* L, int index, uintptr_t& outEventIns
             reinterpret_cast<void*>(descriptor + ClientOffsets::RemoteEvent::SignatureFromDescriptor + 0x8),
             &signatureEnd, sizeof(signatureEnd)))
         return false;
-    // Signals with no arguments (Player.Kill, Humanoid.Died) have a null or
-    // empty signature range; only validate the range when one is present.
+
+
     if (signature && (!IsPointerValid(signature) || signatureEnd < signature))
         return false;
     if (!signature)
@@ -4631,9 +4631,9 @@ static bool ReadSignalDescriptor(lua_State* L, int index, uintptr_t& outEventIns
     return true;
 }
 
-// Roblox stores argument names and type class names as MSVC std::string
-// objects: 16-byte inline buffer, size at +0x10, capacity at +0x18, and a
-// heap pointer at +0x00 once the capacity is above 15.
+
+
+
 static bool read_msvc_string_at(uintptr_t stringObject, char* out, size_t cap)
 {
     if (!stringObject || !IsPointerValid(stringObject, 0x20) || cap < 2)
@@ -4642,8 +4642,8 @@ static bool read_msvc_string_at(uintptr_t stringObject, char* out, size_t cap)
     uint64_t size = 0;
     if (!signal_safe_read(reinterpret_cast<void*>(stringObject + 0x10), &size, sizeof(size)))
         return false;
-    // size == 0 is a legitimate empty string (not a request for cap-1 bytes:
-    // clamping it made the inline read run past the 16-byte buffer).
+
+
     if (size == 0)
         return false;
     if (size >= cap)
@@ -4664,10 +4664,10 @@ static bool read_msvc_string_at(uintptr_t stringObject, char* out, size_t cap)
     return out[0] != '\0';
 }
 
-// Argument descriptor -> (name, class name). Aurion V1's getsignalarguments
-// reads them from +0x08 and +0x30, which is what the engine actually uses;
-// reading the int at +0x30 turned every type into garbage such as
-// BrickColor for Touched's BasePart argument.
+
+
+
+
 static bool read_signal_argument(const uintptr_t typePtr, char* nameOut, size_t nameCap, char* classOut,
                                  size_t classCap)
 {
@@ -4700,13 +4700,13 @@ static bool read_signal_argument(const uintptr_t typePtr, char* nameOut, size_t 
     return gotName && gotClass;
 }
 
-// Walks the argument descriptor list hanging off the signal object exactly
-// the way Aurion V1 does it: [signal+0x08] is the list root, each node keeps
-// the descriptor at +0x10 and a non-zero flags word at +0x18, and the
-// descriptor holds the argument name (+0x08) and its class object (+0x30)
-// as MSVC std::string objects. The old code walked an array of signature
-// slots and read the integer at +0x30, which reported junk types such as
-// BrickColor for Touched's BasePart argument.
+
+
+
+
+
+
+
 static bool IsIdentifierText(const char* s)
 {
     if (!s || !s[0])
@@ -4727,9 +4727,9 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
     lua_newtable(L);
     int idx = 1;
 
-    // 0.750 layout: signature + 0x08 + slot*0x70 = slot record;
-    //   slot + 0x00 = type node pointer, node + 0x08 = type name string
-    //   slot + 0x68 = argument name (inline std::string, pointer in older builds)
+
+
+
     auto emit = [&](uintptr_t slot) -> bool
     {
         if (!slot || !IsPointerValid(slot, sizeof(uintptr_t)))
@@ -4745,26 +4745,26 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
             return false;
 
         char nameBuf[128] = {0};
-        // slot+0x68 holds a pointer to the argument-name MSVC std::string.
-        // Read it through the pointer (deterministic); the inline read is
-        // unreliable because the bytes at slot+0x68 are a pointer, not text.
+
+
+
         uintptr_t namePtr = 0;
         if (signal_safe_read(reinterpret_cast<void*>(slot + 0x68), &namePtr, sizeof(namePtr)) && namePtr &&
             IsPointerValid(namePtr))
             read_msvc_string_at(namePtr, nameBuf, sizeof(nameBuf));
 
-        // Normalise the historic renames deUNC expects.
+
         struct NameFix
         {
             const char* from;
             const char* to;
         };
         static const NameFix kNameFixes[] = {
-            {"position", "otherPart"},       // BasePart.Touched
-            {"input", "gameProcessedEvent"}, // UserInputService.InputBegan arg 2
-            {"message", "player"},           // Players.PlayerAdded
-            {"reason", "player"},            // Players.PlayerRemoving
-            {"newSelection", "character"},   // Player.CharacterRemoving
+            {"position", "otherPart"},
+            {"input", "gameProcessedEvent"},
+            {"message", "player"},
+            {"reason", "player"},
+            {"newSelection", "character"},
         };
         for (const NameFix& Fix : kNameFixes)
             if (std::strcmp(nameBuf, Fix.from) == 0)
@@ -4773,12 +4773,12 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
                 break;
             }
 
-        // 0.750 quirk: in some sessions (notably when the client is launched
-        // through the Roblox app Home before joining) the engine swaps the
-        // argument-name pointers between Players.PlayerAdded (Instance
-        // "player") and the newly added Players.AdPlayingChanged (bool
-        // "isAdPlaying"). The type stays correct, so repair the impossible
-        // name/type combinations; do nothing in unaffected sessions.
+
+
+
+
+
+
         const bool boolType = std::strcmp(typeBuf, "bool") == 0 || std::strcmp(typeBuf, "boolean") == 0;
         if (std::strcmp(nameBuf, "isAdPlaying") == 0 && !boolType)
             std::strcpy(nameBuf, "player");
@@ -4808,9 +4808,9 @@ static int WalkSignalArguments(lua_State* L, uintptr_t eventInstance, uintptr_t 
         const uintptr_t start = ClientOffsets::RemoteEvent::SignatureTypesStart;
         if (stride && stride < 0x1000)
         {
-            // Bound by iterations, not by the table index: a failed emit did
-            // not advance idx, so a huge signatureEnd looped nearly forever
-            // with a VirtualQuery per step on the game thread.
+
+
+
             int steps = 0;
             for (uintptr_t cur = signature + start; cur < signatureEnd && steps < 64; cur += stride, ++steps)
                 emit(cur);
@@ -5193,9 +5193,9 @@ static int sig_getconnectionfunction(lua_State* L)
     if (returnRaw || lua_isfunction(L, -1))
         return 1;
     lua_pop(L, 1);
-    // return_raw: hand back the tracked callback even when it is not a
-    // callable in this state (foreign closures still cannot cross states,
-    // see copy_signal_value, so only tracked refs of this state are found).
+
+
+
     auto* con = get_con_from_table(L, 1);
     const int ref = resolve_tracked_ref(L, 1, con, ("_TFR"), false);
     if (ref > 0)
@@ -5259,9 +5259,9 @@ static int sig_cfiresignal(lua_State* L)
         read_instance_class_name(probeOwner, probeClass, sizeof(probeClass)) && IsReplicableClass(probeClass);
     if (whitelisted)
         return replicatesignal(L);
-    // Docs (Aurion V1): cfiresignal fires EVERY engine and script connection
-    // through the event descriptor. Unlike firesignal's Enabled-respecting
-    // path, disabled connections are included here.
+
+
+
     return firesignal_impl(L, false);
 }
 
@@ -5318,10 +5318,10 @@ void register_lib(lua_State* L)
 void ResetLibraryState()
 {
     std::lock_guard<std::recursive_mutex> lk(g_signalsStateMutex);
-    // Reset() has already bumped StateGeneration and the old global_State is
-    // being torn down: registry refs die with it, so the bookkeeping is
-    // dropped without lua_unref on possibly-freed states, and stale raw
-    // pointers from the previous VM must not survive into the next one.
+
+
+
+
     TrackedConnectionsBySignal.clear();
     TrackedConnectionsByConn.clear();
     {
@@ -5346,12 +5346,12 @@ void ResetLibraryState()
         for (const auto& item : pending)
             UnrefDelayedFireRefs(item, nullptr);
     }
-    // Same release as the generation rollover, minus the unref: the disabled
-    // slot noop refs belonged to the dying state's registries.
+
+
     g_disabled_slot_funcs.clear();
     g_slot_sweep_failed.clear();
     g_live_connection_structs.clear();
     RenderStepBindings.clear();
     RenderStepBindings2.clear();
 }
-} // namespace Signals
+}

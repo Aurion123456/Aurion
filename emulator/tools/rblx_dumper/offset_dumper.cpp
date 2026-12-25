@@ -1,5 +1,5 @@
-// tools/rblx_dumper/offset_dumper.cpp
-// Update-proof C++20 offset, RTTI vtable, and anchor dumper for decrypted RobloxPlayerBeta.exe.
+
+
 
 #define NOMINMAX
 #include <windows.h>
@@ -122,7 +122,7 @@ std::vector<FFlagEntry> discover_fflags(const std::vector<std::uint8_t>& data,
 }
 
 std::string demangle_msvc_rtti(const std::string& raw) {
-    // raw is inside ".?AV<name>@@" -> e.g. "DataModel@RBX"
+
     std::vector<std::string> parts;
     std::size_t start = 0;
     while (start <= raw.size()) {
@@ -213,7 +213,7 @@ std::vector<RttiVtable> discover_rtti_vtables(const std::vector<std::uint8_t>& d
                                               std::uint64_t img_base,
                                               const PeSectionInfo& rdata,
                                               const PeSectionInfo& data_sec) {
-    // Map TypeDescriptor RVA -> demangled name
+
     std::unordered_map<std::uint32_t, std::string> td_names;
     const std::uint32_t d_end = std::min<std::uint32_t>(data_sec.va + data_sec.vsz, static_cast<std::uint32_t>(data.size()));
     for (std::uint32_t pos = data_sec.va + 16; pos + 8 < d_end; ++pos) {
@@ -234,8 +234,8 @@ std::vector<RttiVtable> discover_rtti_vtables(const std::vector<std::uint8_t>& d
         }
     }
 
-    // Scan .rdata for COLs (signature == 1, offset-based x64 RTTICompleteObjectLocator)
-    // struct RTTICompleteObjectLocator { DWORD signature; DWORD offset; DWORD cdOffset; DWORD pTypeDescriptor; DWORD pClassDescriptor; DWORD pSelf; };
+
+
     std::unordered_map<std::uint64_t, std::pair<std::uint32_t, std::string>> col_va_to_name;
     const std::uint32_t r_end = std::min<std::uint32_t>(rdata.va + rdata.vsz, static_cast<std::uint32_t>(data.size()));
     for (std::uint32_t rva = rdata.va; rva + 24 <= r_end; rva += 4) {
@@ -251,7 +251,7 @@ std::vector<RttiVtable> discover_rtti_vtables(const std::vector<std::uint8_t>& d
         }
     }
 
-    // Scan .rdata for vtable[-1] == col_va
+
     std::vector<RttiVtable> out;
     for (std::uint32_t rva = rdata.va; rva + 16 <= r_end; rva += 8) {
         std::uint64_t ptr = 0;
@@ -336,7 +336,7 @@ std::map<std::string, std::map<std::string, std::uint32_t>> discover_property_of
     HANDLE proc = OpenProcess(PROCESS_VM_READ | PROCESS_QUERY_INFORMATION, FALSE, pid);
     if (!proc) return result;
 
-    // 1. Find all TypedPropertyDescriptor vtable RVAs in .rdata (vt[1] starts with 48 8B 89 B8 00 00 00)
+
     std::unordered_set<std::uint64_t> prop_vt_vas;
     const std::uint32_t r_end = std::min<std::uint32_t>(rdata_sec.va + rdata_sec.vsz, static_cast<std::uint32_t>(data.size()));
     const std::uint32_t t_end = std::min<std::uint32_t>(text_sec.va + text_sec.vsz, static_cast<std::uint32_t>(data.size()));
@@ -352,7 +352,7 @@ std::map<std::string, std::map<std::string, std::uint32_t>> discover_property_of
         }
     }
 
-    // 2. Read live .data section
+
     std::vector<std::uint8_t> live_data(data_sec.vsz, 0);
     for (std::uint32_t off = 0; off < data_sec.vsz; off += 0x1000) {
         const std::uint32_t sz = std::min<std::uint32_t>(0x1000, data_sec.vsz - off);
@@ -360,7 +360,7 @@ std::map<std::string, std::map<std::string, std::uint32_t>> discover_property_of
         ReadProcessMemory(proc, reinterpret_cast<LPCVOID>(live_base + data_sec.va + off), live_data.data() + off, sz, &got);
     }
 
-    // 3. Walk every PropertyDescriptor in live .data
+
     const std::uint32_t live_size_est = rdata_sec.va + rdata_sec.vsz + 0x2000000;
     for (std::uint32_t off = 0; off + 0xC0 <= data_sec.vsz; off += 8) {
         std::uint64_t vt = 0;
@@ -380,8 +380,8 @@ std::map<std::string, std::map<std::string, std::uint32_t>> discover_property_of
         if (cls_name.empty()) continue;
 
         const std::uint64_t gs_vt = read_live_u64(proc, gs_ptr);
-        const std::uint64_t wrapper_va = read_live_u64(proc, gs_vt + 0x18); // gs_vt[3]
-        const std::uint64_t getter_va = read_live_u64(proc, gs_ptr + 0x08); // GetSet+8
+        const std::uint64_t wrapper_va = read_live_u64(proc, gs_vt + 0x18);
+        const std::uint64_t getter_va = read_live_u64(proc, gs_ptr + 0x08);
         if (getter_va < live_base + text_sec.va || getter_va >= live_base + t_end) continue;
 
         std::uint32_t sub_off = 0;
@@ -594,7 +594,7 @@ std::vector<LiveGlobalInfo> discover_live_globals(
     return out;
 }
 
-} // namespace
+}
 
 int main(int argc, char** argv) {
     const fs::path in_path = (argc > 1) ? fs::path(argv[1]) : fs::path("dump_out/RobloxPlayerBeta.exe.decrypted.exe");
@@ -642,13 +642,13 @@ int main(int argc, char** argv) {
               << " | EP=0x" << ep
               << " | .pdata=" << std::dec << funcs.size() << " funcs\n";
 
-    // 1. Discover RTTI VTables & FFlags
+
     auto vtables = discover_rtti_vtables(data, img_base, *rdata_sec, *data_sec);
     std::cout << "[+] Discovered " << vtables.size() << " MSVC RTTI VTables.\n";
     auto fflags = discover_fflags(data, img_base, *rdata_sec, *data_sec);
     std::cout << "[+] Discovered " << fflags.size() << " FFlags.\n";
 
-    // 2. Find exact anchor strings in .rdata
+
     const std::vector<std::string> anchor_names = {
         "VisualEngine", "RenderJob", "TaskScheduler", "DataModel", "Workspace",
         "LocalPlayer", "WalkSpeed", "JumpPower", "MaxHealth", "Health",
@@ -669,7 +669,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // 3. Scan .text for RIP-relative LEA/MOV pointing to target_str_rvas
+
     csh handle = 0;
     if (cs.open(CS_ARCH_X86, CS_MODE_64, &handle) != CS_ERR_OK) {
         std::cerr << "[!] cs_open failed\n";
@@ -683,7 +683,7 @@ int main(int argc, char** argv) {
     const std::uint32_t d_end = data_sec->va + data_sec->vsz;
 
     for (std::uint32_t pos = text_sec->va; pos + 7 <= t_end; ++pos) {
-        // Fast filter: REX.W/REX.WR + LEA (8D) + ModRM rip-relative (mod==00, rm==101 -> (b & 0xC7) == 0x05)
+
         if ((data[pos] == 0x48 || data[pos] == 0x4C) && data[pos + 1] == 0x8D && (data[pos + 2] & 0xC7) == 0x05) {
             std::int32_t disp = 0;
             std::memcpy(&disp, data.data() + pos + 3, 4);
@@ -700,7 +700,7 @@ int main(int argc, char** argv) {
                     am.xref_rva = pos;
                     am.func_rva = find_enclosing_func(funcs, pos);
 
-                    // Disassemble window around xref to extract .data globals & struct field offsets
+
                     const std::uint32_t win_start = (pos > text_sec->va + 0x40) ? (pos - 0x40) : text_sec->va;
                     const std::uint32_t win_end = std::min<std::uint32_t>(pos + 0x80, t_end);
                     cs_insn* insns = nullptr;
@@ -731,11 +731,11 @@ int main(int argc, char** argv) {
             }
         }
     }
-    // 4. Discover live PropertyDescriptor offsets (rbxoffsets.hpp)
+
     auto prop_offsets = discover_property_offsets(data, img_base, *text_sec, *rdata_sec, *data_sec, cs, handle);
     cs.close(&handle);
 
-    // Select key VTables (RBX + RakNet)
+
     const std::vector<std::string> key_classes = {
         "RBX::DataModel", "RBX::Workspace", "RBX::Instance", "RBX::PVInstance",
         "RBX::Players", "RBX::Player", "RBX::Humanoid", "RBX::PartInstance",
@@ -768,7 +768,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Lookup specific FFlags for Offsets::Flags
+
     std::unordered_map<std::string, std::uint32_t> fflag_map;
     for (const auto& ff : fflags) fflag_map.emplace(ff.name, ff.value_rva);
 
@@ -836,7 +836,7 @@ int main(int argc, char** argv) {
     const std::uint32_t fn_conn_disc = find_func_by_substr("Function Connection.Disconnect is not safe to ca");
     const std::uint32_t fn_task_defer = find_func_by_substr("too small.");
 
-    // Task::Spawn, Delay, Wait, Cancel follow TaskDefer in .pdata
+
     std::uint32_t fn_task_spawn = 0, fn_task_delay = 0, fn_task_wait = 0, fn_task_cancel = 0;
     if (fn_task_defer != 0) {
         for (std::size_t i = 0; i + 4 < funcs.size(); ++i) {
@@ -850,7 +850,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // GetScriptVMState: "serializationCounterOver10KBVer5" inside function containing `mov eax, [rcx+disp32]`, `cmp eax, 3`, `add rcx, imm32`, `add rax, imm32`
+
     std::uint32_t fn_get_vm_state = 0;
     std::uint32_t luau_global_states_off = 0, luau_enc_state_off = 0;
     for (std::uint32_t fn : find_all_funcs_by_substr("serializationCounterOver10KBVer5")) {
@@ -874,7 +874,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // LuaVMLoad: called in the same caller function shortly after GetScriptVMState
+
     std::uint32_t fn_lua_vm_load = 0;
     if (fn_get_vm_state != 0) {
         for (std::uint32_t pos = text_sec->va; pos + 5 <= t_end; ++pos) {
@@ -890,7 +890,7 @@ int main(int argc, char** argv) {
                                 std::memcpy(&r2, data.data() + c + 1, 4);
                                 const std::int64_t tgt = static_cast<std::int64_t>(c) + 5 + r2;
                                 if (tgt >= text_sec->va && tgt < t_end && tgt != fn_get_vm_state) {
-                                    // Heuristic: LuaVMLoad is near GetScriptVMState in 0x2000000..0x2100000
+
                                     if (tgt >= 0x1F00000 && tgt <= 0x2200000 && std::abs(static_cast<std::int64_t>(tgt) - fn_get_vm_state) < 0x20000) {
                                         fn_lua_vm_load = static_cast<std::uint32_t>(tgt);
                                         break;
@@ -905,7 +905,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // InstanceBridge::Push + lua_checkstack + luaO_pushfstring via "stack overflow"
+
     std::uint32_t fn_ib_push = 0, fn_checkstack = 0, fn_pushfstring = 0;
     {
         const char* so_str = "stack overflow";
@@ -983,7 +983,7 @@ int main(int argc, char** argv) {
         return out;
     };
 
-    // RobloxThread::GetCapabilities & IdentityPtr
+
     std::uint32_t fn_get_caps = 0, rbx_identity_ptr = 0;
     for (std::uint32_t pos = 0x1D00000; pos + 16 <= std::min<std::uint32_t>(0x1F00000, t_end); ++pos) {
         if (data[pos] == 0x48 && data[pos + 1] == 0x63 && data[pos + 2] == 0x01 &&
@@ -1010,7 +1010,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // luaD_rawrunprotected, LuaD_throw, luaG_runerrorL
+
     std::uint32_t fn_rawrunprotected = 0, fn_lua_throw = 0, fn_runerrorL = 0;
     for (std::uint32_t pos = 0x24C0000; pos + 16 <= std::min<std::uint32_t>(0x24E0000, t_end); ++pos) {
         if (data[pos] == 0x48 && data[pos + 1] == 0x89 && data[pos + 2] == 0x4C && data[pos + 3] == 0x24 &&
@@ -1051,7 +1051,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Luau_Execute, ExecuteSingleStep & OpcodeLookupTable: largest function in 0x24C0000..0x2570000 referencing .rdata RVA jump table
+
     std::uint32_t fn_exec_step = 0, fn_luau_exec = 0, opcode_lookup_tbl = 0;
     {
         std::uint32_t best_sz = 0;
@@ -1066,7 +1066,7 @@ int main(int argc, char** argv) {
         }
         if (fn_exec_step != 0) {
             const std::uint32_t fn_end = std::min(fn_exec_step + best_sz, t_end);
-            // OpcodeLookupTable: `mov edx, 0x4d; lea rcx, [rip + disp32]` inside ExecuteSingleStep
+
             for (std::uint32_t pos = fn_exec_step; pos + 12 <= fn_end; ++pos) {
                 if (data[pos] == 0xBA && data[pos + 1] == 0x4D && data[pos + 2] == 0x00 && data[pos + 3] == 0x00 && data[pos + 4] == 0x00 &&
                     data[pos + 5] == 0x48 && data[pos + 6] == 0x8D && data[pos + 7] == 0x0D) {
@@ -1079,7 +1079,7 @@ int main(int argc, char** argv) {
                     }
                 }
             }
-            // Luau_Execute: closest function before ExecuteSingleStep with size >= 0x200
+
             for (const auto& rf : funcs) {
                 if (rf.BeginAddress + 0x1000 >= fn_exec_step && rf.BeginAddress < fn_exec_step) {
                     if (rf.EndAddress - rf.BeginAddress >= 0x200) {
@@ -1090,7 +1090,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Resolve RawScheduler from "AppInitializer" function's .data BSS pointer
+
     std::uint32_t raw_scheduler_rva = 0;
     {
         const std::uint32_t fn_app_init = find_func_by_substr("AppInitializer");
@@ -1111,7 +1111,7 @@ int main(int argc, char** argv) {
         }
     }
 
-    // Resolve Print from "Invalid BrowserService Command %s" xref -> first E8 call target
+
     std::uint32_t fn_print = 0;
     {
         const char* needle = "Invalid BrowserService Command %s";
@@ -1164,14 +1164,14 @@ int main(int argc, char** argv) {
         client_main_vt = client_vtables[0];
     }
 
-    // 5. Discover live global pointers in .data (VisualEnginePointer, TaskSchedulerPointer, etc.)
+
     std::uint32_t ve_vm_off = 0;
     auto live_globals = discover_live_globals(*data_sec, key_vtables, ve_vm_off);
     if (!live_globals.empty()) {
         std::cout << "[+] Discovered " << live_globals.size() << " live global pointers in .data.\n";
     }
 
-    // 6. Discover Luau luaL_Reg library function tables & luaopen_* functions
+
     auto luau_tables = discover_luau_tables(data, img_base, *text_sec, *rdata_sec);
     std::size_t total_luau_fns = 0;
     std::map<std::string, std::uint32_t> luaopen_funcs;
@@ -1270,7 +1270,7 @@ int main(int argc, char** argv) {
                   << luau_tables.size() << " luaL_Reg tables.\n";
     }
 
-    // Write offsets.hpp (REBASE + Offsets.h style)
+
     {
         std::ofstream hpp(hpp_path);
         hpp << "#pragma once\n#include <cstddef>\n#include <cstdint>\n#include <Windows.h>\n\n";
@@ -1408,7 +1408,7 @@ int main(int argc, char** argv) {
         hpp << "} // namespace Offsets\n";
     }
 
-    // Write offsets.json (includes all key VTables + all anchor xrefs/data_ptrs/field_disps)
+
     {
         std::ofstream js(json_path);
         js << "{\n";
@@ -1447,7 +1447,7 @@ int main(int argc, char** argv) {
     std::cout << "[+] Key RBX VTables matched: " << std::dec << key_vtables.size() << "\n";
     std::cout << "[+] String anchors with .text xrefs: " << anchor_results.size() << "\n";
 
-    // Write fflags.hpp
+
     {
         const fs::path fflags_path = out_dir / "fflags.hpp";
         std::ofstream ffs(fflags_path);
@@ -1462,7 +1462,7 @@ int main(int argc, char** argv) {
         std::cout << "[+] Wrote: " << fflags_path.string() << " (" << std::dec << fflags.size() << " FFlags)\n";
     }
 
-    // Write all RBX:: VTables to vtables.hpp
+
     {
         const fs::path vt_path = out_dir / "vtables.hpp";
         std::map<std::string, std::uint32_t> rbx_vts;
@@ -1483,7 +1483,7 @@ int main(int argc, char** argv) {
         std::cout << "[+] Wrote: " << vt_path.string() << " (" << std::dec << rbx_vts.size() << " RBX VTables)\n";
     }
 
-    // Write derived class property offsets to rbxoffsets.hpp
+
     if (!prop_offsets.empty()) {
         const fs::path rbx_path = out_dir / "rbxoffsets.hpp";
         std::size_t total_props = 0;

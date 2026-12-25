@@ -13,7 +13,7 @@ namespace Crypt
 {
 static int funcnameinc = 0;
 
-// Lua-facing functions
+
 int base64encode(lua_State* L);
 int base64decode(lua_State* L);
 int base64_encode(lua_State* L);
@@ -35,4 +35,4 @@ void appendProtoBytes(const Proto* proto, std::vector<unsigned char>& protoBytes
 std::vector<unsigned char> getProtoBytes(const Proto* proto);
 
 void register_lib(lua_State* L);
-} // namespace Crypt
+}

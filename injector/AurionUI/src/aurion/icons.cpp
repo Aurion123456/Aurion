@@ -14,7 +14,7 @@ struct Map {
     float sw;
     Map(Gfx& gfx, const RectF& box, Color col, float stroke)
         : g(gfx), b(box), sx(W(box) / 24.0f), sy(H(box) / 24.0f), u(std::min(W(box), H(box)) / 24.0f), c(col), sw(stroke) {}
-    // Coordinates arrive as double literals from the 24x24 viewbox; narrow once here.
+
     float X(double v) const { return b.left + static_cast<float>(v) * sx; }
     float Y(double v) const { return b.top + static_cast<float>(v) * sy; }
     float U(double v) const { return static_cast<float>(v) * u; }
@@ -109,7 +109,7 @@ void Spark4(Gfx& g, float cx, float cy, float r, Color c) {
     FillStar(g, cx, cy, r, r * 0.28f, 4, -90.0f, c);
 }
 
-} // namespace
+}
 
 void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
     Map m(g, box, c, stroke);
@@ -257,8 +257,8 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         break;
     }
     case Icon::Roblox: {
-        // Solid tilted Roblox square with a cut-out square center, matching the
-        // Launch Roblox mark (clockwise tilt, thick frame, small hole).
+
+
         float cx = m.X(12), cy = m.Y(12);
         g.SetRotate(cx, cy, 16.0f);
         const float half = m.U(16.4f) * 0.5f;
@@ -308,9 +308,9 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         break;
     }
     case Icon::Discord: {
-        // Official Discord mark (127.14 x 96.36 art fitted into the 24x24
-        // viewbox). The two eye subpaths sit inside the body and are carved
-        // out as holes by the path geometry's alternate fill rule.
+
+
+
         Geo geo(g);
         geo.Begin(m.X(20.33), m.Y(4.429), true)
             .Bez(m.X(18.754), m.Y(3.707), m.X(17.089), m.Y(3.194), m.X(15.379), m.Y(2.905))
@@ -480,16 +480,16 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         FillPoly(g, m, { m.P(13.2, 2.8), m.P(5.0, 13.4), m.P(11.2, 13.4), m.P(10.4, 21.2), m.P(19.0, 10.2), m.P(12.6, 10.2) });
         break;
     case Icon::Syringe: {
-        // needle
+
         m.Line(3.4, 20.6, 9.5, 14.5, 0.95f);
-        // barrel (rotated rectangle along the needle axis)
+
         Poly(g, m, { m.P(11.1, 16.1), m.P(18.1, 9.1), m.P(14.9, 5.9), m.P(7.9, 12.9) }, true, 1.15f);
-        // finger flange at the barrel top
+
         m.Line(14.7, 5.7, 18.3, 9.3, 1.05f);
-        // plunger rod + thumb rest
+
         m.Line(16.5, 7.5, 19.6, 4.4, 1.05f);
         m.Line(18.2, 3.1, 20.9, 5.8, 1.05f);
-        // measure ticks
+
         m.Line(11.2, 11.3, 12.7, 12.8, 0.8f);
         m.Line(12.6, 9.9, 14.1, 11.4, 0.8f);
         m.Line(14.0, 8.5, 15.5, 10.0, 0.8f);
@@ -508,8 +508,8 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
         m.Line(4.5, 12, 19.2, 12, 1.05f);
         Poly(g, m, { m.P(13.6, 6.4), m.P(19.4, 12), m.P(13.6, 17.6) }, false, 1.05f);
         break;
-    // Window controls share one optical footprint (4..20 in the 24-unit
-    // viewbox) so minus, square, restore and X read as the same size.
+
+
     case Icon::Minus:
         m.Line(4.0, 12.0, 20.0, 12.0);
         break;
@@ -532,8 +532,8 @@ void DrawIcon(Gfx& g, Icon icon, const RectF& box, Color c, float stroke) {
 }
 
 void DrawLogo(Gfx& g, const RectF& box, Color c) {
-    // Aurion 'A' mark: lambda stroke (flat apex, right leg cut at the
-    // crossbar) plus the crossbar continuing into the lower right leg.
+
+
     float x = box.left, y = box.top, w = W(box), h = H(box);
     float sw = w * 0.17f;
     auto P = [&](float u, float v) { return D2D1::Point2F(x + u * w, y + v * h); };
@@ -553,11 +553,11 @@ void DrawLogo(Gfx& g, const RectF& box, Color c) {
         geo.End(false);
         geo.Stroke(g, c, sw);
     }
-    // Christmas hat over the apex (matches the aurion-logo-white.png art).
+
     if (h >= 14.0f)
     {
-        // Hat art must follow the caller's alpha like the strokes do,
-        // otherwise the faint background watermark keeps a solid-opacity hat.
+
+
         const float alpha = std::clamp(c.a, 0.0f, 1.0f);
         const Color hatRed{0.78f, 0.08f, 0.13f, alpha};
         const Color furWhite{0.96f, 0.96f, 0.98f, alpha};

@@ -1,4 +1,4 @@
-// version-52ce6b53b208434f (0.751.0.7511605) offsets
+
 #pragma once
 #include <Windows.h>
 
@@ -35,7 +35,7 @@ struct debugger_result_t
     std::int32_t result;
     std::int32_t unk[0x4];
 };
-} // namespace RBX
+}
 
 namespace ClientOffsets
 {
@@ -71,31 +71,31 @@ namespace RobloxProperty
 const uintptr_t GetProperty = REBASE(0x1DEB430);
 const uintptr_t KTable = REBASE(0x8A62A40);
 const uintptr_t NameManagerPtr = REBASE(0x8AFB408);
-const uintptr_t InternPropertyName = REBASE(0x34F6B90); // ClassDescriptor::HashLookUp(name) -> interned name node
+const uintptr_t InternPropertyName = REBASE(0x34F6B90);
 const uintptr_t LookupPropertyName = REBASE(0x34F6FA0);
 const uintptr_t OperatorDelete = REBASE(0x4F938F0);
 constexpr uintptr_t PropertyMapOffset = 0x1E8;
 constexpr uintptr_t NameId = 0x20;
 constexpr uint32_t MaxNameId = 0x4000;
-} // namespace RobloxProperty
+}
 
 namespace MemberKind
 {
 constexpr uint32_t Property = 0;
 constexpr uint32_t Callback = 4;
-} // namespace MemberKind
+}
 
 namespace MemberMap
 {
 constexpr uintptr_t Capacity = 0x1EC;
 constexpr uintptr_t Mask = 0x1F0;
-} // namespace MemberMap
+}
 
 namespace CallbackDesc
 {
 constexpr uintptr_t IsAsync = 0x80;
 constexpr uintptr_t InstanceOffset = 0x88;
-} // namespace CallbackDesc
+}
 
 namespace CallbackChain
 {
@@ -108,7 +108,7 @@ constexpr uintptr_t LambdaLiveRef = 0x10;
 constexpr uintptr_t LiveRefAlive = 0x10;
 constexpr uintptr_t LiveRefThread = 0x28;
 constexpr uintptr_t LiveRefValueRef = 0x34;
-} // namespace CallbackChain
+}
 
 namespace RobloxThread
 {
@@ -118,14 +118,14 @@ const uintptr_t GetCapabilities = REBASE(0x1DED0C0);
 constexpr uintptr_t IdentityStructIdentity = 0x0;
 constexpr uintptr_t IdentityStructCapabilities = 0x28;
 constexpr uintptr_t IdentityStructCapabilityResolver = 0x30;
-} // namespace RobloxThread
+}
 
 namespace Flags
 {
 const uintptr_t LockViolationInstanceCrash = REBASE(0x870BDC0);
 const uintptr_t LockViolationScriptCrash = REBASE(0x86BE290);
 const uintptr_t TaskSchedulerTargetFps = REBASE(0x86DBE68);
-} // namespace Flags
+}
 
 namespace Bytecode
 {
@@ -141,7 +141,7 @@ const uintptr_t LuaC_Step = REBASE(0x24E2390);
 const uintptr_t GcStep = REBASE(0x24E2120);
 const uintptr_t Freeobj = REBASE(0x24E0A30);
 const uintptr_t Luau_Load = REBASE(0x24E59D0);
-} // namespace Luau
+}
 
 const uintptr_t LuaD_throw = REBASE(0x24C7860);
 const uintptr_t luaF_freeproto = REBASE(0x2552E10);
@@ -163,7 +163,7 @@ const uintptr_t methoderror = REBASE(0x24E3040);
 const uintptr_t indexerror = REBASE(0x24E2F40);
 const uintptr_t ordererror = REBASE(0x24E2EC0);
 const uintptr_t forerrorL = REBASE(0x24E2D90);
-} // namespace LuaError
+}
 
 const uintptr_t newpage = REBASE(0x254DA00);
 const uintptr_t newclasspage = REBASE(0x254E360);
@@ -187,17 +187,17 @@ namespace Refs
 {
 constexpr uintptr_t luaThreadRefId = 0x30;
 constexpr uintptr_t functionRefId = 0x34;
-} // namespace Refs
-} // namespace SignalSlot
+}
+}
 
-} // namespace Signal
+}
 
 namespace Slot_wrapper
 {
 constexpr uintptr_t weak_object_ref = 0x68;
 constexpr uintptr_t thread = 0x28;
 constexpr uintptr_t weak_object_ref_candidates[] = {0x60, 0x28, 0x38, 0x80, 0x68, 0x88};
-} // namespace Slot_wrapper
+}
 
 namespace Connection
 {
@@ -209,7 +209,7 @@ constexpr uintptr_t slot_scan_last = 0x80;
 constexpr uintptr_t userdata_slot_alias = 0x08;
 constexpr uintptr_t userdata_slot_alias_bias = 0x08;
 constexpr uintptr_t userdata_impl_scan_last = 0x50;
-} // namespace Connection
+}
 
 namespace jobs_offsets
 {
@@ -217,7 +217,7 @@ const uintptr_t start = 0xC8;
 const uintptr_t end = 0xD0;
 const uintptr_t scriptContext = 0x1C0;
 const uintptr_t job_name = 0x18;
-} // namespace jobs_offsets
+}
 
 namespace RunService
 {
@@ -232,7 +232,7 @@ constexpr uintptr_t isNil = 0x19;
 constexpr uintptr_t priority = 0x20;
 constexpr uintptr_t vecFirst = 0x28;
 constexpr uintptr_t vecLast = 0x30;
-} // namespace BindingTree
+}
 
 namespace Binding
 {
@@ -241,7 +241,7 @@ constexpr uintptr_t name = 0x0;
 constexpr uintptr_t nameSize = 0x10;
 constexpr uintptr_t nameCaps = 0x18;
 constexpr uintptr_t callbackObject = 0x30;
-} // namespace Binding
+}
 
 namespace CallbackRef
 {
@@ -249,13 +249,13 @@ constexpr uintptr_t owner = 0x10;
 constexpr uintptr_t thread = 0x28;
 constexpr uintptr_t threadRefId = 0x30;
 constexpr uintptr_t functionRefId = 0x34;
-} // namespace CallbackRef
+}
 
 constexpr uintptr_t MaxNameLength = 0x400;
 constexpr int MaxPriorityBuckets = 4096;
 constexpr int MaxBindingsPerNode = 4096;
 constexpr uint32_t MaxRefId = 0xFFFFFF;
-} // namespace RunService
+}
 
 namespace DataModel
 {
@@ -265,7 +265,7 @@ const uintptr_t PlaceId = 0x1A8;
 const uintptr_t FakeDataModelToDataModel = 0x1F8;
 const uintptr_t FakeDataModelPointer = REBASE(0x940D350);
 const uintptr_t InParallelPhase = 0x58D;
-} // namespace DataModel
+}
 
 namespace ScriptContext
 {
@@ -275,7 +275,7 @@ const uintptr_t DataModel = 0x100;
 const uintptr_t ModuleLoader = 0xAA8;
 const uintptr_t StartedModules = 0xB30;
 const uintptr_t ExtraSpaceLink = 0x18;
-} // namespace ScriptContext
+}
 
 namespace StartedModuleSet
 {
@@ -287,7 +287,7 @@ constexpr uintptr_t NodeRight = 0x10;
 constexpr uintptr_t NodeIsNil = 0x19;
 constexpr uintptr_t NodeWeakPtr = 0x20;
 constexpr uintptr_t NodeWeakCtrl = 0x28;
-} // namespace StartedModuleSet
+}
 
 namespace BasePart
 {
@@ -296,14 +296,14 @@ namespace PrimitiveStructure
 {
 const uintptr_t Overlap = 0x200;
 }
-} // namespace BasePart
+}
 
 namespace Instance
 {
 const uintptr_t ClassDescriptor = 0x18;
 const uintptr_t SharedRefControl = 0x10;
 const uintptr_t SharedRefUseCount = 0x8;
-} // namespace Instance
+}
 
 namespace ClassDescriptor
 {
@@ -345,19 +345,19 @@ const uintptr_t FloatVectorTidy = REBASE(0x76E690);
 const uintptr_t SharedCountRelease = REBASE(0x751F90);
 constexpr uint32_t ContentSourceTypeMax = 4;
 constexpr uint32_t FlagScriptable = 0x10;
-} // namespace Property
+}
 
 namespace TypeInfo
 {
 const uintptr_t Name = 0x8;
 const uintptr_t TypeNum = 0x30;
-} // namespace TypeInfo
+}
 
 namespace EnumItem
 {
 const uintptr_t Name = 0x8;
 const uintptr_t Value = 0x30;
-} // namespace EnumItem
+}
 
 namespace AssetContentMap
 {
@@ -373,7 +373,7 @@ const uintptr_t SlotStride = 0x50;
 const uintptr_t SlotKey = 0x0;
 const uintptr_t SlotValue = 0x20;
 const uintptr_t Destroy = REBASE(0xCB6060);
-} // namespace AssetContentMap
+}
 
 namespace RemoteEvent
 {
@@ -384,13 +384,13 @@ const uintptr_t SignatureTypesStart = 0x8;
 const uintptr_t SignatureNameStart = 0x0;
 const uintptr_t SignatureTypeStride = 0x70;
 const uintptr_t RaiseEventVftSlot = 0x18;
-} // namespace RemoteEvent
+}
 
 namespace LocalScript
 {
 const uintptr_t Actor = 0x60;
 const uintptr_t ProtectedString = 0x178;
-} // namespace LocalScript
+}
 
 namespace ModuleScript
 {
@@ -400,7 +400,7 @@ const uintptr_t VmSlotRecord = 0x138;
 const uintptr_t VmSlotMap = 0x160;
 const uintptr_t Size = 0x168;
 constexpr uintptr_t SlotTagMask = 0x7;
-} // namespace ModuleScript
+}
 
 namespace ModuleState
 {
@@ -410,7 +410,7 @@ constexpr uintptr_t ResultRef = 0x18;
 constexpr uintptr_t WeakRef = 0x1C;
 constexpr uintptr_t Size = 0x28;
 constexpr uint8_t Loaded = 3;
-} // namespace ModuleState
+}
 
 namespace ModuleStateMap
 {
@@ -419,7 +419,7 @@ constexpr uintptr_t Count = 0x10;
 constexpr uintptr_t NodeNext = 0x0;
 constexpr uintptr_t NodeKey = 0x10;
 constexpr uintptr_t NodeRecord = 0x18;
-} // namespace ModuleStateMap
+}
 
 namespace ProtectedString
 {
@@ -429,14 +429,14 @@ const uintptr_t Kind = 0x10;
 const uintptr_t Holder = 0x20;
 const uintptr_t HolderData = 0x10;
 const uintptr_t HolderSize = 0x18;
-} // namespace ProtectedString
+}
 
 namespace RenderView
 {
 const uintptr_t RenderJobToView = 0x1E0;
 const uintptr_t ViewToDevice = 0x10;
 const uintptr_t DeviceToSwapChain = 0x80;
-} // namespace RenderView
+}
 
 namespace RakNet
 {
@@ -446,7 +446,7 @@ const int SendSlot = 25;
 const uint32_t JobToPeerOff = 0x1E0;
 constexpr const char* JobNameSend = "Net Peer Send";
 constexpr const char* JobNameRecv = "Net PacketReceive";
-} // namespace RakNet
+}
 
 namespace RbxTransport
 {
@@ -481,22 +481,22 @@ const int OnReceiveSlot = 2;
 const uintptr_t OnReceive = REBASE(0x4D23DD0);
 const uint32_t OwnerConnOff = 0x3FF0;
 const uint32_t OwnerConnScanLimit = 0x11E0;
-} // namespace Client
-} // namespace RbxTransport
+}
+}
 
 namespace Signal
 {
 const uintptr_t FunctionSlotVftable = REBASE(0x7564FD0);
 const uintptr_t FunctionSlotAlternateVftable = REBASE(0x7564E50);
 const uintptr_t WaitSlotVftable = REBASE(0x7564D30);
-} // namespace Signal
+}
 
 namespace SharedString
 {
 const uintptr_t NodeString = 0x18;
 const uintptr_t NodeRefCount = 0x40;
 const uintptr_t Release = REBASE(0x830090);
-} // namespace SharedString
+}
 
 namespace Flags
 {
@@ -521,8 +521,8 @@ constexpr uintptr_t NodeEntry = 0x30;
 constexpr uintptr_t EntryStorage = 0x20;
 constexpr uintptr_t EntrySnapshot = 0x28;
 constexpr size_t MaxFlags = 65536;
-} // namespace Reg
-} // namespace Flags
+}
+}
 
 namespace Luau
 {
@@ -536,7 +536,7 @@ const uintptr_t GetTypeName = REBASE(0x24C2470);
 const uintptr_t GetObjectTypeName = REBASE(0x255CEB0);
 const uintptr_t GetObjectTypeNameString = REBASE(0x255CD20);
 const uintptr_t GetLine = REBASE(0x24E2A40);
-} // namespace Luau
+}
 const uintptr_t ConnectionDisconnect = REBASE(0x1FD8790);
 
 namespace Security
@@ -544,7 +544,7 @@ namespace Security
 inline constexpr uintptr_t LuauLoadDtcPatch = 0x24E5570;
 }
 const uintptr_t OpcodeDecodeTable = REBASE(0x77EBEA0);
-} // namespace ClientOffsets
+}
 
 namespace ClientBuild
 {

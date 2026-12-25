@@ -78,7 +78,7 @@ LogFileState MakeState()
                                    FILE_ATTRIBUTE_NORMAL, nullptr);
     }
 
-    // Fallback for manual-mapped DLLs or read-only directories: %LOCALAPPDATA%\Aurion\Logs.log
+
     if (state.handle == INVALID_HANDLE_VALUE)
     {
         char localAppData[MAX_PATH]{};
@@ -128,7 +128,7 @@ void RotateIfNeededLocked(LogFileState& state)
                                FILE_ATTRIBUTE_NORMAL, nullptr);
     state.pendingWrites = 0;
 }
-} // namespace
+}
 
 LogManager log_mgr;
 
@@ -297,7 +297,7 @@ void Init()
     }
     state.initialized = true;
     LeaveCriticalSection(&state.lock);
-    // The session banner is written by the first Write while the gate is open.
+
 }
 
 const char* Path()
@@ -330,13 +330,13 @@ void Message(const char* source, const char* text)
                                 source ? source : "log", text);
     Write(line, ClampFormattedLength(length, sizeof(line)));
 }
-} // namespace LogFile
+}
 
 void Log_Level(LogLevel level, const char* source, const char* fmt, ...)
 {
-    // The in-memory module log buffer (internal UI Console tab / bridge
-    // logs.list) always records Info+ entries; only Logs.log on disk is gated
-    // by %APPDATA%\Aurion\logs.on.
+
+
+
     if (level == LogLevel::Off || static_cast<uint8_t>(level) < static_cast<uint8_t>(LogFile::GetLevel()))
         return;
 
@@ -410,7 +410,7 @@ std::string JsonEscape(const char* text)
     }
     return out;
 }
-} // namespace
+}
 
 namespace EventLog
 {
@@ -429,7 +429,7 @@ void Emit(const char* event, const std::string& detail)
     payload += "}";
     Log_Level(LogLevel::Info, "Event", "%s", payload.c_str());
 }
-} // namespace EventLog
+}
 
 void Log_Internal(const char* source, const char* fmt, ...)
 {

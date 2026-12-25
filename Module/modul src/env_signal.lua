@@ -7,8 +7,8 @@ function Signal.new()
     return self
 end
 
--- Internal readonly signals share the connection list with a private firing
--- handle; the public side exposes Connect/Once/Wait but no Fire.
+
+
 local ReadOnlySignalMethods = {}
 
 function Signal.newReadOnly()

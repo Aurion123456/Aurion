@@ -14,9 +14,9 @@ namespace RConsole
 static std::mutex ConsoleMutex;
 static std::queue<std::function<void()>> PendingOps;
 
-// Supports @@RED@@, @@BLUE@@, @@GREEN@@, @@YELLOW@@, @@WHITE@@, @@BLACK@@,
-// @@CYAN@@, @@MAGENTA@@, @@RESET@@, @@GRAY@@, @@BROWN@@, @@ORANGE@@, @@LIGHT_BLUE@@,
-// @@LIGHT_GREEN@@, @@LIGHT_CYAN@@, @@LIGHT_RED@@, @@LIGHT_MAGENTA@@
+
+
+
 
 static const struct
 {
@@ -70,7 +70,7 @@ bool EnsureConsole()
     SetConsoleTitleA("justafatguy67");
     SetConsoleOutputCP(CP_UTF8);
 
-    // Enable VT processing for ANSI if possible
+
     DWORD mode = 0;
     if (GetConsoleMode(ConsoleHandle, &mode))
         SetConsoleMode(ConsoleHandle, mode | ENABLE_PROCESSED_OUTPUT | ENABLE_WRAP_AT_EOL_OUTPUT);
@@ -88,7 +88,7 @@ void WriteToConsole(const char* text, WORD color)
 
     while (*cursor)
     {
-        // Check for color tokens
+
         if (*cursor == '@' && *(cursor + 1) == '@')
         {
             const char* before = cursor;
@@ -96,7 +96,7 @@ void WriteToConsole(const char* text, WORD color)
             DWORD newColor = ParseColorToken(cursor, dummy);
             if (cursor != before)
             {
-                // Flush text before token
+
                 if (before > text)
                     WriteConsoleA(ConsoleHandle, text, (DWORD)(before - text), &written, nullptr);
                 SetConsoleTextAttribute(ConsoleHandle, (WORD)newColor);
@@ -108,11 +108,11 @@ void WriteToConsole(const char* text, WORD color)
         ++cursor;
     }
 
-    // Flush remaining text
+
     if (cursor > text)
         WriteConsoleA(ConsoleHandle, text, (DWORD)(cursor - text), &written, nullptr);
 
-    // Newline
+
     WriteConsoleA(ConsoleHandle, "\n", 1, &written, nullptr);
 }
 
@@ -187,7 +187,7 @@ int rconsoleprint(lua_State* L)
         lua_pop(L, 1);
     }
 
-    // Check if third arg is false -> don't escape
+
     bool escape = true;
     if (!lua_isnone(L, 3))
         escape = lua_toboolean(L, 3) != 0;
@@ -217,7 +217,7 @@ int rconsoleinfo(lua_State* L)
     if (!EnsureConsole())
         return 0;
 
-    // Prefix with [INFO] in cyan
+
     std::string output = "@@CYAN@@@@LIGHT_BLUE@@[INFO]@@RESET@@ " + text;
     WriteToConsole(output.c_str(), FOREGROUND_GREEN | FOREGROUND_BLUE | FOREGROUND_INTENSITY);
     return 0;
@@ -267,7 +267,7 @@ int rconsoleerr(lua_State* L)
         }
     }
 
-    // Also return the string
+
     lua_pushstring(L, text.c_str());
     return 1;
 }
@@ -284,10 +284,10 @@ int rconsoleinput(lua_State* L)
             return 1;
         }
 
-        // Flush any pending output
+
         if (ConsoleHandle != INVALID_HANDLE_VALUE)
         {
-            // Show prompt
+
             DWORD written = 0;
             WriteConsoleA(ConsoleHandle, "> ", 2, &written, nullptr);
         }
@@ -299,10 +299,10 @@ int rconsoleinput(lua_State* L)
 
     if (inputHandle != INVALID_HANDLE_VALUE)
     {
-        // Use ReadConsoleA for proper line input
+
         ReadConsoleA(inputHandle, buffer, sizeof(buffer) - 1, &read, nullptr);
 
-        // Remove trailing \r\n
+
         while (read > 0 && (buffer[read - 1] == '\n' || buffer[read - 1] == '\r'))
             buffer[--read] = '\0';
     }
@@ -320,7 +320,7 @@ int rconsolename(lua_State* L)
 
     if (EnsureConsole() && name)
     {
-        // Truncate to reasonable length
+
         char title[256] = {0};
         strncpy_s(title, name, min(len, (size_t)255));
         SetConsoleTitleA(title);
@@ -401,7 +401,7 @@ int rconsoletop(lua_State* L)
 
 void ResetLibraryState()
 {
-    // Don't destroy the console on reset — just clear state flags
+
     ConsoleVisible = true;
     ConsoleTopmost = false;
 }
@@ -410,47 +410,47 @@ void register_lib(lua_State* L)
 {
     funcnameinc = 0;
 
-    // rconsolecreate / consolecreate
+
     Environment->make_aliases(L, rconsolecreate, funcnameinc++, {"rconsolecreate", "consolecreate"});
 
-    // rconsoledestroy / consoledestroy
+
     Environment->make_aliases(L, rconsoledestroy, funcnameinc++, {"rconsoledestroy", "consoledestroy"});
 
-    // rconsoleclear / consoleclear
+
     Environment->make_aliases(L, rconsoleclear, funcnameinc++, {"rconsoleclear", "consoleclear"});
 
-    // rconsoleprint / consoleprint
+
     Environment->make_aliases(L, rconsoleprint, funcnameinc++, {"rconsoleprint", "consoleprint"});
 
-    // rconsoleinfo
+
     Environment->make_global(L, "rconsoleinfo", rconsoleinfo, funcnameinc++);
 
-    // rconsolewarn
+
     Environment->make_global(L, "rconsolewarn", rconsolewarn, funcnameinc++);
 
-    // rconsoleerr / rconsoleerror
+
     Environment->make_global(L, "rconsoleerr", rconsoleerr, funcnameinc++);
     Environment->make_global(L, "rconsoleerror", rconsoleerr, funcnameinc++);
 
-    // rconsoleinput / consoleinput
+
     Environment->make_aliases(L, rconsoleinput, funcnameinc++, {"rconsoleinput", "consoleinput"});
 
-    // rconsolename / rconsolesettitle / consolesettitle
+
     Environment->make_aliases(L, rconsolename, funcnameinc++, {"rconsolename", "rconsolesettitle", "consolesettitle"});
 
-    // rconsoleshow
+
     Environment->make_global(L, "rconsoleshow", rconsoleshow, funcnameinc++);
 
-    // rconsolehide
+
     Environment->make_global(L, "rconsolehide", rconsolehide, funcnameinc++);
 
-    // rconsoletoggle
+
     Environment->make_global(L, "rconsoletoggle", rconsoletoggle, funcnameinc++);
 
-    // rconsoletop
+
     Environment->make_global(L, "rconsoletop", rconsoletop, funcnameinc++);
 
-    // rconsolehidden (alias for rconsolehide)
+
     Environment->make_global(L, "rconsolehidden", rconsolehide, funcnameinc++);
 }
-} // namespace RConsole
+}

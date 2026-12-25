@@ -68,7 +68,7 @@ std::string CallTovek(const std::string& payload, const std::string& scriptName,
     orion_tovek_free(result, outLen);
     return output;
 }
-} // namespace
+}
 
 std::string Request(const std::string& bytecode, const std::string& scriptName, int& status,
                     const std::unordered_map<std::string, std::string>& extraHeaders)
@@ -133,12 +133,12 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
         result = std::move(body);
     };
 
-    // 1. as stored by Roblox (opcode-encoded, key 203), then plain.
+
     tryVariant(bytecode, kEncodeKey);
     tryVariant(bytecode, 1);
-    // 2. Byte 0 of a fetched script gets rewritten to the executor's compiler
-    // version before it reaches us, which desyncs a v10-v14 chunk. Restoring it
-    // is a one-byte fix, so sweep every version the lifter understands.
+
+
+
     if (!done && !shapeError.empty())
     {
         const unsigned char original = static_cast<unsigned char>(bytecode[0]);
@@ -166,5 +166,5 @@ std::string Request(const std::string& bytecode, const std::string& scriptName, 
     status = finalStatus;
     return result;
 }
-} // namespace Tovek
-} // namespace Miscellaneous
+}
+}

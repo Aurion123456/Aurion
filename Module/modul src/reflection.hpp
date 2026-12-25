@@ -91,4 +91,4 @@ int setcallbackvalue(lua_State* L);
 int getpcd(lua_State* L);
 
 void register_lib(lua_State* L);
-} // namespace Reflection
+}

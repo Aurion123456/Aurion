@@ -1,12 +1,12 @@
--- Post-deploy smoke suite for the encrypted embedded Lua build.
--- Run in the executor UI or via:
---   python not/send_script.py -f not/deploy_smoke.lua
--- Writes orion_deploy_smoke_result.json into the Orion workspace.
+
+
+
+
 
 local HttpService = game:GetService("HttpService")
 local env = getgenv()
 
--- Environment libraries are scheduled asynchronously during init.
+
 task.wait(0.1)
 
 local results = {}

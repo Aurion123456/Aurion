@@ -5,7 +5,7 @@
 
 namespace EmbeddedScripts
 {
-// Order must match SCRIPTS in not/gen_build_watermark.py.
+
 enum class Id : uint32_t
 {
     None = 0,
@@ -48,8 +48,8 @@ enum class Id : uint32_t
     Count,
 };
 
-// Returns the decrypted Lua source for one embedded blob. The keystream is
-// derived from the build watermark parts, so a modified watermark yields
-// garbage (or an empty string when the watermark invariant is broken).
+
+
+
 const std::string& Get(Id id);
-} // namespace EmbeddedScripts
+}

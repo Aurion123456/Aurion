@@ -19,4 +19,4 @@ inline bool IsInGame(uintptr_t DataModel)
         return false;
     }
 }
-} // namespace Utils
+}

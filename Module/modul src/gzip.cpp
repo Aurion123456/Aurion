@@ -6,12 +6,12 @@
 
 namespace
 {
-// Bit reader over a byte buffer, least-significant-bit first as DEFLATE requires.
+
 struct BitReader
 {
     const std::uint8_t* data;
     std::size_t size;
-    std::size_t pos = 0; // byte offset
+    std::size_t pos = 0;
     std::uint32_t bitBuf = 0;
     int bitCount = 0;
     bool failed = false;
@@ -45,11 +45,11 @@ struct BitReader
     }
 };
 
-// Canonical Huffman table: (code length -> symbol) decoded one bit at a time.
-// Simplicity over speed; HTTP bodies here are small.
+
+
 struct Huffman
 {
-    // counts[len] = number of codes of that length, symbols in canonical order
+
     std::uint16_t counts[16] = {};
     std::vector<std::uint16_t> symbols;
 
@@ -62,7 +62,7 @@ struct Huffman
 
         counts[0] = 0;
 
-        // Guard against over-subscribed tables.
+
         int left = 1;
         for (int len = 1; len < 16; ++len)
         {
@@ -130,7 +130,7 @@ bool InflateBlock(BitReader& br, std::string& out)
 
         if (type == 0)
         {
-            // stored
+
             br.AlignByte();
             if (br.bitCount >= 8)
                 return false;
@@ -262,7 +262,7 @@ bool InflateBlock(BitReader& br, std::string& out)
                     if (distance <= 0 || static_cast<std::size_t>(distance) > out.size())
                         return false;
 
-                    // Copy may overlap the output being produced.
+
                     std::size_t src = out.size() - static_cast<std::size_t>(distance);
                     for (int i = 0; i < length; ++i)
                         out.push_back(out[src + static_cast<std::size_t>(i)]);
@@ -271,14 +271,14 @@ bool InflateBlock(BitReader& br, std::string& out)
         }
         else
         {
-            return false; // reserved block type
+            return false;
         }
 
         if (last)
             return true;
     }
 }
-} // namespace
+}
 
 bool Gzip::LooksGzipped(const std::string& data)
 {
@@ -298,39 +298,39 @@ bool Gzip::Decompress(const std::string& data, std::string& out)
         return false;
 
     const std::uint8_t method = bytes[2];
-    if (method != 8) // only DEFLATE
+    if (method != 8)
         return false;
 
     const std::uint8_t flags = bytes[3];
 
-    std::size_t offset = 10; // fixed header
+    std::size_t offset = 10;
 
-    if (flags & 0x04) // FEXTRA
+    if (flags & 0x04)
     {
         if (offset + 2 > size)
             return false;
         const int xlen = bytes[offset] | (bytes[offset + 1] << 8);
         offset += 2 + static_cast<std::size_t>(xlen);
     }
-    if (flags & 0x08) // FNAME
+    if (flags & 0x08)
     {
         while (offset < size && bytes[offset] != 0)
             offset++;
         offset++;
     }
-    if (flags & 0x10) // FCOMMENT
+    if (flags & 0x10)
     {
         while (offset < size && bytes[offset] != 0)
             offset++;
         offset++;
     }
-    if (flags & 0x02) // FHCRC
+    if (flags & 0x02)
         offset += 2;
 
     if (offset >= size)
         return false;
 
-    // Trailer is 8 bytes (CRC32 + ISIZE); exclude it from the inflate window.
+
     if (size < offset + 8)
         return false;
 

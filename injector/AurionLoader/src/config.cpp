@@ -24,8 +24,8 @@ std::wstring ReadString(const wchar_t* key, const std::wstring& fallback = {})
 std::wstring ReadLongString(const wchar_t* key, const std::wstring& fallback = {})
 {
     std::wstring path = ConfigFilePath();
-    // Accounts persist as a single escaped field; read with a larger ceiling
-    // than the fixed INI buffer so a long local profile list is not truncated.
+
+
     std::vector<wchar_t> buffer(16384);
     GetPrivateProfileStringW(kSection, key, fallback.c_str(), buffer.data(), static_cast<DWORD>(buffer.size()), path.c_str());
     return std::wstring(buffer.data());
@@ -42,7 +42,7 @@ std::wstring AppDataPath()
         base = std::filesystem::path(L"Aurion");
     return base.wstring();
 }
-} // namespace
+}
 
 std::wstring ConfigFilePath()
 {
@@ -119,7 +119,7 @@ void SaveConfig(const LoaderConfig& config)
     WritePrivateProfileStringW(kSection, L"language", std::to_wstring(config.language).c_str(), path.c_str());
     WritePrivateProfileStringW(kSection, L"lang_auto", config.langAuto ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(kSection, L"settings", config.settings.c_str(), path.c_str());
-    WritePrivateProfileStringW(nullptr, nullptr, nullptr, path.c_str()); // flush INI cache
+    WritePrivateProfileStringW(nullptr, nullptr, nullptr, path.c_str());
 }
 
 std::wstring McpMarkerPath()

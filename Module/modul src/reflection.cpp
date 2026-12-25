@@ -118,17 +118,17 @@ static bool CheckPointer(uintptr_t Address)
         return false;
     }
 }
-} // namespace Checker
+}
 
 static const char* decode_interned_name(uintptr_t namePtr)
 {
     if (!namePtr || !can_read(namePtr, 1))
         return nullptr;
 
-    // 0.751 NameManager stores interned names in an MSVC std::string-like
-    // object: 16-byte inline buffer (or heap pointer) at +0x0, size at +0x10
-    // and capacity at +0x18. Short names keep their characters inline at
-    // namePtr; longer names (e.g. AttributesSerialize) use the heap pointer.
+
+
+
+
     size_t size = 0;
     size_t capacity = 0;
     if (can_read(namePtr + 0x10, sizeof(size_t) * 2) && read_value(namePtr + 0x10, size) &&
@@ -171,9 +171,9 @@ const char* get_property_name(uintptr_t prop)
             return name;
     }
 
-    // Some descriptor layouts keep the name only at +0x68 (verified:
-    // removing this source breaks real properties like Transparency in
-    // debUNC, so it stays despite sharing the Instance::Name offset).
+
+
+
     if (can_read(prop + Offsets::Instance::Name, sizeof(uintptr_t)))
     {
         uintptr_t namePtr = seh_read_ptr(prop + Offsets::Instance::Name);
@@ -482,8 +482,8 @@ bool resolve_property(lua_State* L, std::uintptr_t& out_instance, std::uintptr_t
 {
     constexpr std::uintptr_t ClassDescriptorOffset = 0x18;
     constexpr std::uintptr_t PropertyMapOffset = ClientOffsets::RobloxProperty::PropertyMapOffset;
-    // 0.750 property map layout (verified in GetProperty at 0x1D8CEB0):
-    //   +0x08 mask, +0x0C bucket shift, +0x18 bucket indices, +0x20 property table
+
+
     constexpr std::uintptr_t BucketIndicesOffset = PropertyMapOffset + 0x18;
     constexpr std::uintptr_t PropertyTableOffset = PropertyMapOffset + 0x20;
     constexpr std::uintptr_t BucketMaskOffset = ClientOffsets::MemberMap::Mask;
@@ -514,9 +514,9 @@ bool resolve_property(lua_State* L, std::uintptr_t& out_instance, std::uintptr_t
             std::uintptr_t nameKey = Roblox::InternName(propertyName);
             if (nameKey)
             {
-                // Guard the client's hash probe: on a garbage/corrupt property
-                // map the open-addressing probe can spin forever (observed as a
-                // hard freeze). Only call it when the map looks sane.
+
+
+
                 uint32_t mapMask = 0, mapShift = 0;
                 uintptr_t mapIndices = 0, mapTable = 0;
                 const bool mapSane = read_value(classDescriptor + BucketMaskOffset, mapMask) &&
@@ -541,9 +541,9 @@ bool resolve_property(lua_State* L, std::uintptr_t& out_instance, std::uintptr_t
                             read_value(classDescriptor + PropertyTableOffset, propertyTable) && propertyTable &&
                             read_value(classDescriptor + BucketMaskOffset, bucketMask))
                         {
-                            // FindBucket's index is not bounded by mapMask
-                            // (the engine wraps it), so bounding it here
-                            // rejects real properties such as Part.size_xml.
+
+
+
                             std::uint32_t mappedIndex = 0;
                             if (read_value(bucketIndices +
                                                static_cast<std::uintptr_t>(lookup.index) * sizeof(std::uint32_t),
@@ -791,8 +791,8 @@ struct MainImageRange
     uintptr_t end = 0;
 };
 
-// Main executable range from its own PE header (SizeOfImage), cached once.
-// Avoids a Psapi dependency: GetModuleHandleW is in kernel32, already linked.
+
+
 const MainImageRange& main_image_range()
 {
     static const MainImageRange range = []() -> MainImageRange
@@ -819,7 +819,7 @@ bool address_in_main_image(uintptr_t addr) noexcept
     const MainImageRange& range = main_image_range();
     return range.base != 0 && addr >= range.base && addr < range.end;
 }
-} // namespace
+}
 
 uintptr_t get_property_getter(uintptr_t prop)
 {
@@ -1188,9 +1188,9 @@ bool push_property_value_direct(lua_State* L, uintptr_t instance, uintptr_t prop
 
     const std::string typeName = get_property_type_name_lower(prop_desc);
 
-    // String, BinaryString, SharedString and Content/ContentId all carry the
-    // same native string storage; preserve embedded NUL bytes instead of
-    // relying on the scriptable flag or on the numeric type id alone.
+
+
+
     if (typeName == "content" || typeName == "contentid" || typeName == "sharedstring" || prop_type == 63)
     {
         std::string strResult;
@@ -1263,9 +1263,9 @@ static bool is_property_readable(lua_State* L, int idx, const char* name)
     return readable;
 }
 
-// Reads the ClassDescriptor name of a Roblox Object (Instance or non-Instance
-// Object such as EditableImage). Used to tell real Objects apart from other
-// userdata (signals, connections, EnumItems, executor objects, ...).
+
+
+
 static bool read_object_class_name(uintptr_t instance, char* out, size_t outSize) noexcept
 {
     if (!instance || !out || outSize < 2 || !can_read(instance + Offsets::Instance::ClassDescriptor, sizeof(uintptr_t)))
@@ -1302,7 +1302,7 @@ static bool read_object_class_name(uintptr_t instance, char* out, size_t outSize
     if (tryReadStdString(namePtr) || tryReadStdString(classDescriptor + Offsets::Instance::ClassName))
         return true;
 
-    // Fallback to the interned-name reader used for property descriptors.
+
     if (const char* name = decode_interned_name(namePtr))
     {
         const size_t len = std::strlen(name);
@@ -1360,8 +1360,8 @@ static bool is_roblox_object(lua_State* L, int idx, uintptr_t& outInstance)
             return false;
     }
 
-    // Instances report the generic "Instance" metatable type; non-Instance
-    // Roblox Objects (e.g. EditableImage) report "Object".
+
+
     const char* typeName = luaL_typename(L, idx);
     if (typeName && std::strcmp(typeName, ("Instance")) != 0 && std::strcmp(typeName, ("Object")) != 0 &&
         std::strcmp(typeName, className) != 0)
@@ -1378,13 +1378,13 @@ int isscriptable(lua_State* L)
     uintptr_t inst = 0;
     if (!is_roblox_object(L, 1, inst))
     {
-        // Never report a non-Object as readable.
+
         lua_pushboolean(L, false);
         return 1;
     }
 
-    // Reading through the normal path also respects setscriptable overrides
-    // installed on the extra-index hook.
+
+
     if (is_property_readable(L, 1, prop_name))
     {
         lua_pushboolean(L, true);
@@ -1394,8 +1394,8 @@ int isscriptable(lua_State* L)
     uintptr_t resolvedInstance = 0, prop = 0;
     if (!resolve_property(L, resolvedInstance, prop) || !prop)
     {
-        // Volt: an invalid property name raises an error. false still means the
-        // property exists on this class but is hidden.
+
+
         luaL_argerror(L, 2, ("invalid property"));
         return 0;
     }
@@ -1416,8 +1416,8 @@ int setscriptable(lua_State* L)
     uintptr_t resolvedInstance = 0, prop = 0;
     if (!resolve_property(L, resolvedInstance, prop) || !resolvedInstance || !prop)
     {
-        // Nonexistent or another class's property: leave it hidden and stay a
-        // no-op instead of erroring (sUNC treats invalid names as no-ops).
+
+
         lua_pushboolean(L, false);
         return 1;
     }
@@ -1430,8 +1430,8 @@ int setscriptable(lua_State* L)
     if (!hasOverride)
         wasScriptable = readable || read_scriptable_flag(prop);
 
-    // Properties that are already readable normally stay readable; only
-    // hidden properties (or ones with an existing override) are tracked.
+
+
     if (!readable || hasOverride)
         store_scriptable_override(L, 1, prop_name, state);
 
@@ -1455,10 +1455,10 @@ static const char* validate_instance_and_property_args(lua_State* L)
     return lua_tostring(L, 2);
 }
 
-// gethiddenproperty(object, property) -> value?, hidden?
-//   * property does not exist ......... errors
-//   * write-only / unreadable ......... nil, hidden-flag
-//   * ordinary readable property ...... value, false
+
+
+
+
 int gethiddenproperty(lua_State* L)
 {
     constexpr int BinaryStringType = 30;
@@ -1478,7 +1478,7 @@ int gethiddenproperty(lua_State* L)
 
     const bool hidden = !read_scriptable_flag(propertyDescriptor);
 
-    // readable without touching scriptability: direct reflection getter
+
     if (push_property_value_direct(L, instance, propertyDescriptor))
     {
         lua_pushboolean(L, hidden);
@@ -1546,7 +1546,7 @@ int gethiddenproperty(lua_State* L)
     {
         LOGF("Reflection", "gethiddenproperty: '%s' type=%d getter failed: %s", propertyName, originalType,
              lua_tostring(L, -1) ? lua_tostring(L, -1) : "non-string error");
-        // no getter: write-only, or the value cannot be read
+
         lua_settop(L, top);
         lua_pushnil(L);
         lua_pushboolean(L, hidden);
@@ -1557,10 +1557,10 @@ int gethiddenproperty(lua_State* L)
     return 2;
 }
 
-// sethiddenproperty(object, property, value) -> hidden?
-//   * property does not exist ......... nil          (no value)
-//   * normally scriptable property .... false
-//   * normally non-scriptable ......... true
+
+
+
+
 int sethiddenproperty(lua_State* L)
 {
     constexpr int BinaryStringType = 30;
@@ -1733,9 +1733,9 @@ int getproperties(lua_State* L)
 
     std::vector<uintptr_t> all_props = get_all_properties_for_instance(inst);
 
-    // Optional skip table: getproperties(inst, {PrivateServerId = true, ...})
-    // Some properties log warnings (or are server-only) when read on the client,
-    // so callers can exclude them before they are touched.
+
+
+
     std::unordered_set<std::string> skip;
     if (lua_istable(L, 2))
     {
@@ -1793,8 +1793,8 @@ int getcallbackvalue(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TUSERDATA);
     luaL_checktype(L, 2, LUA_TSTRING);
-    // return_raw: hand back the stored callback value without callable
-    // filtering (a non-function stored value is returned as-is).
+
+
     const bool returnRaw = lua_toboolean(L, 3) != 0;
 
     uintptr_t TrackedInstance = 0;
@@ -1837,9 +1837,9 @@ int getcallbackvalue(lua_State* L)
     if (!read_value(Descriptor + Offsets::Properties::CallbackOffsetInDescriptor, RelativeOffset) ||
         RelativeOffset == 0)
     {
-        // A real callback property has a non-zero descriptor offset. If it
-        // is zero the property simply is not a callback (e.g. "Name"), so
-        // error as debUNC expects.
+
+
+
         luaL_argerror(L, 2, ("property is not a callback"));
         return 0;
     }
@@ -1853,10 +1853,10 @@ int getcallbackvalue(lua_State* L)
     uintptr_t LiveThreadRef = 0;
     uint32_t FunctionRef = 0;
 
-    // Read the function ref directly. The owning thread may already have
-    // finished (a callback set by a short-lived game script), but the registry
-    // reference stays valid for the VM, so requiring a live thread/global
-    // match would wrongly return nil for those callbacks.
+
+
+
+
     if (!read_value(Holder + Offsets::Properties::CallbackOwnerOffset, Owner) || !Owner ||
         !read_value(Owner + ClientOffsets::CallbackChain::CaptureObject, Callback) || !Callback ||
         !read_value(Callback + ClientOffsets::CallbackChain::CaptureContext, CallbackContext) || !CallbackContext ||
@@ -2205,4 +2205,4 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("setcallbackmember"), setcallbackvalue, Reflection::funcnameinc++);
     Environment->make_global(L, ("set_callback_member"), setcallbackvalue, Reflection::funcnameinc++);
 }
-} // namespace Reflection
+}

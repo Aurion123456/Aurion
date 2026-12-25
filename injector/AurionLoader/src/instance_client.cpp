@@ -20,11 +20,11 @@
 namespace
 {
 constexpr size_t kTokenLength = 32;
-constexpr uint32_t kRequestMagic = 0x50445831u;  // "PDX1"
-constexpr uint32_t kResponseMagic = 0x50445832u; // "PDR1"
+constexpr uint32_t kRequestMagic = 0x50445831u;
+constexpr uint32_t kResponseMagic = 0x50445832u;
 constexpr uint32_t kCommandExecute = 1u;
 constexpr uint32_t kCommandPing = 2u;
-constexpr size_t kMaxPayloadBytes = 64u * 1024u * 1024u; // matches module cap + 64 MB script file-read cap
+constexpr size_t kMaxPayloadBytes = 64u * 1024u * 1024u;
 constexpr size_t kMaxResponseMessageBytes = 64u * 1024u;
 constexpr size_t kMaxRegistryFileBytes = 64u * 1024u;
 constexpr size_t kMaxRegistryFiles = 1024;
@@ -70,8 +70,8 @@ std::wstring LocalAppDataAurion()
     return L"Aurion";
 }
 
-// The Orion-fork Module.dll registers under %LOCALAPPDATA%\Orion instead;
-// enumerateInstances scans both registries so either module is targetable.
+
+
 std::wstring LocalAppDataOrion()
 {
     wchar_t local_app_data[MAX_PATH]{};
@@ -204,8 +204,8 @@ bool IsInstanceProcessAlive(uint32_t pid, uint64_t expected_start)
     HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
     if (!process)
     {
-        // Access denied means the process exists but belongs to a higher
-        // integrity level; the module treats that as alive too.
+
+
         return GetLastError() == ERROR_ACCESS_DENIED;
     }
     DWORD exit_code = 0;
@@ -219,7 +219,7 @@ bool IsInstanceProcessAlive(uint32_t pid, uint64_t expected_start)
             value.LowPart = creation.dwLowDateTime;
             value.HighPart = creation.dwHighDateTime;
             if (value.QuadPart != 0 && value.QuadPart != expected_start)
-                alive = false; // PID was recycled by another process
+                alive = false;
         }
     }
     CloseHandle(process);
@@ -259,9 +259,9 @@ bool ParseRegistration(const std::string& content, InstanceRecord& out)
     info.jobId = JsonText(json, "job_id");
     info.version = JsonText(json, "version");
 
-    // createdMs/processStart may legitimately be 0 ("unknown"): the alive
-    // check already skips the PID-reuse comparison for a 0 stamp, so don't
-    // silently drop otherwise-valid registrations over them.
+
+
+
     if (info.id.empty() || info.id.size() > 128 || info.pid == 0 || info.token.size() != kTokenLength)
         return false;
     out = std::move(info);
@@ -374,7 +374,7 @@ bool ConnectLoopback(uint16_t port, DWORD connect_timeout_ms, DWORD io_timeout_m
     address.sin_port = htons(port);
     address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
-    // Small header + payload exchanges: no Nagle/delayed-ACK stall.
+
     BOOL no_delay = TRUE;
     setsockopt(socket_handle, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&no_delay), sizeof(no_delay));
 
@@ -522,7 +522,7 @@ ControlResult MapResponse(const ControlResponse& response)
     }
     return result;
 }
-} // namespace
+}
 
 std::wstring InstanceRegistryDirectory()
 {
@@ -577,7 +577,7 @@ std::vector<InstanceRecord> EnumerateInstances()
     for (InstanceRecord& record : records)
     {
         if (!seen_pids.insert(record.pid).second)
-            continue; // one execution target per process, mirroring the module
+            continue;
         unique.push_back(std::move(record));
     }
     return unique;
@@ -660,7 +660,7 @@ bool SendLegacyScript(const std::string& script, std::string& error)
     std::string token;
     if (!ReadSmallFile(token_path, 256, token))
     {
-        // Orion-fork module keeps its legacy token under %LOCALAPPDATA%\Orion.
+
         token_path = (std::filesystem::path(LocalAppDataOrion()) / L"port.token").wstring();
         if (!ReadSmallFile(token_path, 256, token))
         {
@@ -691,8 +691,8 @@ bool SendLegacyScript(const std::string& script, std::string& error)
     if (!SendExact(socket_handle, script.data(), script.size(), error))
         return false;
 
-    // The legacy server never writes a reply: it reads the script, schedules it
-    // and closes. A clean close (0 bytes) or a quiet timeout both mean "sent".
+
+
     shutdown(socket_handle, SD_SEND);
     char buffer[64]{};
     const int rc = recv(socket_handle, buffer, sizeof(buffer), 0);

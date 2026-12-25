@@ -16,11 +16,11 @@ constexpr uint64_t kChildStride = 16;
 constexpr uint64_t kMaxChildrenPerInstance = 10000;
 constexpr size_t kMaxNameLength = 256;
 constexpr size_t kMaxClassNameLength = 128;
-// Hard ceiling on the walk: a caller asking for more gets a truncated result
-// instead of an unbounded allocation.
+
+
 constexpr size_t kMaxScanNodes = 100000;
-// Wall-clock ceiling. A stale pointer can make SEH reads slow; the scan must
-// never hold the worker (or a module unload join) hostage.
+
+
 constexpr uint64_t kMaxScanMs = 5000;
 
 inline bool plausible(uintptr_t value)
@@ -58,7 +58,7 @@ bool read_u64(uintptr_t address, uint64_t& out) noexcept
     return seh_copy(&out, reinterpret_cast<const void*>(address), sizeof(out));
 }
 
-// Engine strings are MSVC std::string: { char data[16] | char* ptr; size_t len; size_t cap; }.
+
 std::string read_engine_string(uintptr_t object, size_t maxLength)
 {
     if (!plausible(object))
@@ -152,7 +152,7 @@ uintptr_t get_data_model()
 
 struct name_layout_t
 {
-    int kind = -1; // see explorer_scan_result_t
+    int kind = -1;
     uint64_t offset = 0;
 };
 
@@ -241,7 +241,7 @@ int service_priority(const std::string& name)
     }
     return -1;
 }
-} // namespace
+}
 
 explorer_scan_result_t explorer_scan_datamodel(size_t maxNodes, const std::atomic<bool>* cancel)
 {
@@ -290,7 +290,7 @@ explorer_scan_result_t explorer_scan_datamodel(size_t maxNodes, const std::atomi
         visited.insert(root);
     }
 
-    // Level-order expansion, same shape as the old Lua scanner.
+
     bool stopped = false;
     for (size_t i = 0; i < raw.size() && !stopped; ++i)
     {
@@ -343,8 +343,8 @@ explorer_scan_result_t explorer_scan_datamodel(size_t maxNodes, const std::atomi
 
     if (!layout_checked || layout.kind < 0)
     {
-        // Could not confirm the instance name layout for this client build;
-        // the caller falls back to the Lua scan.
+
+
         return result;
     }
 
@@ -367,8 +367,8 @@ explorer_scan_result_t explorer_scan_datamodel(size_t maxNodes, const std::atomi
     result.name_kind = layout.kind;
     result.name_offset = layout.offset;
 
-    // Sort sibling lists: root services in canonical order, everything else by
-    // lowercase name/class so the tree does not shuffle between refreshes.
+
+
     for (size_t i = 0; i < raw.size(); ++i)
     {
         auto& kids = raw[i].children;
@@ -399,8 +399,8 @@ explorer_scan_result_t explorer_scan_datamodel(size_t maxNodes, const std::atomi
                          });
     }
 
-    // Preorder emit with an explicit stack (deep chains must not blow the
-    // call stack), remapping parents to the emitted indices.
+
+
     std::vector<int> remap(raw.size(), -1);
     std::vector<int> stack;
     stack.push_back(0);

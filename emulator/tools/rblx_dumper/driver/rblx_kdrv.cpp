@@ -1,6 +1,6 @@
-// rblx_kdrv.cpp
-// Windows x64 Kernel Driver (kdmapper-compatible: /GS-, no SEH, IoCreateDriver).
-// Build via build_drv.ps1 (requires Windows Driver Kit / WDK).
+
+
+
 
 #include <ntifs.h>
 #include <ntddk.h>
@@ -258,7 +258,7 @@ static NTSTATUS handle_ioctl(PDEVICE_OBJECT, PIRP irp) {
     if (code == IOCTL_RBLX_PING) {
         if (out_len >= sizeof(RblxPingOut) && buf) {
             auto* out = reinterpret_cast<RblxPingOut*>(buf);
-            out->magic = 0x5242584B; // "RBXK"
+            out->magic = 0x5242584B;
             out->version = 1;
             info = sizeof(RblxPingOut);
             st = STATUS_SUCCESS;
@@ -349,7 +349,7 @@ static NTSTATUS RealDriverEntry(PDRIVER_OBJECT drv_obj, PUNICODE_STRING) {
     return STATUS_SUCCESS;
 }
 
-// kdmapper invokes DriverEntry with DriverObject = NULL; IoCreateDriver creates a valid one.
+
 extern "C" NTSTATUS DriverEntry(PDRIVER_OBJECT drv_obj, PUNICODE_STRING reg_path) {
     if (drv_obj) {
         return RealDriverEntry(drv_obj, reg_path);

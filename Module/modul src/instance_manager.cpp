@@ -43,11 +43,11 @@
 namespace
 {
 constexpr size_t kTokenLength = 32;
-constexpr uint32_t kRequestMagic = 0x50445831u;  // "PDX1"
-constexpr uint32_t kResponseMagic = 0x50445832u; // "PDR1"
+constexpr uint32_t kRequestMagic = 0x50445831u;
+constexpr uint32_t kResponseMagic = 0x50445832u;
 constexpr uint32_t kCommandExecute = 1u;
 constexpr uint32_t kCommandPing = 2u;
-constexpr uint32_t kMaxPayloadBytes = 64u * 1024u * 1024u; // matches loader/file-read cap: large pasted scripts (14 MB+) must be sendable
+constexpr uint32_t kMaxPayloadBytes = 64u * 1024u * 1024u;
 constexpr uint32_t kMaxMessageBytes = 16u * 1024u;
 constexpr uint32_t kMaxResponseMessageBytes = 64u * 1024u;
 constexpr DWORD kServerRequestTimeoutMs = 5000;
@@ -94,9 +94,9 @@ struct ManagerState
     std::unordered_map<uint64_t, CachedResponse> recent;
     std::deque<uint64_t> recentOrder;
 
-    // Parsed registrations keyed by file path, validated against the
-    // file's (write-time, size) stamp so the 1s watcher only re-reads and
-    // re-parses files that actually changed. Watcher-thread only.
+
+
+
     struct CachedRegistration
     {
         uint64_t writeTime = 0;
@@ -561,8 +561,8 @@ void RefreshSnapshot(ManagerState& state)
     unique.reserve(live.size());
     std::unordered_set<std::string> seen;
     std::unordered_set<uint32_t> seenPids;
-    // Self keeps its PID slot even if a duplicate module in this process
-    // registered first; a process is one execution target.
+
+
     seenPids.insert(state.self.pid);
     for (auto& info : live)
     {
@@ -663,8 +663,8 @@ std::string EndpointString(const Instances::InstanceInfo& target)
 
 uint64_t NextRequestId(ManagerState& state)
 {
-    // Seeded from process/time/token entropy at startup, so ids do not repeat
-    // across process lifetimes even when Windows reuses a PID.
+
+
     return state.nextRequestSeq.fetch_add(1, std::memory_order_relaxed);
 }
 
@@ -923,8 +923,8 @@ std::pair<uint32_t, std::string> ExecuteOnLocalInstanceImpl(const std::string& s
 
 std::pair<uint32_t, std::string> ExecuteOnLocalInstance(const std::string& script)
 {
-    // One bad request must degrade to a failed result for that caller only;
-    // the control listener keeps serving the other instances.
+
+
     try
     {
         return ExecuteOnLocalInstanceImpl(script);
@@ -1085,8 +1085,8 @@ void ControlServerLoop(ManagerState* state)
         SOCKET client = accept(listenSocket, nullptr, nullptr);
         if (client != INVALID_SOCKET)
         {
-            // PDX1 exchanges are small-header + payload on loopback: disable
-            // Nagle so neither side waits on delayed-ACK aggregation.
+
+
             BOOL noDelay = TRUE;
             setsockopt(client, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<const char*>(&noDelay), sizeof(noDelay));
         }
@@ -1343,7 +1343,7 @@ void InitializeImpl()
                        sizeof(exclusive));
             sockaddr_in address{};
             address.sin_family = AF_INET;
-            address.sin_port = 0; // ephemeral loopback port assigned by the OS
+            address.sin_port = 0;
             address.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
 
             if (bind(listenSocket, reinterpret_cast<sockaddr*>(&address), sizeof(address)) == SOCKET_ERROR ||
@@ -1412,7 +1412,7 @@ void InitializeImpl()
 
     g_initialized.store(true, std::memory_order_release);
 }
-} // namespace
+}
 
 namespace Instances
 {
@@ -1576,8 +1576,8 @@ static uint64_t DispatchScriptImpl(const std::string& script, DispatchMode mode,
     if (targets.empty())
         return 0;
 
-    // A batch targets each instance id at most once, regardless of registry
-    // duplicates or stale snapshot entries.
+
+
     std::vector<InstanceInfo> uniqueTargets;
     uniqueTargets.reserve(targets.size());
     std::unordered_set<std::string> seen;
@@ -1710,4 +1710,4 @@ bool GetBatchFromLatest(size_t offsetFromLatest, DispatchBatch& out)
     out = *state.batches[state.batches.size() - 1 - offsetFromLatest];
     return true;
 }
-} // namespace Instances
+}

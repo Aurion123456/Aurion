@@ -1,5 +1,5 @@
-# tools/rblx_dumper/byfron_tracer.py
-# Recursive-descent CFG tracer, dead-byte cleaner, and VEH/syscall anchor finder for .byfron.
+
+
 
 import collections
 import os
@@ -32,7 +32,7 @@ def find_seeds(data: bytes, img_base: int, secs, byf_va: int, byf_end: int, ep: 
     if byf_va <= ep < byf_end:
         seeds.add(ep)
 
-    # 1. E8 rel32 call targets inside .byfron
+
     for pos in range(byf_va, byf_end - 5):
         if data[pos] == 0xE8:
             rel = struct.unpack_from("<i", data, pos + 1)[0]
@@ -40,7 +40,7 @@ def find_seeds(data: bytes, img_base: int, secs, byf_va: int, byf_end: int, ep: 
             if byf_va <= tgt < byf_end:
                 seeds.add(tgt)
 
-    # 2. Pointers in .rdata and .fptable pointing into .byfron
+
     for nm, va, vsz, ra, _, _ in secs:
         if nm in (".rdata", ".fptable", ".data"):
             for off in range(0, max(0, vsz - 8), 8):
@@ -57,7 +57,7 @@ def trace_cfg(data: bytearray, img_base: int, secs, byf_va: int, byf_size: int, 
     md.detail = True
 
     seeds = find_seeds(data, img_base, secs, byf_va, byf_end, ep)
-    visited = bytearray(byf_size)  # 1 = instruction byte, 2 = block start
+    visited = bytearray(byf_size)
     work = collections.deque(seeds)
     seen_starts = set(seeds)
 
@@ -86,7 +86,7 @@ def trace_cfg(data: bytearray, img_base: int, secs, byf_va: int, byf_size: int, 
             if not insns:
                 break
             ins = insns[0]
-            # Stop on privileged / invalid junk instructions
+
             if ins.mnemonic in ("out", "in", "outsd", "insd", "hlt", "icebp", "int1"):
                 break
 
@@ -95,7 +95,7 @@ def trace_cfg(data: bytearray, img_base: int, secs, byf_va: int, byf_size: int, 
                     visited[pc + k - byf_va] = max(visited[pc + k - byf_va], 1)
             insn_count += 1
 
-            # Follow LEA reg, [rip + disp] targets into .byfron (indirect jump/dispatch tables)
+
             if ins.mnemonic == "lea" and len(ins.operands) == 2 and ins.operands[1].type == capstone.x86.X86_OP_MEM:
                 mem = ins.operands[1].mem
                 if mem.base == capstone.x86.X86_REG_RIP:
@@ -104,7 +104,7 @@ def trace_cfg(data: bytearray, img_base: int, secs, byf_va: int, byf_size: int, 
                         seen_starts.add(tgt)
                         work.append(tgt)
 
-            # Record anchors on reachable instructions only
+
             if ins.mnemonic == "syscall":
                 syscalls.append(ins.address)
             elif ins.mnemonic in ("cmp", "sub") and "0xc0000005" in ins.op_str:
@@ -129,7 +129,7 @@ def trace_cfg(data: bytearray, img_base: int, secs, byf_va: int, byf_size: int, 
                         seen_starts.add(tgt)
                         work.append(tgt)
                 if ins.mnemonic == "jmp":
-                    break  # unconditional jump ends basic block
+                    break
                 pc += ins.size
                 continue
 
@@ -162,7 +162,7 @@ def main():
     reachable_bytes = sum(1 for b in visited if b != 0)
     junk_bytes = len(visited) - reachable_bytes
 
-    # Clean unreachable junk bytes inside .byfron to 0xCC so linear/IDA disassembly stays synced
+
     for i, b in enumerate(visited):
         if b == 0:
             data[byf_ra + i] = 0xCC

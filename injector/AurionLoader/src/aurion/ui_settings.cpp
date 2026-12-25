@@ -47,11 +47,11 @@ void DrawScrollbar(Gfx& g, float trackTop, float trackH, float viewH, float cont
     g.FillRound(R(g.Width() - 8.0f, ty, 4.0f, thumb), 2.0f, Color{ 0.0f, 0.0f, 0.0f, 0.12f });
 }
 
-} // namespace
+}
 
-// =====================================================================
-// Settings
-// =====================================================================
+
+
+
 
 void App::RenderSettings(Gfx& g) {
     float left = AppLeft(*this);
@@ -62,7 +62,7 @@ void App::RenderSettings(Gfx& g) {
 
     g.FillRect(R(sideR - 1.0f, top, 1.0f, bottom - top), Col::Line);
 
-    // ---- sidebar ----
+
     g.Text(R(left + 16, top + 14, 220, 32), L"Settings", 22.0f, Col::Text, 700, false, Align::Near, Align::Center);
 
     RectF sSearch = R(left + 16, top + 60, 224, 32);
@@ -113,12 +113,12 @@ void App::RenderSettings(Gfx& g) {
     g.Text(R(resetR.left + 36, resetR.top, 180, 32), L"Reset preferences", 12.5f, resetHot ? Col::Text : Hex(0xBDBDBD), 400, false, Align::Center, Align::Center);
     AddHit(ActSettingsReset, 0, resetR);
 
-    // ---- content column ----
+
     float cx = sideR + 62.0f;
     float contentRight = winW - 60.0f;
     float contentW = std::max(360.0f, contentRight - cx);
 
-    // Row renderer shared by normal categories and Appearance sub-tabs.
+
     auto drawRows = [&](float rowsStartY) {
         float viewTop = rowsStartY - 14.0f;
         RectF view = R(cx - 8.0f, viewTop, contentW + 16.0f, bottom - viewTop);
@@ -139,7 +139,7 @@ void App::RenderSettings(Gfx& g) {
             const SetRow& row = settingsRows[static_cast<size_t>(i)];
             float rowCy = rowTop + 40.0f;
 
-            // separator
+
             g.FillRect(R(cx, rowTop + 79.0f, contentW - 8.0f, 1.0f), Col::Line);
 
             g.Text(R(cx, rowTop + 20.0f, contentW - 240, 22), row.label, 13.5f, Col::Text, 600, false, Align::Near, Align::Center, true);
@@ -222,7 +222,7 @@ void App::RenderSettings(Gfx& g) {
         g.Text(R(cx, top + 42, contentW, 34), L"Appearance", 24.0f, Col::Text, 700, false, Align::Near, Align::Center);
         g.Text(R(cx, top + 80, contentW, 20), L"Theme, colors, and visual settings.", 13.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
 
-        // Segmented sub-tabs
+
         RectF seg = R(cx + 2, top + 138, 382, 34);
         g.FillRound(seg, 12.0f, Color{ 0.07f, 0.07f, 0.07f, 0.6f });
         g.StrokeRound(seg, 12.0f, Hex(0x242424), 1.0f);
@@ -245,7 +245,7 @@ void App::RenderSettings(Gfx& g) {
             return;
         }
 
-        // Search + action buttons
+
         RectF tSearch = R(cx + 2, top + 200, 254, 30);
         bool tf = focus == Focus::ThemeSearch;
         DrawSearchFieldLocal(g, themeSearch, L"Search themes", tSearch, tf, 12.5f, caretResetTick);
@@ -272,7 +272,7 @@ void App::RenderSettings(Gfx& g) {
             bx -= 8.0f;
         }
 
-        // Filter chips
+
         int catCount[4] = { 0, 0, 0, 0 };
         for (auto& th : themes) catCount[std::clamp(th.cat, 0, 3)]++;
         std::wstring chipLabels[5] = {
@@ -297,7 +297,7 @@ void App::RenderSettings(Gfx& g) {
             chipX += w + 6.0f;
         }
 
-        // Filtered themes per group
+
         std::vector<int> groups[4];
         for (size_t i = 0; i < themes.size(); ++i) {
             const ThemeDef& th = themes[i];
@@ -320,7 +320,7 @@ void App::RenderSettings(Gfx& g) {
         float cardH = 148.0f;
         float rowPitch = 160.0f;
 
-        // total content height for scrollbar
+
         float totalH = 0.0f;
         bool anyGroup = false;
         for (int gi = 0; gi < 4; ++gi) {
@@ -357,33 +357,33 @@ void App::RenderSettings(Gfx& g) {
                 g.FillRound(card, 11.0f, Hex(0x161616));
                 g.StrokeRound(card, 11.0f, selected ? Hex(0xF2F2F2) : (hot ? Hex(0x3C3C3C) : Hex(0x262626)), selected ? 1.6f : 1.0f);
 
-                // preview
+
                 RectF pv = R(card.left + 6.0f, card.top + 6.0f, cardW - 12.0f, 98.0f);
                 Color cbg1 = RawHex(th.bg1), cbg2 = RawHex(th.bg2);
                 g.FillRound(pv, 7.0f, cbg1);
                 g.PushClip(pv);
                 g.FillGradient(pv, 0.0f, { { 0.0f, cbg1 }, { 1.0f, cbg2 } }, D2D1::Point2F(pv.left, pv.top), D2D1::Point2F(pv.right, pv.bottom));
-                // accent haze for animated themes
+
                 if (th.animated) {
                     g.RadialGlow(pv.right - 6.0f, pv.bottom + 4.0f, (pv.right - pv.left) * 0.5f, Alpha(RawHex(th.accent), th.light ? 0.42f : 0.34f), 0.5f, 0.25f);
                 }
-                // mini sidebar
+
                 float sbW = W(pv) * 0.27f;
                 g.FillRect(R(pv.left, pv.top, sbW, H(pv)), Alpha(RawHex(th.panel), th.light ? 0.85f : 0.78f));
-                // sidebar marks
+
                 Color sbMark = Alpha(RawHex(th.sidebarText), 0.85f);
                 g.FillRound(R(pv.left + 6, pv.top + 8, 12, 4), 1.5f, sbMark);
                 for (int m = 0; m < 3; ++m) {
                     g.FillRound(R(pv.left + 6, pv.top + 18 + m * 7.0f, m == 1 ? 18.0f : 13.0f, 2.5f), 1.0f, Alpha(sbMark, 0.55f));
                 }
                 g.FillRound(R(pv.left + 6, pv.top + 42, 20, 4), 1.5f, Alpha(sbMark, 0.75f));
-                // top line inside main
+
                 float mx0 = pv.left + sbW + 8.0f;
                 float mw = W(pv) - sbW - 16.0f;
                 Color dim = th.light ? Hex(0xAAAAAA) : Color{ 0.0f, 0.0f, 0.0f, 0.32f };
                 g.FillRound(R(mx0, pv.top + 12, mw * 0.72f, 3.0f), 1.5f, Alpha(dim, 0.45f));
                 g.FillRound(R(mx0, pv.top + 19, mw * 0.42f, 3.0f), 1.5f, Alpha(dim, 0.28f));
-                // code bars
+
                 float codeLinesY = pv.top + 34.0f;
                 for (int ln = 0; ln < 4; ++ln) {
                     float ly = codeLinesY + ln * 9.5f;
@@ -398,18 +398,18 @@ void App::RenderSettings(Gfx& g) {
                         bx2 += bwid + 5.0f;
                     }
                 }
-                // animated pill
+
                 if (th.animated) {
                     RectF ap = R(pv.left + 6, pv.bottom - 20, 50, 14);
                     g.FillRound(ap, 7.0f, Color{ 1.0f, 1.0f, 1.0f, 0.45f });
                     g.Text(ap, L"Animated", 8.5f, Color{ 0.0f, 0.0f, 0.0f, 0.85f }, 600, false, Align::Center, Align::Center);
                 }
-                // accent swatch
+
                 g.FillRound(R(pv.right - 24, pv.bottom - 18, 18, 10), 5.0f, RawHex(th.accent));
                 g.PopClip();
                 g.StrokeRound(pv, 7.0f, Color{ 1, 1, 1, th.light ? 0.25f : 0.06f }, 1.0f);
 
-                // name row
+
                 g.Text(R(card.left + 10, card.top + cardH - 38, cardW - 34, 30), th.name, 12.5f, Col::Text, 600, false, Align::Near, Align::Center, true);
                 if (selected) DrawIcon(g, Icon::Check, R(card.right - 26, card.top + cardH - 29, 13, 13), Col::Text, 1.8f);
 
@@ -422,7 +422,7 @@ void App::RenderSettings(Gfx& g) {
         return;
     }
 
-    // ---- generic category ----
+
     bool searchMode = !settingsSearch.empty();
     std::wstring title = searchMode ? L"Search results" : settingsCategory;
     std::wstring subtitle;

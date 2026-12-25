@@ -20,7 +20,7 @@ void ValidateInstance(lua_State* L, int idx)
         luaL_typeerrorL(L, idx, "Instance");
     }
 }
-} // namespace HelpFunc
+}
 
 namespace Cache
 {
@@ -121,4 +121,4 @@ void register_lib(lua_State* L)
     lua_setglobal(L, ("getregistry"));
     Environment->make_global(L, ("compareinstances"), compareinstances, funcnameinc++);
 }
-} // namespace Cache
+}

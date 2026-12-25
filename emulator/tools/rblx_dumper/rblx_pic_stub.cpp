@@ -1,6 +1,6 @@
-// rblx_pic_stub.cpp
-// Position-independent x64 page-faulting stub (compiled with /O1 /GS- /GR- /EHs-c- /NODEFAULTLIB).
-// No CRT, no external imports; all Win32/NT pointers are passed via PicStubParams*.
+
+
+
 
 #define NOMINMAX
 #define WIN32_LEAN_AND_MEAN
@@ -30,18 +30,18 @@ using FnSetThreadContext = BOOL(WINAPI*)(HANDLE, const CONTEXT*);
 __declspec(allocate(".stub")) rbx_fault::PicStubParams* g_params = nullptr;
 __declspec(allocate(".stub")) volatile std::uintptr_t g_exec_target = 0;
 
-// Leaf probe: zero stack frame. If [rcx] faults, last_veh performs an architectural `ret`.
+
 __declspec(noinline) static std::uint8_t leaf_probe_byte(const volatile std::uint8_t* ptr) {
     return *ptr;
 }
 
-// Tail-call leaf probe for Dr0 execute-fault: `jmp rcx` preserves [rsp] as return address.
+
 __declspec(noinline) static void leaf_exec_probe(void (*fn)()) {
     fn();
 }
 
-// First-chance VEH: catches EXCEPTION_SINGLE_STEP from Dr0 execute-fault probe
-// before the first instruction at page_va executes.
+
+
 static LONG WINAPI first_veh(PEXCEPTION_POINTERS ep) {
     if (ep->ExceptionRecord->ExceptionCode == EXCEPTION_SINGLE_STEP && g_exec_target != 0) {
         std::uintptr_t addr = reinterpret_cast<std::uintptr_t>(ep->ExceptionRecord->ExceptionAddress);
@@ -57,7 +57,7 @@ static LONG WINAPI first_veh(PEXCEPTION_POINTERS ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-// Last-chance VEH: runs ONLY if target's VEH did not handle the fault.
+
 static LONG WINAPI last_veh(PEXCEPTION_POINTERS ep) {
     DWORD code = ep->ExceptionRecord->ExceptionCode;
     if (code == EXCEPTION_ACCESS_VIOLATION || code == EXCEPTION_GUARD_PAGE || code == EXCEPTION_IN_PAGE_ERROR) {
@@ -79,7 +79,7 @@ static LONG WINAPI last_veh(PEXCEPTION_POINTERS ep) {
     return EXCEPTION_CONTINUE_SEARCH;
 }
 
-} // namespace
+}
 
 extern "C" DWORD WINAPI StubEntry(rbx_fault::PicStubParams* p) {
     p->probe_fault_flag = 0x1337;
@@ -157,7 +157,7 @@ extern "C" DWORD WINAPI StubEntry(rbx_fault::PicStubParams* p) {
 
                 const bool guarded = ((mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0);
 
-                // Pass 1: Read-fault touch
+
                 p->probe_fault_flag = 0;
                 (void)leaf_probe_byte(reinterpret_cast<const volatile std::uint8_t*>(page_va));
 
@@ -173,7 +173,7 @@ extern "C" DWORD WINAPI StubEntry(rbx_fault::PicStubParams* p) {
                     continue;
                 }
 
-                // Pass 2: Dr0 execute-fault probe (for pages that only decrypt on execute)
+
                 if (p->enable_exec_fault) {
                     alignas(16) CONTEXT ctx;
                     __stosb(reinterpret_cast<unsigned char*>(&ctx), 0, sizeof(ctx));
@@ -202,7 +202,7 @@ extern "C" DWORD WINAPI StubEntry(rbx_fault::PicStubParams* p) {
                     }
                 }
 
-                // Pass 3: VirtualProtect fallback
+
                 DWORD old_prot = 0;
                 if (pVirtualProtect(reinterpret_cast<LPVOID>(page_va), copy_bytes_n, PAGE_EXECUTE_READ, &old_prot) ||
                     pVirtualProtect(reinterpret_cast<LPVOID>(page_va), copy_bytes_n, PAGE_READONLY, &old_prot)) {

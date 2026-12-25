@@ -253,26 +253,26 @@ struct ui_instruction_t
 };
 
 extern std::deque<ui_instruction_t> ui_queue;
-// Enqueue from the Lua thread, drain from the render thread.
+
 extern std::mutex ui_queue_mutex;
 
-// Per-frame ImGui state snapshotted by the render thread for the Lua-side
-// queries (ImGui.IsKeyDown & friends). Values are one frame old by design:
-// the Lua thread can never touch the live ImGui context.
+
+
+
 void snapshot_lua_frame_state();
 void snapshot_lua_window_state();
 bool lua_key_down(int key);
 bool lua_key_pressed(int key);
 bool lua_key_released(int key);
 bool lua_key_repeated(int key);
-// kind: 0 down, 1 clicked, 2 released, 3 double-clicked, 4 dragging.
+
 bool lua_mouse_state(int kind, int button);
 bool lua_popup_open(const char* name);
 uint32_t lua_get_id(const char* name);
 bool lua_style_color(int index, float& r, float& g, float& b, float& a);
 bool lua_text_size(const char* text, float& x, float& y);
-// Last-frame drag/drop state. `key` is the window for source/target open
-// flags, or the payload type for accepted data.
+
+
 bool lua_drag_source_open(const char* window);
 bool lua_drag_target_open(const char* window);
 bool lua_accept_payload(const char* type, char* out, size_t outSize);
@@ -280,10 +280,10 @@ bool lua_item_hovered(const char* window, int ordinal);
 int lua_table_column_count(const char* window);
 int lua_table_column_index(const char* window);
 int lua_table_row_index(const char* window);
-// Returns the 1-based column name length, or 0 when absent. The name is
-// copied into out (NUL-terminated) so no locked pointer escapes.
+
+
 int lua_table_column_name(const char* window, int column, char* out, size_t outSize);
-// Last-frame layout state for the Lua queries.
+
 bool lua_window_focused(const char* window);
 bool lua_window_hovered(const char* window);
 bool lua_window_appearing(const char* window);
@@ -291,16 +291,16 @@ bool lua_window_collapsed(const char* window);
 int lua_mouse_cursor();
 int lua_table_column_flags(const char* window, int column);
 void lua_item_rect(const char* window, int ordinal, float& minX, float& minY, float& maxX, float& maxY);
-// which: 0 hover, 1 active, 2 clicked, 3 edited, 4 focused, 5 visible.
+
 int lua_item_flag(const char* window, int ordinal, int which);
-bool lua_any_item(int which); // 0 hovered, 1 active, 2 focused
+bool lua_any_item(int which);
 void lua_frame_metrics(float& frameHeight, float& frameHeightSpacing, float& textLineSpacing);
 void lua_window_metrics(float& contentMaxX, float& contentMaxY, float& cursorStartX, float& cursorStartY,
                         float& scrollMaxX, float& scrollMaxY);
 float lua_font_size();
 float lua_text_line_height();
-// Set by the Lua UI library: resolves a texture userdata reference to an
-// ImTextureID. The renderer never knows the texture object itself.
+
+
 using TextureResolverFn = void* (*)(lua_State*, int);
 extern TextureResolverFn resolve_texture_ref;
 void lua_window_pos(float& x, float& y);
@@ -317,8 +317,8 @@ struct editor_tab_t
     editor_tab_t(const std::string& n = ("tab")) : name(n) {}
 };
 
-// Creates Scripts/ inside the shared Aurion data folder and seeds any missing
-// built-in scripts there. Existing files are left untouched so edits persist.
+
+
 void ensure_builtin_scripts();
 
 class c_ui
@@ -328,13 +328,13 @@ class c_ui
     static int active_tab;
     static int tab_counter;
     static int current_script;
-    // Eased opacity of the main panel (0 hidden .. 1 fully visible), read by
-    // the renderer to fade the whole overlay in and out.
+
+
     static float ui_alpha;
-    // Floating properties/script windows are independent of the main panel:
-    // they stay alive while the internal UI is hidden.
+
+
     static bool has_persistent_overlay();
-    // True while a Lua script has queued ImGui instructions to replay.
+
     static bool has_lua_ui_windows();
     static bool floating_window_focused();
 
@@ -345,13 +345,13 @@ class c_ui
     static void fire_callback_int(int ref, int val);
     static void fire_callback_color(int ref, float r, float g, float b, float a);
 
-    // A callback is queued by the render thread and run by the game thread:
-    // the Lua state is single-threaded and must never be entered from Present.
+
+
     static void queue_callback(std::function<void(lua_State*)> callback);
     static void run_pending_callbacks(lua_State* L);
 
-    // Toasts are queued from any thread and inserted by the render thread,
-    // which is the only thread allowed to touch ImGui.
+
+
     static void queue_toast(const std::string& title, const std::string& content);
     static void flush_toasts();
 
@@ -361,38 +361,38 @@ class c_ui
     static void draw();
     static void draw_lua_ui();
 
-    // D3D11 shader resource view of the blurred game back buffer (quarter-res),
-    // filled each frame by hk_present while the main panel is visible/fading.
+
+
     static inline void* backdrop_blur_texture = nullptr;
-    // D3D11 shader resource view of the LocalPlayer's Roblox headshot (loaded
-    // asynchronously via thumbnails.roblox.com).
+
+
     static inline void* localplayer_avatar_texture = nullptr;
-    // Re-applies palette, ImGuiStyle and Monaco theme after a theme change.
+
     static void apply_blaze_style();
-    // Screen-space rect + DPI scale of the main panel, published each frame so
-    // notifications can anchor inside the content panel (bottom-left).
+
+
     static inline ImVec2 window_pos = ImVec2(0.0f, 0.0f);
     static inline ImVec2 window_size = ImVec2(0.0f, 0.0f);
     static inline float ui_dpi_scale = 1.0f;
-    // D3D11 shader resource view of the Solar icon atlas, filled in by the
-    // renderer once the device exists.
+
+
     static inline void* icon_atlas = nullptr;
-    // D3D11 shader resource view of the Roblox class-icon atlas (Explorer rows).
+
     static inline void* explorer_icon_atlas = nullptr;
-    // D3D11 shader resource view of the hi-res Aurion mark (About header).
+
     static inline void* aurion_mark_atlas = nullptr;
 };
 
 inline std::unique_ptr<c_ui> ui = std::make_unique<c_ui>();
 
-// ----- External UI (AurionUI) integration -----------------------------------
-// When the module is injected from the external WebUI, the internal main panel
-// stays hidden (notifications and the explorer tool overlay keep rendering).
+
+
+
 bool IsExternalUIMode();
 void SetExternalUIMode(bool enabled);
 
-// Explorer world-editing tools driven by the external UI:
-// tool: 0 = select, 1 = move, 2 = rotate, 3 = scale, 4 = none.
+
+
 void ExternalToolSet(int tool, const std::vector<std::string>& path_parts, const std::vector<int>& child_indices = {});
 struct external_tool_state_t
 {
@@ -405,4 +405,4 @@ struct external_tool_state_t
     std::string selected;
 };
 external_tool_state_t ExternalToolGet();
-} // namespace module::core::graphics::ui
+}

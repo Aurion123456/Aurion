@@ -40,7 +40,7 @@ struct Tok {
 
 void TokenizeLine(const std::wstring& line, std::vector<Tok>& out) {
     out.clear();
-    // Monochrome palette: readability comes from brightness steps, no hue.
+
     const Color cText = Hex(0xC8C8C8);
     const Color cKw = Hex(0xF5F5F5);
     const Color cStr = Hex(0xB4B4B4);
@@ -102,7 +102,7 @@ void TokenizeLine(const std::wstring& line, std::vector<Tok>& out) {
                 int k = j;
                 while (k < n && (line[static_cast<size_t>(k)] == L' ' || line[static_cast<size_t>(k)] == L'\t')) ++k;
                 bool followedByParen = (k < n && line[static_cast<size_t>(k)] == L'(');
-                // member access (obj:Method / obj.Method) gets the method tint
+
                 int p = i - 1;
                 while (p >= 0 && (line[static_cast<size_t>(p)] == L' ' || line[static_cast<size_t>(p)] == L'\t')) --p;
                 bool member = (p >= 0 && (line[static_cast<size_t>(p)] == L':' || line[static_cast<size_t>(p)] == L'.'));
@@ -112,7 +112,7 @@ void TokenizeLine(const std::wstring& line, std::vector<Tok>& out) {
             i = j;
             continue;
         }
-        // Plain run
+
         int j = i + 1;
         while (j < n) {
             wchar_t c2 = line[static_cast<size_t>(j)];
@@ -127,11 +127,11 @@ void TokenizeLine(const std::wstring& line, std::vector<Tok>& out) {
     }
 }
 
-} // namespace
+}
 
-// =====================================================================
-// Home / welcome tab
-// =====================================================================
+
+
+
 
 void App::RenderWelcome(Gfx& g) {
     float mainX = EditorMainX(*this);
@@ -140,8 +140,8 @@ void App::RenderWelcome(Gfx& g) {
     stageRect = stage;
     g.FillRect(stage, Col::GlassCanvas);
 
-    // Basic home: short header, four plain actions, status line, recent list.
-    // Everything fits without scrolling.
+
+
     welcomeScroll = 0.0f;
     welcomeMaxScroll = 0.0f;
 
@@ -158,7 +158,7 @@ void App::RenderWelcome(Gfx& g) {
         return InRect(ClipTo(r, stage), mx, my);
     };
 
-    // ---- header ----
+
     DrawLogo(g, R(contentX, topY, 42, 42), Col::Text);
     g.Text(R(contentX + 56, topY - 2, contentW - 180, 30), L"Aurion V1", 24.0f, Col::Text, 600, false, Align::Near, Align::Center);
     g.Text(R(contentX + 57, topY + 24, contentW - 180, 20), L"Roblox script loader", 11.5f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center);
@@ -174,10 +174,10 @@ void App::RenderWelcome(Gfx& g) {
         g.Text(R(chip.left + 29, chip.top, tw + 6, H(chip)), priv, 11.0f, Hex(0xBDBDBD), 500, false, Align::Near, Align::Center);
     }
 
-    // ---- action row: quick actions plus the Roblox delete/download control
-    // (moved off the tab toolbar; Launch/Close stays in the toolbar so the
-    // tab strip keeps the room freed by the manage chip). Wraps to a second
-    // row when the window is too narrow. ----
+
+
+
+
     float y = topY + 74.0f;
     {
         struct BtnDef { Icon icon; const wchar_t* label; int arg; bool primary; };
@@ -221,7 +221,7 @@ void App::RenderWelcome(Gfx& g) {
         y = by + bh;
     }
 
-    // ---- single status line ----
+
     y += 22.0f;
     {
         const bool hasProcs = !processes.empty();
@@ -236,7 +236,7 @@ void App::RenderWelcome(Gfx& g) {
         g.Text(R(contentX + 16, y, contentW - 16, 18), line, 11.5f, Hex(0xA8A8A8), 400, false, Align::Near, Align::Center, true);
     }
 
-    // ---- recent files ----
+
     y += 18.0f + 26.0f;
     g.FillRect(R(contentX, y - 12, contentW, 1.0f), Col::GlassLineSoft);
     g.TextSpaced(R(contentX, y, 200, 18), L"RECENT", 10.5f, Hex(0x7C7C7C), 600, 0.09f, Align::Near, Align::Center);
@@ -261,7 +261,7 @@ void App::RenderWelcome(Gfx& g) {
         }
     }
 
-    // ---- footer hint ----
+
     if (stage.bottom - topY > 250.0f) {
         g.Text(R(contentX, stage.bottom - hintH - 10.0f, contentW, 18),
                L"Ctrl+N new script   \u00B7   Ctrl+O open file   \u00B7   Ctrl+Enter run",
@@ -271,9 +271,9 @@ void App::RenderWelcome(Gfx& g) {
     g.PopClip();
 }
 
-// =====================================================================
-// Script editor
-// =====================================================================
+
+
+
 
 void App::RenderEditor(Gfx& g) {
     if (!ActiveIsScript()) return;
@@ -301,18 +301,18 @@ void App::RenderEditor(Gfx& g) {
     iBeamRects.push_back(area);
     g.PushClip(area);
 
-    // Translucent canvas tint so the editor sits a touch darker than the shell
-    // while the live blurred backdrop still reads through.
+
+
     g.FillRect(area, Col::GlassCanvas);
     g.FillRect(R(gutterRight, area.top, 1.0f, H(area)), Col::GlassLineSoft);
 
-    // Active line band
+
     if (t.caretLine >= t.scrollLine && t.caretLine < t.scrollLine + edVisibleLines) {
         float ly = edTextTop + (t.caretLine - t.scrollLine) * lineH;
         g.FillRect(R(area.left, ly, W(area), lineH), Color{ 0.0f, 0.0f, 0.0f, 0.032f });
     }
 
-    // Selection range
+
     int sl = 0, sc = 0, el = 0, ec = 0;
     bool hasSel = t.hasSel && (t.caretLine != t.anchorLine || t.caretCol != t.anchorCol);
     if (hasSel) {
@@ -327,23 +327,23 @@ void App::RenderEditor(Gfx& g) {
         const std::wstring& line = t.lines[static_cast<size_t>(li)];
         float ly = edTextTop + row * lineH;
 
-        // line number
+
         Color numCol = (li == t.caretLine) ? Hex(0xCFCFCF) : Hex(0x6C6C6C);
         g.Text(R(area.left, ly, gutterRight - area.left, lineH), std::to_wstring(li + 1), fs - 1.0f, numCol, 400, true, Align::Far, Align::Center);
 
-        // selection band on this line
+
         if (hasSel && li >= sl && li <= el) {
             int x1col = (li == sl) ? sc : 0;
             int x2col = (li == el) ? ec : static_cast<int>(line.size());
             float sx1 = edTextX + x1col * charW;
             float sx2 = edTextX + x2col * charW;
-            // Empty lines have no glyphs to cover; only paint a real range so a
-            // caret-only selection never leaves a phantom one-character block.
+
+
             if (sx2 > sx1)
                 g.FillRect(R(sx1, ly + 1, sx2 - sx1, lineH - 2), Color{ 0.38f, 0.38f, 0.38f, 0.30f });
         }
 
-        // token runs
+
         if (!line.empty()) {
             TokenizeLine(line, toks);
             for (const Tok& tk : toks) {
@@ -356,7 +356,7 @@ void App::RenderEditor(Gfx& g) {
             }
         }
 
-        // caret
+
         if (li == t.caretLine && focus == Focus::Editor) {
             uint64_t now = GetTickCount64();
             if (((now - caretResetTick) % 1060) < 560) {
@@ -366,7 +366,7 @@ void App::RenderEditor(Gfx& g) {
         }
     }
 
-    // Scrollbar
+
     if (maxScroll > 0) {
         float trackTop = area.top + 8.0f;
         float trackH = H(area) - 16.0f;

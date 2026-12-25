@@ -31,7 +31,7 @@ float DistSeg(float px, float py, float ax, float ay, float bx, float by) {
     return std::sqrt(dx * dx + dy * dy);
 }
 
-// Signed distance to a closed polygon: negative inside.
+
 float DistPoly(float px, float py, const Pt* pts, int count) {
     bool inside = false;
     float best = 1e9f;
@@ -57,11 +57,11 @@ float DistCapsule(float px, float py, float ax, float ay, float bx, float by, fl
     return DistSeg(px, py, ax, ay, bx, by) - radius;
 }
 
-// 32x32-system-cursor-pixel equivalent at 96 DPI, or 0 on failure.
+
 HCURSOR BuildCursor(int size, float hotX, float hotY, const std::function<float(float, float)>& sdf) {
     constexpr int kSub = 4;
-    constexpr float kInk = 0.65f; // outline reaches this far into the shape
-    constexpr float kOut = 0.70f; // and this far outside it
+    constexpr float kInk = 0.65f;
+    constexpr float kOut = 0.70f;
     const float scale = static_cast<float>(size) / 32.0f;
     std::vector<uint32_t> pixels(static_cast<size_t>(size) * size, 0u);
     for (int y = 0; y < size; ++y) {
@@ -82,7 +82,7 @@ HCURSOR BuildCursor(int size, float hotX, float hotY, const std::function<float(
             const float fa = fill / kSamples;
             const float ea = edge / kSamples;
             const float alpha = fa + ea;
-            // Straight-alpha white fill (#F6F6F7) with a near-black outline (#0B0B0D).
+
             const uint8_t a8 = static_cast<uint8_t>(std::lround(alpha * 255.0f));
             const uint8_t r8 = static_cast<uint8_t>(std::lround((fa * 246.0f + ea * 11.0f) / alpha));
             const uint8_t g8 = static_cast<uint8_t>(std::lround((fa * 246.0f + ea * 11.0f) / alpha));
@@ -96,7 +96,7 @@ HCURSOR BuildCursor(int size, float hotX, float hotY, const std::function<float(
     BITMAPV5HEADER bi{};
     bi.bV5Size = sizeof(BITMAPV5HEADER);
     bi.bV5Width = size;
-    bi.bV5Height = size; // bottom-up DIB
+    bi.bV5Height = size;
     bi.bV5Planes = 1;
     bi.bV5BitCount = 32;
     bi.bV5Compression = BI_BITFIELDS;
@@ -148,7 +148,7 @@ int SystemCursorSize() {
 }
 
 HCURSOR BuildArrow() {
-    // Classic pointer with a slightly trimmed tail; hotspot at the tip.
+
     static const Pt arrow[] = {
         { 3.2f, 2.2f }, { 3.2f, 23.4f }, { 8.2f, 18.6f }, { 11.8f, 27.0f },
         { 15.8f, 25.3f }, { 12.2f, 17.0f }, { 19.0f, 17.0f },
@@ -168,7 +168,7 @@ HCURSOR BuildIBeam() {
 }
 
 HCURSOR BuildHand() {
-    // Pointing hand: index finger, three folded fingers, palm and thumb.
+
     return BuildCursor(SystemCursorSize(), 11.5f, 3.1f, [](float x, float y) {
         float d = DistCapsule(x, y, 11.5f, 14.0f, 11.5f, 5.2f, 2.35f);
         d = std::min(d, DistCapsule(x, y, 15.2f, 15.0f, 15.2f, 8.6f, 2.25f));
@@ -180,7 +180,7 @@ HCURSOR BuildHand() {
     });
 }
 
-} // namespace
+}
 
 HCURSOR StyledArrowCursor() {
     static HCURSOR cached = BuildArrow();

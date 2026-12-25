@@ -172,12 +172,12 @@ void release(const std::shared_ptr<connection>& state)
     state->stopping = true;
     shut(state);
 
-    // Avoid blocking game thread waiting for reader (may be in blocking receive).
+
     if (state->reader.joinable())
         state->reader.detach();
 
-    // Close whatever handles still exist; release_handles is idempotent and
-    // nulls the fields under the lock so the detached reader cannot double-close.
+
+
     release_handles(state);
 }
 
@@ -274,7 +274,7 @@ bool ConnectBlocking(const address& target, std::shared_ptr<connection>& outStat
         return false;
     }
 
-    // Cap handshake timeouts to 5s so unreachable hosts do not stall the script thread for 21s+.
+
     WinHttpSetTimeouts(state->session, 5000, 5000, 5000, 5000);
 
     state->client = WinHttpConnect(state->session, target.host.c_str(), target.port, 0);
@@ -295,7 +295,7 @@ bool ConnectBlocking(const address& target, std::shared_ptr<connection>& outStat
         return false;
     }
 
-    // WinHTTP validates the server certificate by default; never relax it here.
+
     int step = 0;
     DWORD reason = 0;
 
@@ -334,7 +334,7 @@ bool ConnectBlocking(const address& target, std::shared_ptr<connection>& outStat
         return false;
     }
 
-    // Restore infinite receive timeout once upgraded so idle sockets stay open.
+
     WinHttpSetTimeouts(state->session, 5000, 5000, 5000, 0);
     outState = std::move(state);
     return true;
@@ -377,12 +377,12 @@ int open(lua_State* L)
                 std::string err;
                 const bool ok = ConnectBlocking(target, state, err);
                 LOGF("WebSocket", "open finished url=%s ok=%d err=%s", url.c_str(), ok ? 1 : 0, err.c_str());
-                // NOTE: never raise through luaL_error from a resume lambda.
-                // The lambda runs inside Yielded, so a longjmp would unwind
-                // past the C++ frames holding `state`/`err` and abort the
-                // resume (observed as exception 0xE06D7363), leaving the
-                // caller thread suspended forever. Push the message and
-                // return it instead.
+
+
+
+
+
+
                 return [ok, state = std::move(state), err = std::move(err)](lua_State* L) mutable -> int
                 {
                     if (!ok)
@@ -505,7 +505,7 @@ int send(lua_State* L)
     WINHTTP_WEB_SOCKET_BUFFER_TYPE bufferType = WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
     if (lua_isboolean(L, 3))
     {
-        // Explicit frame type (Madium: binary?: boolean).
+
         bufferType = lua_toboolean(L, 3) ? WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE
                                          : WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
     }
@@ -534,13 +534,13 @@ int close(lua_State* L)
         auto it = g_sockets.find(id);
         if (it == g_sockets.end())
             return 0;
-        // Keep the registry entry: the reader can still deliver a final
-        // message, and the Lua poll loop must be able to drain it.
+
+
         state = it->second;
     }
 
-    // `closed` is owned by pump(): it means the reader has drained the socket.
-    // Setting it here races the final in-flight receive and drops its message.
+
+
     release(state);
 
     return 0;
@@ -579,7 +579,7 @@ int event(lua_State* L)
     return 1;
 }
 
-} // namespace
+}
 
 void teardown()
 {
@@ -602,7 +602,7 @@ void register_lib(lua_State* L)
     Environment->make_global(L, "__ws_send", send, 0);
     Environment->make_global(L, "__ws_close", close, 0);
 }
-} // namespace Websocket
+}
 
 namespace module::core::environment
 {
@@ -615,4 +615,4 @@ void c_websocket::clear_all_no_state()
 {
     Websocket::teardown();
 }
-} // namespace module::core::environment
+}

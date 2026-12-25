@@ -16,7 +16,7 @@ try {
     cmd.exe /c $cmd
     if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-    # Build native C++ decrypt_rbx.exe if Unicorn SDK is available
+
     $ucDir = python -c "import unicorn, os; print(os.path.dirname(unicorn.__file__))" 2>$null
     if ($ucDir -and (Test-Path (Join-Path $ucDir "lib\unicorn.lib"))) {
         $ucInc = Join-Path $ucDir "include"
@@ -30,7 +30,7 @@ try {
         Copy-Item -Force $ucDll (Join-Path $PSScriptRoot "out\unicorn.dll")
     }
 
-    # Build native C++ deobf_byfron.exe if Capstone headers/DLL are available
+
     $csDir = python -c "import capstone, os; print(os.path.dirname(capstone.__file__))" 2>$null
     if ($csDir -and (Test-Path (Join-Path $csDir "include\capstone\capstone.h"))) {
         $csInc = Join-Path $csDir "include"

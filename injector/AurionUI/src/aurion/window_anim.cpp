@@ -1,4 +1,4 @@
-// Minimize / restore transition for the layered shell window.
+
 #include "window_anim.hpp"
 #include <dwmapi.h>
 #include <algorithm>
@@ -10,7 +10,7 @@
 
 namespace {
 
-// Optional trace: set AURION_ANIM_LOG to a file path to record transition timings.
+
 void AnimLog(const char* fmt, ...) {
     wchar_t path[MAX_PATH];
     if (GetEnvironmentVariableW(L"AURION_ANIM_LOG", path, MAX_PATH) == 0) return;
@@ -27,8 +27,8 @@ void AnimLog(const char* fmt, ...) {
 enum class Mode { Idle, Minimizing, Restoring };
 
 constexpr DWORD kFrameMs = 8;
-// Snappy minimize/restore: short enough that the window never feels held up,
-// still enough frames to land the scale without a jump.
+
+
 constexpr DWORD kMinimizeMs = 120;
 constexpr DWORD kRestoreMs = 130;
 constexpr int kMaxSnapshotDim = 8192;
@@ -38,22 +38,22 @@ Mode g_mode = Mode::Idle;
 HWND g_owner = nullptr;
 HWND g_overlay = nullptr;
 
-// Snapshot of the shell as it looked on screen when the shrink started; kept
-// until the grow-back finishes so both halves animate the same frame.
+
+
 HDC g_snapDc = nullptr;
 HBITMAP g_snapDib = nullptr;
 HGDIOBJ g_snapOld = nullptr;
 void* g_snapBits = nullptr;
 int g_snapW = 0, g_snapH = 0;
 
-// Scratch surface the snapshot is scaled into every frame.
+
 HDC g_frameDc = nullptr;
 HBITMAP g_frameDib = nullptr;
 HGDIOBJ g_frameOld = nullptr;
 void* g_frameBits = nullptr;
 int g_frameW = 0, g_frameH = 0;
 
-// Rect the transition runs between: full shell rect <-> taskbar target rect.
+
 RECT g_startRect{};
 RECT g_endRect{};
 uint64_t g_startMs = 0;
@@ -80,7 +80,7 @@ bool CreateTopDownDib(HDC& dc, HBITMAP& bmp, HGDIOBJ& old, void*& bits, int w, i
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = w;
-    bi.bmiHeader.biHeight = -h; // top-down DIB
+    bi.bmiHeader.biHeight = -h;
     bi.bmiHeader.biPlanes = 1;
     bi.bmiHeader.biBitCount = 32;
     bi.bmiHeader.biCompression = BI_RGB;
@@ -143,17 +143,17 @@ bool EnsureOverlay(HWND owner) {
     wc.hInstance = inst;
     wc.lpszClassName = kOverlayClass;
     if (!RegisterClassExW(&wc) && GetLastError() != ERROR_CLASS_ALREADY_EXISTS) return false;
-    // Owned by the shell so it always sits above it and disappears with it;
-    // WS_EX_TRANSPARENT keeps every pixel click-through during the transition.
+
+
     g_overlay = CreateWindowExW(WS_EX_LAYERED | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TRANSPARENT,
                                 kOverlayClass, L"", WS_POPUP, 0, 0, 1, 1, owner, nullptr, inst, nullptr);
     return g_overlay != nullptr;
 }
 
-// Captures the screen rectangle where the shell currently sits. Pixels outside
-// the virtual screen stay zero-alpha transparent so a half off-screen window
-// still animates its visible part. Returns false without touching state on
-// failure.
+
+
+
+
 bool CaptureSnapshot(const RECT& wr) {
     FreeSnapshot();
     const int w = wr.right - wr.left;
@@ -184,8 +184,8 @@ bool CaptureSnapshot(const RECT& wr) {
         FreeSnapshot();
         return false;
     }
-    // Screen BitBlt does not fill the alpha byte; the captured region is the
-    // opaque composite of the shell over the desktop, so mark it opaque.
+
+
     const int x0 = inter.left - wr.left, x1 = inter.right - wr.left;
     const int y0 = inter.top - wr.top, y1 = inter.bottom - wr.top;
     auto* base = static_cast<uint8_t*>(g_snapBits);
@@ -196,8 +196,8 @@ bool CaptureSnapshot(const RECT& wr) {
     return true;
 }
 
-// Pushes a fully transparent frame of the current window size, hiding the
-// shell's layered surface without moving or resizing the real window.
+
+
 bool BlankOwner(HWND hwnd) {
     RECT wr{};
     GetWindowRect(hwnd, &wr);
@@ -224,10 +224,10 @@ bool BlankOwner(HWND hwnd) {
     return ok;
 }
 
-// Where the shrink lands: the centre of the taskbar strip on the monitor's
-// taskbar edge (bottom unless the taskbar sits elsewhere), aligned with the
-// window's horizontal centre. Auto-hidden taskbars and taskbar-less monitors
-// aim at the bottom edge of the monitor.
+
+
+
+
 RECT TaskbarTargetRect(const RECT& full) {
     const int fw = full.right - full.left;
     const int fh = full.bottom - full.top;
@@ -273,8 +273,8 @@ RECT LerpRect(const RECT& a, const RECT& b, float t) {
     return RECT{ L(a.left, b.left), L(a.top, b.top), L(a.right, b.right), L(a.bottom, b.bottom) };
 }
 
-// Scales the snapshot into the target rect, applies the fade (premultiplied)
-// and pushes the frame to the overlay window.
+
+
 bool PushOverlayFrame(const RECT& r, float alpha) {
     if (!g_overlay || !g_snapDc || !g_frameDc) return false;
     const uint64_t t0 = GetTickCount64();
@@ -289,9 +289,9 @@ bool PushOverlayFrame(const RECT& r, float alpha) {
         SetStretchBltMode(g_frameDc, HALFTONE);
         SetBrushOrgEx(g_frameDc, 0, 0, nullptr);
         if (!StretchBlt(g_frameDc, 0, 0, w, h, g_snapDc, 0, 0, g_snapW, g_snapH, SRCCOPY)) return false;
-        // StretchBlt already carries the snapshot alpha; only a fading frame
-        // needs the premultiplied scale pass. Full-opacity frames skip the
-        // whole per-pixel loop.
+
+
+
         if (a < 255) {
             auto* px = static_cast<uint8_t*>(g_frameBits);
             const size_t n = size_t(w) * size_t(h);
@@ -336,8 +336,8 @@ void FinishAnimation(HWND hwnd) {
             AnimLog("owner minimized iconic=%d\n", IsIconic(g_owner) ? 1 : 0);
         }
     } else if (finishing == Mode::Restoring) {
-        // Paint the live shell before removing the snapshot so the hand-off
-        // does not blink.
+
+
         if (g_owner) {
             InvalidateRect(g_owner, nullptr, FALSE);
             UpdateWindow(g_owner);
@@ -347,7 +347,7 @@ void FinishAnimation(HWND hwnd) {
     }
 }
 
-} // namespace
+}
 
 namespace WindowAnim {
 
@@ -356,9 +356,9 @@ bool Active() { return g_mode != Mode::Idle; }
 bool Minimize(HWND hwnd) {
     if (!hwnd || !IsWindowVisible(hwnd) || IsIconic(hwnd)) return false;
     if (g_mode != Mode::Idle) {
-        // A transition was already running: the grow-back snaps to the live
-        // shell so the snapshot captures what is on screen; a half-finished
-        // shrink simply minimizes the rest of the way.
+
+
+
         const Mode was = g_mode;
         g_mode = Mode::Idle;
         KillTimer(g_owner ? g_owner : hwnd, kAnimTimerId);
@@ -386,8 +386,8 @@ bool Minimize(HWND hwnd) {
     g_owner = hwnd;
     g_startRect = wr;
     g_endRect = TaskbarTargetRect(wr);
-    // Show the overlay with the live snapshot before blanking the shell so
-    // the desktop never flashes through between the two layers.
+
+
     ShowWindow(g_overlay, SW_SHOWNA);
     if (!PushOverlayFrame(g_startRect, 1.0f)) {
         HideOverlay();
@@ -410,8 +410,8 @@ bool Minimize(HWND hwnd) {
 
 bool OnRestore(HWND hwnd) {
     if (g_mode == Mode::Minimizing) {
-        // Restored before the shrink finished: drop the transition and let
-        // the caller paint the live shell.
+
+
         g_mode = Mode::Idle;
         KillTimer(hwnd, kAnimTimerId);
         HideOverlay();
@@ -423,7 +423,7 @@ bool OnRestore(HWND hwnd) {
     GetWindowRect(hwnd, &wr);
     const int w = wr.right - wr.left;
     const int h = wr.bottom - wr.top;
-    // A DPI change or a differently-sized restore invalidates the snapshot.
+
     if (IsIconic(hwnd) || IsZoomed(hwnd) || !IsWindowVisible(hwnd) ||
         std::abs(w - g_snapW) > 2 || std::abs(h - g_snapH) > 2) {
         FreeSnapshot();
@@ -436,9 +436,9 @@ bool OnRestore(HWND hwnd) {
     g_owner = hwnd;
     g_startRect = TaskbarTargetRect(wr);
     g_endRect = wr;
-    // Show the overlay first and blank the shell layer while the first frame
-    // is fully transparent; the shell's own surface is already blank from
-    // the shrink, so nothing flashes between the two layers.
+
+
+
     ShowWindow(g_overlay, SW_SHOWNA);
     if (!PushOverlayFrame(g_startRect, 0.0f)) {
         HideOverlay();
@@ -459,8 +459,8 @@ bool OnRestore(HWND hwnd) {
 
 void OnMinimized(HWND hwnd) {
     if (g_mode == Mode::Minimizing) {
-        // Windows minimized the window by another path mid-shrink; the
-        // snapshot stays valid so the grow-back still works on restore.
+
+
         g_mode = Mode::Idle;
         KillTimer(hwnd, kAnimTimerId);
         HideOverlay();
@@ -486,13 +486,13 @@ void Tick(HWND hwnd) {
     float p = 0.0f;
     float alpha = 1.0f;
     if (g_mode == Mode::Minimizing) {
-        // Plain ease-in into the taskbar; the fade only kisses the tail so
-        // the motion reads as a quick minimize, not a produced transition.
+
+
         p = t * t;
         const float f = std::clamp((t - 0.72f) / 0.28f, 0.0f, 1.0f);
         alpha = 1.0f - f * f * (3.0f - 2.0f * f);
     } else {
-        // Ease-out restore with a brief fade-in at the start.
+
         const float inv = 1.0f - t;
         p = 1.0f - inv * inv;
         const float f = std::clamp(t / 0.22f, 0.0f, 1.0f);
@@ -515,4 +515,4 @@ void Shutdown(HWND hwnd) {
     g_owner = nullptr;
 }
 
-} // namespace WindowAnim
+}

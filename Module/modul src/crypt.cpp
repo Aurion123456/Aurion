@@ -69,7 +69,7 @@ inline uint64_t o1(uint64_t w)
 {
     return rotr64(w, 19) ^ rotr64(w, 61) ^ (w >> 6);
 }
-} // namespace sha_detail
+}
 
 inline std::string sha384(const std::string& msg)
 {
@@ -175,9 +175,9 @@ inline bool cryptoapi_hash(ALG_ID algorithm, const char* data, size_t size, std:
     return ok;
 }
 
-// AES-CTR is AES-ECB over an incrementing counter block, XORed with the data,
-// so encrypt and decrypt are the same call. CryptoAPI only offers CBC/ECB, so
-// the counter blocks are encrypted here by hand.
+
+
+
 inline bool aes_ctr_crypt(std::string& data, const std::string& key, const std::string& iv)
 {
     if (key.size() != 32 || iv.size() < 16)
@@ -222,7 +222,7 @@ inline bool aes_ctr_crypt(std::string& data, const std::string& key, const std::
 
         offset += 16;
 
-        // 128-bit big-endian counter increment
+
         for (int i = 15; i >= 0; --i)
         {
             if (++reinterpret_cast<unsigned char&>(counter[i]) != 0)
@@ -744,7 +744,7 @@ inline bool aes_crypt_bcrypt(AesMode mode, std::string& data, const std::string&
     }
     else if (mode == AesMode::GCM)
     {
-        // Standard AES-GCM uses a 12-byte nonce and a 16-byte authentication tag appended to ciphertext.
+
         if (iv.size() < 12)
         {
             cleanup();
@@ -834,7 +834,7 @@ inline bool aes_crypt_bcrypt(AesMode mode, std::string& data, const std::string&
                     data[offset + i] = static_cast<char>(static_cast<uint8_t>(data[offset + i]) ^ ks[i]);
                 memcpy(state, ks, 16);
             }
-            else // CFB-128
+            else
             {
                 uint8_t nextState[16] = {};
                 for (size_t i = 0; i < blockLen; ++i)
@@ -1464,9 +1464,9 @@ int getfunctionhash(lua_State* L)
     return 1;
 }
 
-// Returns the raw serialized proto of a Lua closure. debUNC uses this to
-// confirm the executor can reach a function's bytecode the same way it can
-// reach a script's. C closures have no proto, so they report nil.
+
+
+
 int getfunctionbytecode(lua_State* L)
 {
     luaL_checktype(L, 1, LUA_TFUNCTION);
@@ -1493,7 +1493,7 @@ int getfunctionbytecode(lua_State* L)
 
 void ResetLibraryState()
 {
-    // Crypt has no mutable global state to reset
+
 }
 
 void register_lib(lua_State* L)
@@ -1550,4 +1550,4 @@ void register_lib(lua_State* L)
     lua_setreadonly(L, -1, true);
     lua_setglobal(L, ("crypt"));
 }
-} // namespace Crypt
+}

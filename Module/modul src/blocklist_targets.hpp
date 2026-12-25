@@ -203,4 +203,4 @@ inline bool IsMatch(std::string_view functionName, std::string_view targetClass)
         return false;
     return it->second.count(Lower(targetClass)) != 0;
 }
-} // namespace SmartBlock
+}

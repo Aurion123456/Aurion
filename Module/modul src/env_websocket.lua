@@ -126,10 +126,10 @@ do
         genv.syn.queue_on_teleport = queue_on_teleport
     end
 
-    -- CoreGui is the only container game scripts cannot reach, so moving the
-    -- GUI there is what actually protects it. Resolve gethui at call time:
-    -- asking for it while the environment is still initialising would create
-    -- the hidden container before the client finishes booting.
+    
+    
+    
+    
     genv.syn.protect_gui = function(gui)
         if typeof(gui) == "Instance" then
             pcall(function() gui.Parent = gethui() end)

@@ -602,4 +602,4 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("openfolderdialog"), openfolderdialog, FileDialog::funcnameinc++);
     Environment->make_global(L, ("savefiledialog"), savefiledialog, FileDialog::funcnameinc++);
 }
-} // namespace FileDialog
+}

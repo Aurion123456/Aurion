@@ -42,9 +42,9 @@ static std::string AsciiLowerCopy(std::string_view value)
     return out;
 }
 
-// Lowercases into a stack buffer for names that fit (every blocklist entry is
-// well under 128 bytes), falling back to the caller's scratch string only for
-// oversized input so the hot path never touches the heap.
+
+
+
 static std::string_view AsciiLowerInto(std::string_view value, char* buffer, size_t bufferSize,
                                        std::string& overflow)
 {
@@ -84,7 +84,7 @@ struct AsciiLowerEqual
 };
 
 static const std::vector<const char*> blocked_func_names = {
-    //   "Load", dude, it isnt malicious
+
     "OpenScreenshotsFolder",
     "OpenVideosFolder",
     "ListFilesInFolderAsync",
@@ -255,11 +255,11 @@ static const std::vector<const char*> blocked_func_names = {
     "SetPurchasePromptIsShown",
     "DumpToFileAsync",
     "Run",
-    //"OpenInBrowser_DONOTUSE", doesnt exit
-    //    "TryInstallPlugin", this aint no studio
-    // "PromptImportFile", doesnt exist
-    //   "PromptImportFiles", doesnt exist
-    // "UninstallPlugin", x2
+
+
+
+
+
     "PromptRobloxSubscriptionPurchase",
     "PromptVIPServerPurchase",
     "PromptNativePurchaseWithContext",
@@ -274,9 +274,9 @@ static const std::vector<const char*> blocked_func_names = {
     "WriteAsync",
     "ReadAsync",
     "ListAsync",
-    // LoadLocalAsset intentionally not blocked: scripts fetch it directly
-    // at startup and GetObjects delegates to it; blocking the fetch
-    // hard-failed such scripts where other executors return nil/asset.
+
+
+
     "ReportChatAbuse",
     "ReportAvatarAbuse",
     "SetPermissions",
@@ -321,24 +321,24 @@ std::set<std::string, std::less<>> g_disabled_funcs;
 std::set<std::string, std::less<>> g_disabled_services;
 BlockList::Status g_blockListStatus;
 
-// Only entries that can hurt the user start blocked: sandbox escapes, purchases,
-// credential and token access, local file reads/writes, screen capture, browser
-// and webview windows, silent account changes, abuse reports and authenticated
-// Roblox API calls. Everything else stays visible in Settings > Blocklist but
-// starts unblocked.
+
+
+
+
+
 const char* const kDefaultDisabledFuncNames[] = {
-    // folder and shell helpers
+
     "OpenScreenshotsFolder",
     "OpenVideosFolder",
     "ListFilesInFolderAsync",
     "OpenFileInWebBrowser",
     "OpenFolder",
     "RevealFileInFolder",
-    // chat and join prompts
+
     "SendInternalAsync",
     "SendAsync",
     "PromptJoinAsync",
-    // read-only URL and capture queries
+
     "DetectUrl",
     "GetLastLuaUrl",
     "GetAndClearLastPendingUrl",
@@ -349,7 +349,7 @@ const char* const kDefaultDisabledFuncNames[] = {
     "GetCaptureSizeAsync",
     "GetCaptureStorageSizeAsync",
     "RetrieveCaptures",
-    // prompts the user still has to confirm
+
     "PromptAgeCheck",
     "PromptCreateOutfit",
     "PromptDeleteOutfit",
@@ -358,7 +358,7 @@ const char* const kDefaultDisabledFuncNames[] = {
     "PromptSetFavorite",
     "PromptUpdateOutfit",
     "PromptAllowInventoryReadAccess",
-    // avatar service failure signals
+
     "SignalCreateOutfitFailed",
     "SignalCreateOutfitPermissionDenied",
     "SignalDeleteOutfitFailed",
@@ -498,10 +498,10 @@ void LoadBlockListConfig()
 
     if (!status.incompatible)
     {
-        // Configs older than schema 4 predate the "only dangerous entries start
-        // blocked" policy. g_disabled_funcs / g_disabled_services hold entries whose
-        // block is disabled (allowed), so make sure every default-dangerous entry
-        // is NOT in those sets and therefore starts blocked.
+
+
+
+
         if (loaded_schema < kBlockListSchemaVersion)
         {
             for (const char* name : kDefaultDisabledFuncNames)
@@ -511,25 +511,25 @@ void LoadBlockListConfig()
         }
         else if (loaded_schema == 2)
         {
-            // Schema 2 predates CaptureService being default-off; keep the rest of
-            // the user's explicit service choices intact.
+
+
             g_disabled_services.erase("CaptureService");
         }
 
-        // Schemas before 4 were written while AvatarEditorService and friends were
-        // hard-blocked, so existing configs carry them as "blocked" even though
-        // they are default-off now. Make sure the default-dangerous services stay
-        // blocked unless the user explicitly re-enabled the block in a schema >= 4
-        // config (Settings > Blocklist).
+
+
+
+
+
         if (loaded_schema < kBlockListSchemaVersion)
         {
             for (const char* name : kDefaultDisabledServiceNames)
                 g_disabled_services.erase(AsciiLowerCopy(name));
         }
 
-        // Drop names that are not in the current blocklist (e.g. from an older
-        // client build) and surface them as conflicts instead of silently keeping
-        // dead toggles around.
+
+
+
         for (auto it = g_disabled_funcs.begin(); it != g_disabled_funcs.end();)
         {
             if (blocked_funcs.find(*it) == blocked_funcs.end())
@@ -643,7 +643,7 @@ bool IsBlockedService(std::string_view name)
     std::shared_lock<std::shared_mutex> lock(g_blockListMutex);
     return g_disabled_services.find(key) == g_disabled_services.end();
 }
-} // namespace
+}
 
 namespace BlockList
 {
@@ -694,7 +694,7 @@ Status GetStatus()
     std::shared_lock<std::shared_mutex> lock(g_blockListMutex);
     return g_blockListStatus;
 }
-} // namespace BlockList
+}
 
 static inline std::string_view sanitize_key_view(const char* str, size_t len, std::string& scratch)
 {
@@ -718,11 +718,11 @@ static inline bool has_hooked_c_closure()
     return Closures::HookedCClosureCount.load(std::memory_order_acquire) > 0;
 }
 
-// Cached view of Closures::HookRecords, rebuilt only when the hooked C-closure
-// count or HookRecords version changes. Game-script namecalls are hot; the full native __index pcall
-// below is only needed when a hooked closure can actually be reached as an
-// instance method. Hooked closures whose debugname matches the namecall key are
-// the only candidates; an unnamed hooked closure forces the conservative path.
+
+
+
+
+
 struct NamecallHookGateCache
 {
     int hookedCount = -1;
@@ -789,15 +789,15 @@ static bool is_executor_state(lua_State* L)
     auto* data = static_cast<RobloxExtraSpace*>(L->userdata);
     const bool executorCaps = data->Capabilities == Shared::MaxCapabilities;
 
-    // Executor actor threads carry an Actor but no game Script owner. Game
-    // scripts can transiently carry max caps after an identity test, so keep
-    // the Script ownership rule for non-Actor threads.
+
+
+
     if (executorCaps && (data->Script.expired() || !data->Actor.expired()))
         return true;
 
-    // Normal game scripts return before the actor-map lock and closure-stack
-    // walk below; those are far too expensive to run on every index/namecall
-    // during a large game load.
+
+
+
     if (!data->Script.expired())
         return false;
 
@@ -1016,8 +1016,8 @@ struct ScopedMaxCapabilities
         }
         if (Offsets::RobloxThread::IdentityPtr)
         {
-            // Same caching as setthreadidentity: the TLS slot can be null on
-            // some threads, so reuse the last valid block.
+
+
             static uintptr_t cachedRaw = 0;
             uintptr_t raw = *reinterpret_cast<uintptr_t*>(Offsets::RobloxThread::IdentityPtr);
             if (!raw)
@@ -1186,7 +1186,7 @@ static void FilterPreloadAsyncList(lua_State* L, int listIdx)
         }
         lua_settop(W, 0);
     }
-    lua_pop(E, 1); // worker thread
+    lua_pop(E, 1);
     lua_settop(L, top);
     L->namecall = savedNamecall;
     L->cachedslot = savedSlot;
@@ -1208,8 +1208,8 @@ static void EnsurePreloadAsyncHooked(Closure* cl)
         return;
     if (g_origPreloadAsync == nullptr)
         g_origPreloadAsync = cl->c.f;
-    // C method closures can have multiple wrapper objects across Lua states;
-    // hook every copy that still points at the original implementation.
+
+
     if (cl->c.f == g_origPreloadAsync)
     {
         g_hookedPreloadAsyncClosure = cl;
@@ -1353,10 +1353,10 @@ struct NamecallYieldEntry
 {
     int nargs = 0;
     uint64_t generation = 0;
-    // True only for the direct original_namecall path, where the yield
-    // preserves self+args below the resume values. Hooked-method yields
-    // resume through inner poscalls that already collapsed the stack to
-    // results-only, so subtracting nargs there truncates real returns.
+
+
+
+
     bool stripArgs = true;
 };
 static std::unordered_map<uint64_t, NamecallYieldEntry> g_namecallYieldNargs;
@@ -1369,9 +1369,9 @@ static inline uint64_t MakeNamecallYieldKey(lua_State* L) noexcept
 
 static inline int RecordNamecallResult(lua_State* L, int nargs, int ret, uint64_t yieldKey, bool stripArgs = true)
 {
-    // Record on every yield-shaped status, not just LUA_YIELD: misses here
-    // make namecall_cont fall back to savedNargs=0 and return the whole
-    // stack (self+args+results), shifting every yielded return value.
+
+
+
     if (ret < 0 || L->status == LUA_YIELD || L->status == LUA_BREAK || L->status == SCHEDULED_REENTRY)
     {
         std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
@@ -1385,13 +1385,13 @@ int namecall_hook(lua_State* L)
     Closures::RestoreNamecallAtom(L);
     sync_executor_tls_capabilities(L);
     const int entryNargs = lua_gettop(L);
-    // Sample the yield key HERE, at hook entry: L->ci is this hook's own
-    // frame, the same depth namecall_cont runs at on resume. Sampling it in
-    // RecordNamecallResult after the native call returns/yields reads the
-    // nested dispatch depth instead, the continuation lookup misses, and
-    // yielded namecalls (WaitForChild/InvokeServer/Signal:Wait) come back
-    // with self+args prepended to the real results, shifting every return
-    // value by nargs positions for the calling script.
+
+
+
+
+
+
+
     const uint64_t yieldKey = MakeNamecallYieldKey(L);
     const bool executorState = is_executor_state(L);
 
@@ -1408,7 +1408,7 @@ int namecall_hook(lua_State* L)
     if (key.empty())
         return RecordNamecallResult(L, entryNargs, original_namecall(L), yieldKey);
 
-    // Track RenderStep bindings from every state, including game scripts.
+
     if (key == "BindToRenderStep")
     {
         Signals::RecordRenderStepBinding(L);
@@ -1516,8 +1516,8 @@ int namecall_hook(lua_State* L)
             {
                 lua_insert(L, 1);
                 luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-                // Hooked-method yield: inner poscalls already collapsed the
-                // stack to results-only, so namecall_cont must not strip.
+
+
                 return RecordNamecallResult(L, entryNargs, Closures::finish_yieldable_call(L), yieldKey, false);
             }
             lua_pop(L, 1);
@@ -1532,8 +1532,8 @@ int namecall_hook(lua_State* L)
 
     if (!has_hooked_c_closure() || (Shared::RobloxState && L->global != Shared::RobloxState->global))
         return RecordNamecallResult(L, entryNargs, original_namecall(L), yieldKey);
-    // Executor calls keep the full lookup so every hooked method resolves; game
-    // threads skip the registry lookup + pcall unless a hook name can match.
+
+
     if (!executorState && !game_namecall_may_hit_hooked_method(key))
         return RecordNamecallResult(L, entryNargs, original_namecall(L), yieldKey);
     TString* methodName = L->namecall;
@@ -1562,8 +1562,8 @@ int namecall_hook(lua_State* L)
         {
             lua_insert(L, 1);
             luaD_callint(L, L->base, LUA_MULTRET, lua_isyieldable(L) != 0);
-            // Hooked-method yield: inner poscalls already collapsed the
-            // stack to results-only, so namecall_cont must not strip.
+
+
             return RecordNamecallResult(L, entryNargs, Closures::finish_yieldable_call(L), yieldKey, false);
         }
     }
@@ -1573,8 +1573,8 @@ int namecall_hook(lua_State* L)
 
 static int namecall_cont(lua_State* L, int status)
 {
-    // Mirror the entry sync: resumes driven by executor workers otherwise
-    // run the rest of the call under the resumer's TLS identity.
+
+
     sync_executor_tls_capabilities(L);
     bool matched = false;
     bool strip = false;
@@ -1585,11 +1585,11 @@ static int namecall_cont(lua_State* L, int status)
         auto it = g_namecallYieldNargs.find(key);
         if (it == g_namecallYieldNargs.end())
         {
-            // Depth diverged between entry and resume (nested wrapper
-            // frames, e.g. a hub-installed Lua __namecall around this hook):
-            // fall back to this thread's only pending entry instead of
-            // abandoning the strip. A thread can only be suspended at one
-            // yield at a time, so the thread-only match is unambiguous.
+
+
+
+
+
             constexpr uint64_t kThreadMask = (1ULL << 48) - 1;
             const uint64_t threadPart = key & kThreadMask;
             for (auto itr = g_namecallYieldNargs.begin(); itr != g_namecallYieldNargs.end(); ++itr)
@@ -1603,9 +1603,9 @@ static int namecall_cont(lua_State* L, int status)
         }
         if (it != g_namecallYieldNargs.end())
         {
-            // Entries from a previous state generation are stale (their
-            // thread died yielded and a new thread reused the address):
-            // discard instead of inheriting a wrong nargs.
+
+
+
             if (it->second.generation == Shared::StateGeneration.load(std::memory_order_acquire))
             {
                 matched = true;
@@ -1687,10 +1687,10 @@ void Hooks::ResetHookState()
         std::lock_guard<std::mutex> lk(g_namecallYieldMutex);
         g_namecallYieldNargs.clear();
     }
-    // g_extraIndexOriginals is intentionally retained: live closures still have
-    // c.f == extra_index_hook and need their original saved functions to return
-    // anything other than 0. EnsureExtraIndexHook refreshes stale entries if a
-    // closure address is reused.
+
+
+
+
     {
         std::unique_lock<std::shared_mutex> lk(g_namecallGateMutex);
         g_namecallGateCache = NamecallHookGateCache{};
@@ -1710,9 +1710,9 @@ bool IsInstanceMetamethodFunction(lua_CFunction function)
 
 void initialize_hooks(lua_State* L)
 {
-    // Only the first install in this process owns the process-wide hook state;
-    // initialize_hooks also runs for actor/secondary states and must not wipe
-    // pending namecall-yield entries or extra __index registrations of them.
+
+
+
     if (original_namecall == nullptr)
         Hooks::ResetHookState();
     LoadBlockListConfig();
@@ -1761,11 +1761,11 @@ void initialize_hooks(lua_State* L)
         if (original_namecall == nullptr)
             original_namecall = namecall_closure->c.f;
         namecall_closure->c.f = namecall_hook;
-        // Always pair our entry hook with our continuation: keeping a
-        // pre-existing native cont resumes yields through native layout
-        // assumptions and shifts yielded returns (self+args leak into the
-        // results), which corrupts return-value-dependent calls such as
-        // seed InvokeServer in combat remotes.
+
+
+
+
+
         namecall_closure->c.cont = namecall_cont;
     }
     lua_pop(L, 1);

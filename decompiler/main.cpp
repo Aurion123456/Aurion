@@ -1,15 +1,15 @@
-// decompiler.exe - standalone Luau bytecode -> source CLI.
-// Same Tovek V3 FFI (not/third_party/tovek/tovek_ffi.lib) and the same retry
-// logic as Miscellaneous::Tovek::Request inside Module.dll
-// (Module/modul src/tovek.cpp), so output matches the in-game decompile().
-//
-// Usage:
-//   decompiler.exe <input.bin> [output.lua]
-//                  [--name <scriptName>] [--flags <flags>] [--dont-reuse-var]
-//   decompiler.exe -                (read bytecode from stdin, write to stdout)
-//
-// Exit codes: 0 ok, 1 decompile failed, 2 usage, 3 IO error.
-// Get bytecode files in-game with getscriptbytecode(script) / writefile().
+
+
+
+
+
+
+
+
+
+
+
+
 
 #include <windows.h>
 
@@ -64,7 +64,7 @@ bool ReadStdin(std::string& out)
     return std::cin.good() || out.size() > 0;
 }
 
-} // namespace
+}
 
 int wmain(int argc, wchar_t* argv[])
 {

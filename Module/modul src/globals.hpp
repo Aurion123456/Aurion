@@ -82,14 +82,14 @@ inline std::shared_mutex ExecutorClosuresMutex;
 inline std::atomic_bool JobStepLocked{true};
 inline std::mutex JobHookMutex;
 inline std::atomic_bool IsInitializedOnGame{false};
-// Set once a user/executor script has actually been requested for the current
-// DataModel. Lets the renderer skip its idle ImGui frame while no script can
-// be observing input, and lets the scheduler skip its forced full GC.
+
+
+
 inline std::atomic_bool AnyUserScriptRequested{false};
 
 inline int InitStage = 6;
 
-// WHSJ vtable hook
+
 using JobStep_t = uintptr_t(__fastcall*)(uintptr_t Job, uintptr_t Stats);
 inline JobStep_t OriginalStepFunction = nullptr;
 inline uintptr_t LastWaitingHybridScriptsJob = 0;
@@ -97,10 +97,10 @@ inline uintptr_t* OriginalHybridJobVtable = nullptr;
 inline uintptr_t* HybridJobVtable = nullptr;
 inline uintptr_t MaxCapabilities = 0xFFFFFFFFFFFFFFFF;
 
-// IMGui
+
 inline int g_ToggleKey = VK_INSERT;
 inline bool g_ErrorRedirection = false;
-} // namespace Shared
+}
 
 static LuaTable* getcurrenv(lua_State* L)
 {

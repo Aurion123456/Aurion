@@ -41,7 +41,7 @@ enum class LuauPatchResult : int
 std::atomic<HMODULE> g_module{nullptr};
 std::atomic<bool> g_mainStarted{false};
 std::atomic<LuauPatchResult> g_luauPatchResult{LuauPatchResult::ModuleMissing};
-} // namespace
+}
 
 bool patch(void* address, const void* bytes, size_t length)
 {
@@ -50,9 +50,9 @@ bool patch(void* address, const void* bytes, size_t length)
 
     DWORD old = 0;
 
-    // PAGE_EXECUTE_WRITECOPY (not plain PAGE_WRITECOPY) so the page stays
-    // executable while patched: another thread can execute this page at
-    // any moment, and a non-exec intermediate state NX-faults it.
+
+
+
     if (!VirtualProtect(address, length, PAGE_EXECUTE_WRITECOPY, &old))
         return false;
 
@@ -75,12 +75,12 @@ LuauPatchResult LuauLoadDtc()
     const uint8_t original = *target;
     if (original == 0xEB)
         return LuauPatchResult::AlreadyApplied;
-    // The one-byte patch turns a short conditional jump (0x70..0x7F) into a
-    // short unconditional jump and reuses the existing displacement byte.
+
+
     if (original < 0x70 || original > 0x7F)
         return LuauPatchResult::UnexpectedOpcode;
 
-    const uint8_t hi[] = {0xEB}; // jmp
+    const uint8_t hi[] = {0xEB};
     if (!patch(target, hi, sizeof(hi)))
         return LuauPatchResult::PatchFailed;
     return LuauPatchResult::Applied;
@@ -92,9 +92,9 @@ void MainThread(HMODULE hModule)
     BuildIdentity::Initialize();
     PeMarker::Touch();
     Health::Initialize();
-    // Injected from AurionUI.exe? The host drops a per-PID marker before
-    // LoadLibrary; switch to external mode so the internal main panel stays
-    // hidden while notifications and explorer tools keep rendering.
+
+
+
     {
         wchar_t local[MAX_PATH]{};
         if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) > 0 && local[0])
@@ -148,10 +148,10 @@ void MainThread(HMODULE hModule)
         break;
     }
 
-    // Shared data lives in %LOCALAPPDATA%\Roblox\Versions\Aurion, next to the
-    // Roblox version-* folders, so Workspace, Scripts and settings survive
-    // Roblox updates. Fall back to %LOCALAPPDATA%\Roblox\Versions\Aurion when
-    // the module path is unknown.
+
+
+
+
     std::filesystem::path orionRoot;
     wchar_t modulePath[MAX_PATH] = {};
     if (GetModuleFileNameW(hModule, modulePath, MAX_PATH) > 0)
@@ -195,9 +195,9 @@ void MainThread(HMODULE hModule)
     module::core::graphics::ui::c_ui::queue_toast("Aurion", "Welcome to Aurion");
 }
 
-// Called by the emulator (see aurion::emu_api::ATTACH_EXPORT) on its loader
-// thread right after LoadLibraryW. Attach stores the table, then the module
-// thread starts, so the table is in place before the first environment build.
+
+
+
 extern "C" __declspec(dllexport) void Aurion_emu_attach(const aurion::emu_api::Api* api)
 {
     EmuBridge::Attach(api);

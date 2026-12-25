@@ -1,9 +1,9 @@
 #pragma once
 
-// BlazeUI redesign theme system for the internal ImGui UI.
-// Palette data and derivation rules mirror mockups/blaze-redesign/tokens.json 1:1.
-// Colors are stored as opaque IM_COL32(r,g,b,255) (pre-blended hex from tokens.json);
-// glass surfaces carry explicit alpha values matching tokens.json -> glass.
+
+
+
+
 
 #include "globals.hpp"
 
@@ -84,7 +84,7 @@ inline constexpr ThemeBase kThemes[] = {
      IM_COL32(0xBF, 0xE6, 0xCC, 0xFF), IM_COL32(0x79, 0xA4, 0x8B, 0xFF)},
 };
 inline constexpr int kThemeCount = static_cast<int>(sizeof(kThemes) / sizeof(kThemes[0]));
-inline constexpr int kDefaultTheme = 0; // Dark
+inline constexpr int kDefaultTheme = 0;
 
 inline constexpr ImU32 kWhite = 0xFFFFFFFFu;
 inline constexpr ImU32 kBlack = 0xFF000000u;
@@ -242,7 +242,7 @@ inline void set_panel_alpha(int pct)
     save();
 }
 
-// Monaco theme JSON for the active palette (pushed into the WebView2 editor).
+
 inline std::string monaco_theme_json()
 {
     auto hex = [](ImU32 c)
@@ -282,4 +282,4 @@ inline std::string monaco_theme_json()
            "\"editorWidget.background\":\"#" +
            hex(d.popup) + "\",\"editorWidget.border\":\"#" + hex(d.border_popup) + "\"}}";
 }
-} // namespace module::core::graphics::ui::blaze
+}

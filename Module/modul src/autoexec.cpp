@@ -84,10 +84,10 @@ bool ComponentEquals(const std::filesystem::path& A, const std::filesystem::path
     return true;
 }
 
-// Resolves Path and rejects anything that is not strictly inside
-// Shared::autoexecute_folder. Comparison is component-wise so a sibling folder
-// sharing a name prefix cannot pass, and weakly_canonical collapses ".." and
-// follows symlinks before the check runs.
+
+
+
+
 bool ResolveContainedPath(const std::filesystem::path& Path, std::filesystem::path& Out)
 {
     if (Shared::autoexecute_folder.empty() || Path.empty())
@@ -108,7 +108,7 @@ bool ResolveContainedPath(const std::filesystem::path& Path, std::filesystem::pa
         if (CandidateIt == Candidate.end() || !ComponentEquals(*RootIt, *CandidateIt))
             return false;
     }
-    // The folder itself is not a script.
+
     if (CandidateIt == Candidate.end())
         return false;
 
@@ -130,8 +130,8 @@ bool ReadScriptFile(const std::filesystem::path& Path, std::string& OutSource)
     if (File.bad())
         return false;
 
-    // Notepad and other Windows editors may save UTF-8 with a BOM; the Luau
-    // lexer would treat it as part of the first token.
+
+
     if (OutSource.size() >= 3 && static_cast<unsigned char>(OutSource[0]) == 0xEF &&
         static_cast<unsigned char>(OutSource[1]) == 0xBB && static_cast<unsigned char>(OutSource[2]) == 0xBF)
         OutSource.erase(0, 3);
@@ -149,15 +149,15 @@ std::string FileNameForLog(const std::filesystem::path& Path)
 {
     return PathToUtf8(Path.filename());
 }
-} // namespace
+}
 
 void AutoExec::Initialize()
 {
     if (Shared::workspace_folder.empty())
         return;
 
-    // The autoexec folder lives next to the workspace folder, e.g.
-    // %APPDATA%\Aurion\autoexec beside %APPDATA%\Aurion\workspace.
+
+
     Shared::autoexecute_folder = Shared::workspace_folder.parent_path() / ModuleInfo::AutoExecSubdir;
 
     std::error_code Ec;

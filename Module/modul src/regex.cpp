@@ -34,9 +34,9 @@ int regex_match(lua_State* L)
     }
     if (found)
     {
-        // Volt/Kiss: one-based inclusive byte positions plus Captures where
-        // Captures[1] is the full match, numbered groups start at 2, and a
-        // group that did not participate is false.
+
+
+
         lua_newtable(L);
         const auto position = match.position(0);
         const auto length = match.length(0);
@@ -106,7 +106,7 @@ int regex_replace(lua_State* L)
     const char* contents = luaL_checklstring(L, 2, &contentsLen);
     size_t replacementLen = 0;
     const char* replacement = luaL_checklstring(L, 3, &replacementLen);
-    // Replace changes every match, not just the first one.
+
     std::string result;
     try
     {
@@ -271,4 +271,4 @@ void register_lib(lua_State* L)
     lua_setfield(L, -2, ("escape"));
     lua_setglobal(L, ("Regex"));
 }
-} // namespace Regex
+}

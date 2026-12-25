@@ -15,10 +15,10 @@
 
 namespace
 {
-// 32 hex characters, written next to the crash logs so only this user's tools
-// can find it. The console/libcurl path is deliberately not used.
+
+
 constexpr size_t kTokenBytes = 32;
-constexpr uint32_t kMaxPayloadBytes = 64u * 1024u * 1024u; // matches loader/file-read cap
+constexpr uint32_t kMaxPayloadBytes = 64u * 1024u * 1024u;
 constexpr DWORD kClientTimeoutMs = 3000;
 constexpr int kMaxConcurrentConnections = 16;
 
@@ -98,8 +98,8 @@ SOCKET CreateListenerSocket(std::string& outError)
         return INVALID_SOCKET;
     }
 
-    // No SO_REUSEADDR: it would let another local process take the port first
-    // and speak for the module.
+
+
     if (bind(listenSocket, result->ai_addr, static_cast<int>(result->ai_addrlen)) == SOCKET_ERROR)
     {
         char detail[96]{};
@@ -184,10 +184,10 @@ void TcpServer()
         return;
     }
 
-    // Only publish the legacy shared token after this instance owns the fixed
-    // port. A second injected client fails the bind above and must never
-    // overwrite the first client's token; it is reachable through its
-    // per-instance control channel registered by Instances::Initialize().
+
+
+
+
     g_token = GenerateToken();
     WriteTokenFile(g_token);
     Health::SetComponent("Communication", true, "listening on 127.0.0.1:7799");
@@ -267,7 +267,7 @@ void TcpServer()
         }
     }
 }
-} // namespace
+}
 
 void Communication::Initialize()
 {

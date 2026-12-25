@@ -13,4 +13,4 @@ int getreg(lua_State* L);
 int compareinstances(lua_State* L);
 
 void register_lib(lua_State* L);
-} // namespace Cache
+}

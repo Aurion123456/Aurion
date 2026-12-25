@@ -4,11 +4,11 @@
 #include <string>
 #include <vector>
 
-// Lightweight runtime health state machine shared by the module threads.
-// It records the current lifecycle state, the last reset reason, the client
-// version that passed the guard and per-component liveness. A single watchdog
-// thread checks heartbeat staleness and logs transitions; it never restarts
-// threads on its own, it only makes stalls visible.
+
+
+
+
+
 namespace Health
 {
 enum class State : int
@@ -48,7 +48,7 @@ struct Snapshot
     std::vector<ComponentStatus> components;
 };
 
-// Starts the watchdog thread once. Safe to call before any component exists.
+
 void Initialize();
 
 void SetState(State state, const std::string& detail = {});
@@ -62,4 +62,4 @@ void SetComponent(const std::string& name, bool ok, const std::string& detail = 
 void Heartbeat(const std::string& name);
 
 Snapshot Get();
-} // namespace Health
+}

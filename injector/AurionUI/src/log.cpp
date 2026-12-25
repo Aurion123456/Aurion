@@ -31,11 +31,11 @@ const char* LevelTag(LogLevel level)
     }
 }
 
-// Persistent loader log so a remote user can send the exact OUTPUT lines
-// (failed dependency, inject error, auto-download result) without screenshots.
-// Persistent append handle: directory/env are resolved once at open and
-// the 1MB rotation is driven by a bytes-written counter, instead of
-// stat + open + close on every single line.
+
+
+
+
+
 struct FileLogState
 {
     std::mutex mutex;
@@ -46,8 +46,8 @@ struct FileLogState
 
 FileLogState& GetFileLogState()
 {
-    // Heap singleton: detached worker threads may still log during static
-    // teardown, and a function-local static would be destroyed under them.
+
+
     static FileLogState* state = new FileLogState();
     return *state;
 }
@@ -106,7 +106,7 @@ void AppendFileLog(LogLevel level, const std::string& text)
     if (WriteFile(state.handle, line.data(), static_cast<DWORD>(line.size()), &written, nullptr))
         state.bytesWritten += written;
 }
-} // namespace
+}
 
 void LogSink::add(LogLevel level, const std::string& text)
 {

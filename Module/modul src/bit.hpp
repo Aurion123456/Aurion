@@ -26,4 +26,4 @@ int tohex(lua_State* L);
 int tobit_fn(lua_State* L);
 
 void register_lib(lua_State* L);
-} // namespace Bit
+}

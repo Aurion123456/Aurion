@@ -137,8 +137,8 @@ int getnamecallmethod(lua_State* L)
     return 1;
 }
 
-// resolves the metatable of the value at `index` without leaving
-// anything behind on the stack. returns nullptr when there is none.
+
+
 static LuaTable* metatable_of(lua_State* L, int index)
 {
     if (!lua_getmetatable(L, index))
@@ -155,16 +155,16 @@ static LuaTable* metatable_of(lua_State* L, int index)
     return mt;
 }
 
-// Swapping the __namecall slot directly avoids patching the shared native
-// closure in-place so sUNC's hookfunction/namecall detection and restores
-// see an untouched underlying closure while preserving L->namecall across
-// nested or yielding hooks.
+
+
+
+
 static const char* strip_error_location(const char* msg, size_t len, size_t& outLen)
 {
     outLen = len;
     if (!msg)
         return "";
-    // Match "<source>:<digits>: <rest>"
+
     const char* p = msg;
     const char* end = msg + len;
     while (p < end && *p != ':')
@@ -393,4 +393,4 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("isprotected"), isprotected, Metatable::funcnameinc++);
     Environment->make_global(L, ("is_protected"), isprotected, Metatable::funcnameinc++);
 }
-} // namespace Metatable
+}

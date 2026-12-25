@@ -52,7 +52,7 @@ std::string DecodeBlob(uint32_t index)
     }
     return out;
 }
-} // namespace
+}
 
 namespace EmbeddedScripts
 {
@@ -71,4 +71,4 @@ const std::string& Get(Id id)
     std::call_once(initFlags[index], [index]() { cache[index] = DecodeBlob(index); });
     return cache[index];
 }
-} // namespace EmbeddedScripts
+}

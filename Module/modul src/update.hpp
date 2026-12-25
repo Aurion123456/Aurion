@@ -168,7 +168,7 @@ template <typename T> struct VMValue4
     }
 };
 
-// version-52ce6b53b208434f (0.751.0.7511605) Luau encryption macros.
+
 #define PROTO_LINEINFO_ENC VMValue2
 #define PROTO_LOCVARS_ENC VMValue1
 #define PROTO_UPVALUES_ENC VMValue1
@@ -243,13 +243,13 @@ const uintptr_t LiveThreadRefOffset = ClientOffsets::CallbackChain::LambdaLiveRe
 const uintptr_t CallbackThreadOffset = ClientOffsets::CallbackChain::LiveRefThread;
 const uintptr_t LuaStateGlobalOffset = 0x20;
 const uintptr_t FunctionRefIdOffset = ClientOffsets::CallbackChain::LiveRefValueRef;
-} // namespace Properties
+}
 
 namespace Signals
 {
 const uintptr_t FireTouchInterest = ClientOffsets::FireTouchInterest;
 const uintptr_t DisconnectConnect = ClientOffsets::ConnectionDisconnect;
-} // namespace Signals
+}
 
 namespace Flags
 {
@@ -259,13 +259,13 @@ const uintptr_t FireMouseHoverEnter = ClientOffsets::FireMouseHoverEnter;
 const uintptr_t FireMouseHoverLeave = ClientOffsets::FireMouseHoverLeave;
 const uintptr_t FireProximityPrompt = ClientOffsets::FireProximityPrompt;
 const uintptr_t TaskSchedulerTargetFps = ClientOffsets::Flags::TaskSchedulerTargetFps;
-} // namespace Flags
+}
 namespace Luau
 {
 const uintptr_t Luau_Execute = ClientOffsets::Luau::Luau_Execute;
 const uintptr_t LuaO_NilObject = ClientOffsets::Luau::LuaO_NilObject;
 const uintptr_t LuaH_DummyNode = ClientOffsets::Luau::LuaH_DummyNode;
-} // namespace Luau
+}
 
 namespace DataModel
 {
@@ -274,7 +274,7 @@ const uintptr_t ClassDescriptor = ClientOffsets::Instance::ClassDescriptor;
 const uintptr_t FakeDataModelToDataModel = ClientOffsets::DataModel::FakeDataModelToDataModel;
 const uintptr_t FakeDataModelPointer = ClientOffsets::DataModel::FakeDataModelPointer;
 
-} // namespace DataModel
+}
 
 namespace signal_offsets
 {
@@ -286,7 +286,7 @@ constexpr uintptr_t next = ClientOffsets::Connection::next;
 constexpr uintptr_t enabled = ClientOffsets::Connection::enabled;
 constexpr uintptr_t slot_wrapper = ClientOffsets::Connection::slot_wrapper;
 constexpr uintptr_t slot_wrapper_self = 0x38;
-} // namespace connection
+}
 
 namespace slot_wrapper
 {
@@ -295,7 +295,7 @@ constexpr uintptr_t function_id = ClientOffsets::Signal::SignalSlot::Refs::funct
 constexpr uintptr_t weak_object_ref_fallback = 0x90;
 constexpr uintptr_t weak_object_ref = ClientOffsets::Slot_wrapper::weak_object_ref;
 constexpr uintptr_t weak_object_ref_legacy = 0x68;
-} // namespace slot_wrapper
+}
 
 namespace getter
 {
@@ -303,8 +303,8 @@ constexpr uintptr_t chain = 0x68;
 constexpr uintptr_t self = 0x18;
 constexpr uintptr_t container = 0x50;
 constexpr uintptr_t container_thread = 0x28;
-} // namespace getter
-} // namespace signal_offsets
+}
+}
 
 namespace Connection
 {
@@ -312,14 +312,14 @@ inline constexpr uintptr_t enabled = ClientOffsets::Connection::enabled;
 inline constexpr uintptr_t next = ClientOffsets::Connection::next;
 inline constexpr uintptr_t slot_wrapper = ClientOffsets::Connection::slot_wrapper;
 inline constexpr uintptr_t slot_wrapper_self = 0x38;
-} // namespace Connection
+}
 
 namespace SlotWrapper
 {
 inline constexpr uintptr_t function_id = ClientOffsets::Signal::SignalSlot::Refs::functionRefId;
 inline constexpr uintptr_t thread = ClientOffsets::Slot_wrapper::thread;
 inline constexpr uintptr_t weak_object_ref = ClientOffsets::Slot_wrapper::weak_object_ref;
-} // namespace SlotWrapper
+}
 
 namespace connection = signal_offsets::connection;
 namespace slot_wrapper = signal_offsets::slot_wrapper;
@@ -337,13 +337,13 @@ namespace ExtraSpace
 {
 const uintptr_t RequireBypass = ClientOffsets::ScriptContext::RequireBypass;
 const uintptr_t ScriptContextToResume = ClientOffsets::ScriptContext::Face;
-} // namespace ExtraSpace
+}
 
 namespace Scripts
 {
 const uintptr_t LocalScriptByteCode = ClientOffsets::LocalScript::ProtectedString;
 const uintptr_t ModuleScriptByteCode = ClientOffsets::ModuleScript::ProtectedString;
-} // namespace Scripts
+}
 
 namespace InstanceBridge
 {
@@ -354,7 +354,7 @@ namespace ClassDescriptor
 {
 const uintptr_t GetPropertyData = ClientOffsets::RobloxProperty::InternPropertyName;
 const uintptr_t GetProperty = ClientOffsets::RobloxProperty::GetProperty;
-} // namespace ClassDescriptor
+}
 
 namespace RobloxThread
 {
@@ -362,28 +362,28 @@ const uintptr_t IdentityPtr = ClientOffsets::RobloxThread::IdentityPtr;
 const uintptr_t GetTlsPointer = ClientOffsets::RobloxThread::GetTlsPointer;
 const uintptr_t IdentityStructCapabilityResolver =
     ClientOffsets::RobloxThread::IdentityStructCapabilityResolver;
-} // namespace RobloxThread
+}
 
 namespace Scheduler
 {
-const uintptr_t TaskScheduler = ClientOffsets::RawScheduler; //?
+const uintptr_t TaskScheduler = ClientOffsets::RawScheduler;
 const uintptr_t JobStart = ClientOffsets::jobs_offsets::start;
 const uintptr_t JobEnd = ClientOffsets::jobs_offsets::end;
 const uintptr_t JobTypeName = ClientOffsets::jobs_offsets::job_name;
-} // namespace Scheduler
+}
 
 namespace Render
 {
 const uintptr_t RenderJobToRenderView = ClientOffsets::RenderView::RenderJobToView;
 const uintptr_t RenderViewToRobloxDevice = ClientOffsets::RenderView::ViewToDevice;
 const uintptr_t RobloxDeviceToSwapChain = ClientOffsets::RenderView::DeviceToSwapChain;
-} // namespace Render
+}
 
 namespace Capabilities
 {
 const uintptr_t GetCapabilities = ClientOffsets::RobloxThread::GetCapabilities;
 const uintptr_t Capabilities = ClientOffsets::RobloxThread::IdentityStructCapabilities;
-} // namespace Capabilities
+}
 namespace Instance
 {
 const uintptr_t PropertyDescriptorBitFlags = ClientOffsets::Property::Flags;
@@ -397,7 +397,7 @@ const uintptr_t Parent = 0x60;
 const uintptr_t Children = ClientOffsets::DataModel::Children;
 inline constexpr uintptr_t Name = 0x68;
 inline constexpr uintptr_t NameString = 0x8;
-} // namespace Instance
+}
 namespace Raknet
 {
 const uintptr_t RakPeer = ClientOffsets::RakNet::JobToPeerOff;
@@ -405,8 +405,8 @@ const uintptr_t RakPeerVTableSize = ClientOffsets::RakNet::VTableSlotCount * siz
 const uintptr_t idx_Connect = 13;
 const uintptr_t idx_Send = ClientOffsets::RakNet::SendSlot;
 const uintptr_t idx_Receive = 25;
-} // namespace Raknet
-} // namespace Offsets
+}
+}
 
 namespace BytecodeOffset
 {
@@ -415,7 +415,7 @@ inline constexpr uintptr_t Size = ClientOffsets::ProtectedString::Size;
 inline constexpr uintptr_t LocalScriptByteCode = ClientOffsets::LocalScript::ProtectedString;
 inline constexpr uintptr_t ModuleScriptByteCode = ClientOffsets::ModuleScript::ProtectedString;
 
-} // namespace BytecodeOffset
+}
 
 namespace Roblox
 {
@@ -444,9 +444,9 @@ inline auto SharedInstance =
 inline auto Void = (void(__fastcall*)(lua_State*, void**))Offsets::InstanceBridge::Push;
 inline auto Void2 = (void(__fastcall*)(lua_State*, void*))Offsets::InstanceBridge::Push;
 inline auto Weak = (void(__fastcall*)(lua_State*, std::weak_ptr<std::uintptr_t>))Offsets::InstanceBridge::Push;
-} // namespace InstanceBridge
-// 0.751.0.7511605: InternPropertyName is the raw name-manager method taking
-// (NameManager*, const char*); NameManagerPtr holds the manager pointer.
+}
+
+
 using InternT = std::uintptr_t(__fastcall*)(std::uintptr_t, const char*);
 using FindBucketT = LookupResult*(__fastcall*)(std::uintptr_t, LookupResult*, const std::uintptr_t*, std::uint32_t);
 
@@ -510,4 +510,4 @@ inline TaskDeferT TaskDefer = reinterpret_cast<TaskDeferT>(Offsets::TaskDefer);
 using LuaD_ThrowT = void(__fastcall*)(lua_State*, int);
 inline LuaD_ThrowT LuaD_Throw = reinterpret_cast<LuaD_ThrowT>(Offsets::luaD_throw);
 
-} // namespace Roblox
+}

@@ -7,7 +7,7 @@ namespace Websocket
 {
 void register_lib(lua_State* L);
 void teardown();
-} // namespace Websocket
+}
 
 namespace module::core::environment
 {
@@ -18,4 +18,4 @@ struct c_websocket
 };
 
 inline c_websocket websocket{};
-} // namespace module::core::environment
+}

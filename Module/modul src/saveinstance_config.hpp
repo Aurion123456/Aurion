@@ -11,14 +11,14 @@
 #include <string>
 #include <vector>
 
-// Persistent, user-editable defaults for saveinstance(). Stored next to
-// tabs.json (workspace parent) as saveinstance.json so the internal UI and
-// the Lua-facing saveinstance() always see the same configuration.
+
+
+
 namespace SaveInstanceSettings
 {
 struct Config
 {
-    // Output / naming
+
     bool useGameName = true;
     bool addTimestamp = true;
     bool uniqueFileNames = false;
@@ -26,14 +26,14 @@ struct Config
     bool openFolderAfterSave = false;
     std::string customFileName;
     std::string outputSubfolder;
-    // "rbxl" (place) or "rbxmx" (model). Explicit, so the extension and the
-    // file the serializer writes never disagree.
+
+
     std::string outputFormat = "rbxl";
-    // Persist a resumable checkpoint next to the target and continue from the
-    // last completed root when the same target is saved again.
+
+
     bool resume = true;
 
-    // What to save
+
     bool skipSaveInstance = false;
     bool decompileScripts = true;
     int decompileLimit = 1000;
@@ -44,7 +44,7 @@ struct Config
     bool ignoreArchivable = false;
     bool noscripts = false;
 
-    // Filters
+
     bool skipDerivedProps = true;
     bool skipPartNoise = true;
     bool skipLegacyNoise = true;
@@ -54,7 +54,7 @@ struct Config
     std::string ignoreClasses;
     std::string skipProperties;
 
-    // Performance / progress window
+
     int chunkStartMs = 10;
     int chunkStepMs = 2;
     int chunkMaxMs = 56;
@@ -260,7 +260,7 @@ inline void SaveLocked(const std::filesystem::path& path)
     {
     }
 }
-} // namespace Detail
+}
 
 inline Config Get()
 {
@@ -292,4 +292,4 @@ inline void Reset()
 {
     Store(Defaults());
 }
-} // namespace SaveInstanceSettings
+}

@@ -457,7 +457,7 @@ void RunUpdateCheck()
         EventLog::Emit("Update", "status=available tag=" + tagName + " auto_update=false");
     }
 }
-} // namespace
+}
 
 void StartBackgroundCheck()
 {
@@ -534,4 +534,4 @@ void TriggerUpdate(bool applyIfFound)
         })
         .detach();
 }
-} // namespace Updater
+}

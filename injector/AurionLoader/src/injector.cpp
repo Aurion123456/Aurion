@@ -21,17 +21,17 @@ constexpr DWORD kModuleLookupDelayMs = 100;
 
 LPTHREAD_START_ROUTINE ThreadStartFromAddress(uintptr_t address)
 {
-    // CreateRemoteThread wants a function pointer; the address is a raw remote
-    // VA, so copy it through memcpy instead of a reinterpret_cast that trips C4191.
+
+
     LPTHREAD_START_ROUTINE entry = nullptr;
     static_assert(sizeof(entry) == sizeof(address), "function pointer size mismatch");
     std::memcpy(&entry, &address, sizeof(entry));
     return entry;
 }
 
-// ---------------------------------------------------------------------------
-// Minimal bounds-checked PE32+ reader for the export table only.
-// ---------------------------------------------------------------------------
+
+
+
 class PeImage
 {
   public:
@@ -43,9 +43,9 @@ class PeImage
         uint32_t rawPointer = 0;
         uint32_t characteristics = 0;
     };
-    // Parses the image through an already-open handle so the bytes validated
-    // here are the same bytes the pinned file cannot have replaced before the
-    // remote LoadLibraryW runs.
+
+
+
     bool Load(HANDLE file, std::string& error)
     {
         LARGE_INTEGER size{};
@@ -85,7 +85,7 @@ class PeImage
             return false;
         }
         const uint32_t pe_offset = ReadU32(0x3C);
-        if (!InBounds(pe_offset, 24) || ReadU32(pe_offset) != 0x00004550u) // "PE\0\0"
+        if (!InBounds(pe_offset, 24) || ReadU32(pe_offset) != 0x00004550u)
         {
             error = "not a PE file (missing PE signature)";
             return false;
@@ -99,29 +99,29 @@ class PeImage
         const uint16_t section_count = ReadU16(pe_offset + 6);
         const uint16_t optional_size = ReadU16(pe_offset + 20);
         const size_t optional = static_cast<size_t>(pe_offset) + 24;
-        // Export (offset 112) and import (offset 120) data-directory entries
-        // together span 128 bytes; a shorter optional header would make the
-        // import read draw from the section table.
+
+
+
         if (section_count == 0 || section_count > 96 || optional_size < 128 || !InBounds(optional, optional_size))
         {
             error = "corrupt PE optional header";
             return false;
         }
-        if (ReadU16(optional) != 0x20Bu) // PE32+
+        if (ReadU16(optional) != 0x20Bu)
         {
             error = "DLL is not PE32+";
             return false;
         }
-        // DataDirectory[0] = export table, at offset 112 of the PE32+ optional header.
+
         exportRva_ = ReadU32(optional + 112);
         exportSize_ = ReadU32(optional + 116);
         importRva_ = ReadU32(optional + 120);
         importSize_ = ReadU32(optional + 124);
-        relocRva_ = ReadU32(optional + 152); // DataDirectory[5]
+        relocRva_ = ReadU32(optional + 152);
         relocSize_ = ReadU32(optional + 156);
         if (optional_size >= 192)
         {
-            tlsRva_ = ReadU32(optional + 184); // DataDirectory[9]
+            tlsRva_ = ReadU32(optional + 184);
             tlsSize_ = ReadU32(optional + 188);
         }
         entryRva_ = ReadU32(optional + 16);
@@ -234,7 +234,7 @@ class PeImage
                 continue;
             const uint64_t delta = static_cast<uint64_t>(rva) - start;
             if (delta + size > section.rawSize)
-                return false; // zero-filled tail of the section has no file bytes
+                return false;
             const uint64_t file_offset = static_cast<uint64_t>(section.rawPointer) + delta;
             if (file_offset + size > data_.size())
                 return false;
@@ -287,8 +287,8 @@ BOOL CALLBACK EnumWindowsProc(HWND hwnd, LPARAM param)
     if ((ex_style & WS_EX_TOOLWINDOW) != 0)
         return TRUE;
     wchar_t buffer[256]{};
-    // Bounded query: a plain GetWindowTextW synchronously sends WM_GETTEXT
-    // to the target thread and blocks forever if that UI thread is busy.
+
+
     DWORD_PTR lengthResult = 0;
     const LRESULT copied = SendMessageTimeoutW(hwnd, WM_GETTEXT, static_cast<WPARAM>(std::size(buffer)),
                                                 reinterpret_cast<LPARAM>(buffer),
@@ -311,7 +311,7 @@ std::wstring FindWindowTitle(DWORD pid)
     return any.title;
 }
 
-// error is empty when the snapshot worked and the module simply is not mapped.
+
 bool FindRemoteModuleBase(DWORD pid, const std::wstring& module_file_name, uintptr_t& base, std::string& error)
 {
     error.clear();
@@ -325,7 +325,7 @@ bool FindRemoteModuleBase(DWORD pid, const std::wstring& module_file_name, uintp
         last_error = GetLastError();
         if (last_error != ERROR_BAD_LENGTH)
             break;
-        Sleep(25); // the loader list was changing underneath the snapshot
+        Sleep(25);
     }
     if (snapshot == INVALID_HANDLE_VALUE)
     {
@@ -352,25 +352,25 @@ bool FindRemoteModuleBase(DWORD pid, const std::wstring& module_file_name, uintp
     return found;
 }
 
-// ---------------------------------------------------------------------------
-// Existing-thread call.
-//
-// CreateRemoteThread creates a thread the target process has never seen; the
-// client's anti-tamper kills it with STATUS_INVALID_THREAD (0xC000071C) before
-// a single instruction of the remote function runs. A thread that already
-// belongs to the process is not foreign, so the call runs on one of those
-// instead: suspend it, point RIP at the target function with the argument in
-// RCX, make its return address a stub that publishes RAX and parks the thread,
-// then put the saved context back once the stub has published.
-// ---------------------------------------------------------------------------
+
+
+
+
+
+
+
+
+
+
+
 
 struct RemoteCallOutcome
 {
-    bool started = false;   // at least one existing thread was hijacked
-    bool completed = false; // the stub published a return value
+    bool started = false;
+    bool completed = false;
     uint64_t returnValue = 0;
-    uint32_t lastError = 0; // target's LastErrorValue when the call returned
-    DWORD threadId = 0;     // thread that ran the call (diagnostics)
+    uint32_t lastError = 0;
+    DWORD threadId = 0;
     std::string error;
 };
 
@@ -382,9 +382,9 @@ constexpr uint32_t kHijackFlagMagic = 0x5A5AA5A5u;
 constexpr DWORD kHijackPollMs = 20;
 constexpr int kHijackMaxThreads = 4;
 
-// Diagnostic switch: force the existing-thread path even when
-// CreateRemoteThread is available, so the fallback can be exercised on a
-// machine where the primary path works. Set AURION_FORCE_THREAD_HIJACK=1.
+
+
+
 bool ForceThreadHijack()
 {
     wchar_t value[8]{};
@@ -393,8 +393,8 @@ bool ForceThreadHijack()
     return length > 0 && value[0] == L'1';
 }
 
-// Diagnostic switch: skip every LoadLibraryW path and manual-map directly.
-// Set AURION_FORCE_MANUAL_MAP=1.
+
+
 bool ForceManualMap()
 {
     wchar_t value[8]{};
@@ -403,9 +403,9 @@ bool ForceManualMap()
     return length > 0 && value[0] == L'1';
 }
 
-// Scores a thread by where its RIP is parked: waiting inside ntdll/user32 is
-// the safest place to steal (no loader lock, no heap lock), running game code
-// is riskier, and our own payload must never be hijacked.
+
+
+
 int ScoreThreadRip(const std::vector<std::pair<std::pair<uintptr_t, uintptr_t>, std::wstring>>& modules, uintptr_t rip)
 {
     for (const auto& entry : modules)
@@ -505,10 +505,10 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
     {
         if (attempts >= kHijackMaxThreads)
             break;
-        // A call that returned 0 may have landed on a thread whose state
-        // rejects it (observed with LoadLibraryW: NULL/ERROR_MOD_NOT_FOUND on
-        // one thread, success on another). LoadLibraryW callers opt into
-        // trying the next candidate; entry-point calls must not re-run.
+
+
+
+
         if (outcome.completed && (!retry_on_zero_return || outcome.returnValue != 0))
             break;
         if (candidate.score <= -1000)
@@ -537,17 +537,17 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
             const uintptr_t flag_address = stack_base + kHijackFlagOffset;
             const uintptr_t error_address = stack_base + kHijackErrorOffset;
 
-            // Stub:
-            //   mov rdx, rax          ; keep the return value
-            //   mov eax, gs:[0x68]    ; TEB.LastErrorValue at return time
-            //   mov [error], eax
-            //   mov rax, rdx
-            //   xor rax, magic
-            //   mov [flag], rax       ; 0 until the call has returned
-            //   jmp $
-            // The XOR distinguishes "not returned yet" (0) from a real return
-            // value of 0, and the error word turns a remote NULL into the
-            // target's actual reason (missing dependency, access denied, ...).
+
+
+
+
+
+
+
+
+
+
+
             std::vector<uint8_t> code;
             code.push_back(0x48);
             code.push_back(0x89);
@@ -587,7 +587,7 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
                                    &written_bytes) &&
                 VirtualProtectEx(process, remote_stub, kHijackStubBytes, PAGE_EXECUTE_READ, &old_protect))
             {
-                const uintptr_t stack_top = stack_base + kHijackStackBytes - 0x100; // 16-aligned
+                const uintptr_t stack_top = stack_base + kHijackStackBytes - 0x100;
                 const uintptr_t entry_rsp = stack_top - 8;
                 const uintptr_t return_address = stub_base;
                 if (WriteProcessMemory(process, reinterpret_cast<void*>(entry_rsp), &return_address,
@@ -599,7 +599,7 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
                     hijack.Rcx = argument;
                     hijack.Rdx = argument2;
                     hijack.R8 = argument3;
-                    hijack.Rbp = 0; // fresh stack: drop the old frame pointer
+                    hijack.Rbp = 0;
                     hijack.ContextFlags = CONTEXT_FULL;
                     if (SetThreadContext(candidate.thread, &hijack))
                     {
@@ -614,7 +614,7 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
                         {
                             DWORD thread_exit = 0;
                             if (GetExitCodeThread(candidate.thread, &thread_exit) && thread_exit != STILL_ACTIVE)
-                                break; // thread died; nothing left to restore
+                                break;
                             if (ReadProcessMemory(process, reinterpret_cast<LPCVOID>(flag_address), &published,
                                                   sizeof(published), nullptr) &&
                                 published != 0)
@@ -669,13 +669,13 @@ struct ManualMapOutcome
     uint32_t lastError = 0;
 };
 
-// Maps the DLL into the target without LoadLibraryW: builds the image in a
-// local buffer (headers + sections, imports resolved against the target's
-// own modules, relocations applied for the remote base), writes it, sets
-// per-section protections and runs the entry point on an existing thread.
-// This sidesteps both failure classes that kill LoadLibraryW here: foreign
-// threads being terminated (0xC000071C) and the loader refusing the staged
-// file path (ERROR_MOD_NOT_FOUND, 126).
+
+
+
+
+
+
+
 ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image, DWORD timeout_ms,
                                  const ProgressFn& progress)
 {
@@ -719,10 +719,10 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
         std::memcpy(img.data() + sec.virtualAddress, data.data() + sec.rawPointer, copySize);
     }
 
-    // Imports: resolve each thunk to the matching VA in the target. Local
-    // resolution goes through GetProcAddress, which already follows forwards
-    // (api-set, kernel32->kernelbase), so the containing module of the result
-    // is the module that must be located in the target.
+
+
+
+
     if (image.ImportRva() != 0)
     {
         for (uint32_t d = 0; d < 256; ++d)
@@ -791,9 +791,9 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
                 std::string lookupErr;
                 if (!FindRemoteModuleBase(pid, modName, remoteModuleBase, lookupErr))
                 {
-                    // The target has not loaded this import yet (LoadLibraryW
-                    // would have loaded it on demand). Load it from System32
-                    // on an existing thread, then look again.
+
+
+
                     wchar_t systemDir[MAX_PATH]{};
                     const UINT sysLen = GetSystemDirectoryW(systemDir, static_cast<UINT>(std::size(systemDir)));
                     const std::wstring fullPath = std::wstring(systemDir, sysLen) + L"\\" + modName;
@@ -803,10 +803,10 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
                     bool loaded = false;
                     if (remoteName)
                     {
-                        // Hijacked-thread LoadLibraryW can refuse a full path
-                        // with ERROR_MOD_NOT_FOUND (126) depending on the
-                        // thread and DLL, so try the loader entry points in
-                        // turn: plain, altered-search-path, and bare name.
+
+
+
+
                         const HMODULE kernel32 = GetModuleHandleW(L"kernel32.dll");
                         const FARPROC loadLibrary = kernel32 ? GetProcAddress(kernel32, "LoadLibraryW") : nullptr;
                         const FARPROC loadLibraryEx = kernel32 ? GetProcAddress(kernel32, "LoadLibraryExW") : nullptr;
@@ -875,7 +875,7 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
         }
     }
 
-    // Relocations for the remote base (DIR64 only; type 0 is padding).
+
     const int64_t delta = static_cast<int64_t>(base) - static_cast<int64_t>(image.ImageBase());
     if (delta != 0 && image.RelocRva() != 0 && image.RelocSize() != 0)
     {
@@ -962,7 +962,7 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
     outcome.mapped = true;
     return outcome;
 }
-} // namespace
+}
 
 bool IsProcessElevated()
 {
@@ -1102,11 +1102,11 @@ bool ParseExportRva(const PeImage& image, const char* exportName, uint32_t& outR
     return false;
 }
 
-// Preflight dependency check: walk the PE import directory and name every
-// imported DLL that cannot be found in the DLL's own folder or System32.
-// Remote LoadLibraryW then fails with a bare NULL (thread exit code 0),
-// which told users only "did not map" — on machines without the VC++
-// redistributable (older builds) the missing name is the whole diagnosis.
+
+
+
+
+
 static void ReportMissingDependencies(const PeImage& image, const std::wstring& dllPath, const ProgressFn& progress)
 {
     auto report = [&progress](const std::string& line)
@@ -1137,7 +1137,7 @@ static void ReportMissingDependencies(const PeImage& image, const std::wstring& 
         std::memcpy(&originalFirstThunk, descriptor, sizeof(originalFirstThunk));
         std::memcpy(&firstThunk, descriptor + 16, sizeof(firstThunk));
         if (originalFirstThunk == 0 && firstThunk == 0 && nameRva == 0)
-            break; // null descriptor terminates the table
+            break;
         if (nameRva == 0)
             continue;
         std::string name;
@@ -1184,10 +1184,10 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         return result;
     }
 
-    // Pin the DLL for the whole parse -> remote LoadLibraryW window. Opening
-    // with FILE_SHARE_READ only denies write/delete sharing, so the file at
-    // absolute_path cannot be replaced between the preflight PE parse and the
-    // loader reading it.
+
+
+
+
     struct DllPin
     {
         HANDLE handle = INVALID_HANDLE_VALUE;
@@ -1233,10 +1233,10 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
     const std::wstring module_file_name = FileNameOf(absolute_path);
     {
-        // A mapped Module.dll from a previous inject stays mapped (and stale)
-        // until the Roblox process exits; LoadLibraryW on the same path would
-        // silently keep running the old build. Refuse and tell the user to
-        // restart Roblox so the fresh build actually loads.
+
+
+
+
         uintptr_t existingBase = 0;
         std::string lookupError;
         if (FindRemoteModuleBase(pid, module_file_name, existingBase, lookupError))
@@ -1270,10 +1270,10 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
     const uintptr_t load_library_address = reinterpret_cast<uintptr_t>(load_library);
     const bool force_hijack = ForceThreadHijack();
 
-    // One full load attempt against a local path: remote-thread LoadLibraryW,
-    // module-list lookup, then the existing-thread call when the foreign
-    // thread died (STATUS_INVALID_THREAD, 0xC000071C) or returned nothing.
-    // Sets timed_out when a remote thread may still be reading its path buffer.
+
+
+
+
     uintptr_t module_base = 0;
     std::wstring mapped_name = module_file_name;
     DWORD load_exit = 0;
@@ -1303,7 +1303,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
                                           : CreateRemoteThread(process, nullptr, 0,
                                                                ThreadStartFromAddress(load_library_address),
                                                                remote_path, 0, nullptr);
-        bool thread_finished = force_hijack; // no remote thread owns remote_path in this mode
+        bool thread_finished = force_hijack;
         if (load_thread)
         {
             const DWORD load_wait = WaitForSingleObject(load_thread, kLoadLibraryTimeoutMs);
@@ -1313,9 +1313,9 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
             thread_finished = load_wait == WAIT_OBJECT_0;
         }
 
-        // The thread exit code is only the low 32 bits of the remote HMODULE, so it
-        // cannot prove the load succeeded. Ask the module list for the mapped image
-        // instead; a missing entry means DllMain never mapped the DLL (or the load failed).
+
+
+
         std::string lookup_error;
         bool found = false;
         const auto lookup_module = [&]() {
@@ -1334,9 +1334,9 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         if (thread_finished && !force_hijack)
             lookup_module();
 
-        // A remote thread that was killed by the target's anti-tamper
-        // (STATUS_INVALID_THREAD, 0xC000071C) never ran LoadLibraryW. Existing
-        // threads are not foreign, so retry the call on one of them.
+
+
+
         if (!found && thread_finished)
         {
             report("LoadLibraryW did not map " + Utf8FromWide(lookup_name) +
@@ -1362,9 +1362,9 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
         if (!thread_finished)
         {
-            // The remote LoadLibraryW thread may still be reading remote_path;
-            // freeing it now would be a UAF in the target process. Leak the one
-            // small allocation until the process exits.
+
+
+
             load_timed_out = true;
             return false;
         }
@@ -1372,8 +1372,8 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         return found;
     };
 
-    // Orion-fork Module.dll (orion_emu_attach) stays in external UI mode when
-    // this per-pid flag exists before load; harmless for the Aurion module.
+
+
     {
         wchar_t localAppData[MAX_PATH]{};
         if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0 && localAppData[0])
@@ -1396,10 +1396,10 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
     if (!force_manual_map)
         found = try_load_from(absolute_path, module_file_name);
 
-    // Some machines cannot read the staged copy at all (Windows\Temp ACLs,
-    // AV interference): the remote LoadLibraryW then fails with
-    // ERROR_MOD_NOT_FOUND (126) whatever thread runs it. The target always
-    // reads its own exe directory, so retry from a copy placed there.
+
+
+
+
     bool exe_dir_retry_ran = false;
     if (!found && !load_timed_out && !force_manual_map)
     {
@@ -1432,8 +1432,8 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         }
     }
 
-    // Last resort: manual mapping needs no file the target can read and no
-    // loader involvement at all, which removes both failure classes above.
+
+
     if (!found && !load_timed_out)
     {
         report("LoadLibraryW paths failed; manual-mapping Module.dll...");
@@ -1506,9 +1506,9 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
     }
     result.attachThreadExit = attach_exit;
 
-    // Same anti-tamper path as LoadLibraryW: a foreign thread is killed before
-    // the attach entry runs (STATUS_INVALID_THREAD, 0xC000071C). Only retry when
-    // the entry provably never ran - a real non-zero exit is a module failure.
+
+
+
     if (force_hijack || !attach_finished || attach_exit == 0xC000071Cu)
     {
         report("Aurion_emu_attach thread did not run; calling it on an existing thread...");

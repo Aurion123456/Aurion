@@ -47,9 +47,9 @@ std::unique_ptr<httplib::Client> AcquireHttpClient(const std::string& scheme_hos
     cli->set_address_family(AF_INET);
     cli->set_tcp_nodelay(true);
     cli->set_keep_alive(true);
-    // Do not auto-follow redirects in httplib: do_request follows them
-    // manually and re-runs the URL guard on every hop, so a blocked host
-    // cannot bounce the request to an unguarded second hop.
+
+
+
     cli->set_follow_location(false);
     cli->set_connection_timeout(3, 0);
     cli->set_read_timeout(15, 0);
@@ -90,10 +90,10 @@ bool IsLuarmorUrl(const std::string& url)
     return host.size() > kSubdomain.size() &&
            host.compare(host.size() - kSubdomain.size(), kSubdomain.size(), kSubdomain) == 0;
 }
-} // namespace
+}
 
-// static data member declared in http.hpp has to live in exactly one TU,
-// otherwise every reference from register_lib dangles at link time
+
+
 int module::core::environment::c_http::funcnameinc = 0;
 
 bool module::core::environment::c_http::is_url_blocked(const std::string& url)
@@ -238,11 +238,11 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
     const auto startTime = std::chrono::steady_clock::now();
     try
     {
-        // Follow redirects manually (up to 5 hops), re-running the URL
-        // guard on every hop: httplib auto-follow would bypass
-        // is_url_blocked for later hops. Refusing redirects outright broke
-        // every loadstring whose host answers 302 (e.g. github.com raw
-        // links redirecting to raw.githubusercontent.com).
+
+
+
+
+
         std::string currentUrl = url;
         request_method_t currentMethod = method;
         std::string currentBody = body;
@@ -298,7 +298,7 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
         auto cli = AcquireHttpClient(scheme_host, isHttps, reused);
         httplib::Result res = sendOnce(*cli);
 
-        // If a pooled keep-alive socket was closed by the remote server, retry once on a fresh connection.
+
         if (!res && reused)
         {
             cli.reset();
@@ -359,7 +359,7 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
         }
         if (_stricmp(np.host.c_str(), p.host.c_str()) != 0)
         {
-            // Cross-host hop: don't leak session/HWID headers to the new host.
+
             httplib::Headers filtered;
             for (const auto& h : reqHeaders)
             {
@@ -382,9 +382,9 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
             currentBody.clear();
         }
         currentUrl = std::move(nextUrl);
-        } // redirect hop loop
+        }
 
-        // Servers may gzip the body; decode it so scripts see plain text.
+
         bool gzipEncoded = false;
         for (const auto& h : result.headers)
         {
@@ -578,8 +578,8 @@ static void read_game_ids(lua_State* L, std::string& job_id, std::string& place_
     lua_pop(L, 1);
 }
 
-// A repeated game:HttpGet on the same url returns the cached body, and the
-// optional NoCache argument forces a fresh request (debUNC checks both sides).
+
+
 static std::mutex httpCacheMutex;
 static std::unordered_map<std::string, std::string> httpCache;
 
@@ -678,8 +678,8 @@ inline int module::core::environment::c_http::http_get(lua_State* L)
     headers.insert({("Roblox-Place-Id"), place_id});
     headers.insert({("Roblox-Game-Id"), game_id});
     headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::ExecutorName});
-    // HWID/fingerprint headers go only to the allowlisted Luarmor host path,
-    // never to an arbitrary script-chosen URL.
+
+
     if (luarmorTarget)
     {
         const std::string hwid = get_hwid();
@@ -701,9 +701,9 @@ inline int module::core::environment::c_http::http_get(lua_State* L)
 
             return [result, url, noCache](lua_State* L) -> int
             {
-                // A failed request must not look like a successful body. Raising
-                // from this resume callback surfaces as "resume callback raised a
-                // native exception", so report nil plus the reason instead.
+
+
+
                 if (!result->success)
                 {
                     lua_pushlightuserdata(L, &kHttpErrorMarker);
@@ -855,8 +855,8 @@ inline int module::core::environment::c_http::request(lua_State* L)
         headers.insert({("Roblox-Game-Id"), game_id});
     if (!has_header(("Exploit-Identifier")))
         headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::ExecutorName});
-    // HWID/fingerprint headers are opt-in for the allowlisted Luarmor host path only;
-    // arbitrary request() targets must not receive them by default.
+
+
     if (luarmorTarget)
     {
         const std::string hwid = get_hwid();
@@ -1025,8 +1025,8 @@ inline int module::core::environment::c_http::http_post(lua_State* L)
     headers.insert({("Roblox-Place-Id"), place_id});
     headers.insert({("Roblox-Game-Id"), game_id});
     headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::ExecutorName});
-    // HWID/fingerprint headers go only to the allowlisted Luarmor host path,
-    // never to an arbitrary script-chosen URL.
+
+
     if (luarmorTarget)
     {
         const std::string hwid = get_hwid();

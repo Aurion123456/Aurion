@@ -3,11 +3,11 @@
 #include "drawing.hpp"
 #include "log.hpp"
 
-// clang-format off
-// Gdiplus uses IStream from objbase; objbase must be included first.
+
+
 #include <objbase.h>
 #include <gdiplus.h>
-// clang-format on
+
 
 #include <algorithm>
 #include <cmath>
@@ -378,7 +378,7 @@ void UpdateWindowPosition(int width, int height)
     blend.AlphaFormat = AC_SRC_ALPHA;
     UpdateLayeredWindow(g_overlayHwnd, nullptr, &dst, &size, g_memDc, &src, 0, &blend, ULW_ALPHA);
 }
-} // namespace
+}
 
 std::atomic<bool>& StreamproofGlobal()
 {
@@ -428,4 +428,4 @@ void HideStreamproofOverlay()
         g_shown = false;
     }
 }
-} // namespace Drawing
+}

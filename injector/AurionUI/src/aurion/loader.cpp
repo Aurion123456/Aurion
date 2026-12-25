@@ -1,5 +1,5 @@
-// Loader backend wired into the native Aurion V1 App (processes, instances,
-// Module.dll injection, PDX1 execution, output log, script file I/O).
+
+
 #include <WinSock2.h>
 
 #include "app.h"
@@ -35,7 +35,7 @@ namespace {
 constexpr const wchar_t* kLoaderVersion = L"1.1.0";
 constexpr DWORD kRefreshIntervalMs = 1500;
 constexpr DWORD kConsolePollIntervalMs = 250;
-constexpr size_t kMaxScriptBytes = 64u * 1024u * 1024u; // matches module instance cap and the 64 MB file-read cap
+constexpr size_t kMaxScriptBytes = 64u * 1024u * 1024u;
 constexpr DWORD kDecompilerLaunchWaitMs = 3000;
 constexpr DWORD kDecompilerPollMs = 50;
 constexpr int kProcessOpenAttempts = 100;
@@ -44,12 +44,12 @@ constexpr DWORD kProcessOpenDelayMs = 100;
 constexpr const char* kDefaultScript =
     "loadstring(game:HttpGet(\"https://github.com/alyssagithub/debUNC/raw/main/debUNC.luau\"))()\n";
 
-// Roblox client archive (Download Roblox button). Pinned Discord CDN asset
-// holding the prebuilt version-52ce6b53b208434f folder (RobloxPlayerBeta.exe,
-// emulator DLL and emu.ini); the loader downloads it, checks the pinned size
-// and SHA-256, extracts it with the in-box bsdtar into
-// %LOCALAPPDATA%\Roblox\Versions and then detects RobloxPlayerBeta.exe.
-// Re-upload the archive and update these three pins when the build changes.
+
+
+
+
+
+
 constexpr wchar_t kRobloxArchiveUrl[] =
     L"https://cdn.discordapp.com/attachments/1529817601071513642/1585987030062604460/"
     L"version-52ce6b53b208434f.rar?ex=6b2fa906&is=6b2e5786&"
@@ -59,14 +59,14 @@ constexpr char kRobloxArchiveSha256[] = "68d1382dcdf1047bee52a0ea6adf1a832f45d31
 constexpr uint64_t kMaxRobloxDownloadBytes = 256ull * 1024ull * 1024ull;
 constexpr DWORD kRobloxExtractTimeoutMs = 10u * 60u * 1000u;
 
-// Discord Rich Presence ("Playing Aurion V1" with the white A logo):
-// create an app on the Discord Developer Portal, upload
-// Loader/assets/aurion-logo-white.png there as a Rich Presence art asset
-// named "logo", then set discord_client_id=<Application ID> in
-// %LOCALAPPDATA%\Aurion\loader.ini. Empty = RPC disabled.
+
+
+
+
+
 constexpr const char* kDiscordLargeImage = "logo";
-// Built-in Application ID (Aurion V1's Discord app). loader.ini
-// discord_client_id and the AURION_DISCORD_CLIENT_ID env var override it.
+
+
 constexpr const char* kDiscordDefaultClientId = "1583934472087142432";
 
 std::wstring JoinLinesW(const std::vector<std::wstring>& lines, const wchar_t* sep) {
@@ -129,7 +129,7 @@ void FinishInjectThread(App::LoaderShared& state) {
     state.busy.store(false);
 }
 
-// ---- Discord Rich Presence IPC helpers ------------------------------------
+
 
 bool WriteAllBytes(HANDLE handle, const void* data, size_t size) {
     const auto* bytes = static_cast<const uint8_t*>(data);
@@ -188,7 +188,7 @@ HANDLE ConnectDiscordPipe() {
     return INVALID_HANDLE_VALUE;
 }
 
-// ---- Roblox download / install / launch helpers ---------------------------
+
 
 std::wstring LocalAppDataDirectory() {
     wchar_t localAppData[MAX_PATH]{};
@@ -203,9 +203,9 @@ std::wstring RobloxArchivePath() {
     return base.empty() ? L"RobloxClient.rar" : base + L"\\Aurion\\RobloxClient.rar";
 }
 
-// Roblox installs its client under %LOCALAPPDATA%\Roblox\Versions for
-// per-user installs and under %ProgramFiles%\Roblox\Versions when the
-// installer runs elevated (as this loader does). Check every root.
+
+
+
 std::vector<std::wstring> RobloxVersionRoots() {
     std::vector<std::wstring> roots;
     const std::wstring local = LocalAppDataDirectory();
@@ -234,10 +234,10 @@ uint64_t FileWriteTimeKey(const std::wstring& path) {
     return stamp.QuadPart;
 }
 
-// Newest installed Roblox client under %LOCALAPPDATA%\Roblox\Versions. The
-// official installer drops one version-<hash> folder per release, occasionally
-// with the executable one level deeper; pick the RobloxPlayerBeta.exe with the
-// most recent write time so a stale leftover never wins over a fresh install.
+
+
+
+
 std::wstring FindRobloxExeUnder(const std::wstring& root) {
     std::wstring bestPath;
     uint64_t bestStamp = 0;
@@ -305,9 +305,9 @@ struct WinHttpHandle {
     explicit operator bool() const { return handle != nullptr; }
 };
 
-// Streams an HTTPS download to disk (the archive does not fit the payload
-// path's in-memory ceiling), hashing SHA-256 incrementally so the caller can
-// log the digest of whatever was actually fetched.
+
+
+
 bool DownloadFileHttps(const wchar_t* url, const std::wstring& destPath,
                        const std::function<void(const std::string&)>& progress,
                        std::string& sha256Hex, std::string& error) {
@@ -418,8 +418,8 @@ bool DownloadFileHttps(const wchar_t* url, const std::wstring& destPath,
         }
         if (available == 0)
             break;
-        // WinHttpQueryDataAvailable can report more than one buffer's worth;
-        // drain in capped chunks instead of treating that as a fatal size error.
+
+
         const uint64_t chunk = std::min<uint64_t>(available, buffer.size());
         if (total + chunk > kMaxRobloxDownloadBytes) {
             failure = "download exceeded the 256 MB ceiling";
@@ -497,7 +497,7 @@ std::string UrlEncodeUtf8(const std::string& text) {
     return out;
 }
 
-// Small HTTPS GET returning the body as text (ScriptBlox catalog JSON).
+
 bool HttpGetTextHttps(const std::wstring& url, std::string& body, std::string& error) {
     body.clear();
     URL_COMPONENTS components{};
@@ -602,9 +602,9 @@ std::wstring QuoteArg(const std::wstring& arg) {
     return L"\"" + arg + L"\"";
 }
 
-// Runs a hidden helper process and waits up to timeoutMs. On timeout the
-// process is terminated so a stuck installer cannot pin the loader's busy
-// state forever.
+
+
+
 bool RunProcessWait(const std::wstring& commandLine, DWORD timeoutMs, DWORD& exitCode, std::string& launchError) {
     STARTUPINFOW startup{};
     startup.cb = sizeof(startup);
@@ -636,10 +636,10 @@ bool RunProcessWait(const std::wstring& commandLine, DWORD timeoutMs, DWORD& exi
     return wait == WAIT_OBJECT_0;
 }
 
-// Extracts the pinned client archive into <Versions> with the in-box bsdtar
-// (Windows 10 1803+ ships C:\Windows\System32\tar.exe, which reads RAR5). The
-// archive's root is version-<hash>/, so extracting under Versions drops
-// RobloxPlayerBeta.exe where Roblox and the loader's detection both expect it.
+
+
+
+
 bool ExtractRobloxArchive(const std::wstring& archivePath, const std::wstring& versionsRoot,
                           std::string& error) {
     wchar_t systemRoot[MAX_PATH]{};
@@ -692,10 +692,10 @@ bool IsDecompilerAlias(const std::wstring& name) {
     return EqualsIgnoreCase(name, L"decompiler.exe") || EqualsIgnoreCase(name, L"cache2.tmp");
 }
 
-// A running decompiler may have been renamed decompiler.exe -> cache2.tmp (or
-// checked via the old name after the rename); QueryFullProcessImageNameW then
-// reports the new basename. Match the normalized directory and either the same
-// basename or the decompiler rename pair.
+
+
+
+
 bool IsSameImage(const std::wstring& queried, const std::wstring& wanted) {
     if (EqualsIgnoreCase(queried, wanted)) return true;
     const std::wstring queriedName = FileNameOf(queried);
@@ -722,10 +722,10 @@ bool IsImageRunning(const std::wstring& imagePath) {
     bool running = false;
     if (Process32FirstW(snapshot, &entry)) {
         do {
-            // Cheap prefilter: the snapshot already carries the image
-            // basename, so only same-name (or decompiler-alias) processes
-            // pay for OpenProcess + QueryFullProcessImageNameW. Callers
-            // poll this up to every 50ms while waiting for decompiler.exe.
+
+
+
+
             const bool sameName = EqualsIgnoreCase(entry.szExeFile, wantedName);
             const bool alias = IsDecompilerAlias(entry.szExeFile) && IsDecompilerAlias(wantedName);
             if (!sameName && !alias)
@@ -749,12 +749,12 @@ bool IsImageRunning(const std::wstring& imagePath) {
     return running;
 }
 
-// Marks a file delete-on-close. For a mapped DLL or a running decompiler the
-// image section keeps the file alive until that process exits, and Windows
-// unlinks the name then. Never call it on a file nothing holds open: closing
-// the only handle deletes it immediately. Returns false if the file could not
-// be opened with delete-on-close so the caller can retry or fall back to the
-// PID-exit sweeper.
+
+
+
+
+
+
 bool ArmDeleteOnClose(const std::wstring& path, DWORD& error) {
     error = ERROR_SUCCESS;
     HANDLE h = CreateFileW(path.c_str(), GENERIC_WRITE,
@@ -768,9 +768,9 @@ bool ArmDeleteOnClose(const std::wstring& path, DWORD& error) {
     return true;
 }
 
-// Module.dll probes Tovek from a detached thread and launches decompiler.exe
-// from its own directory. Give that probe a short window to map the server
-// before cleanup removes the executable out from under it.
+
+
+
 void WaitForDecompilerLaunch(const AurionPayload::RuntimePayloads& payloads) {
     const ULONGLONG deadline = GetTickCount64() + kDecompilerLaunchWaitMs;
     while (!IsImageRunning(payloads.decompilerPath)) {
@@ -787,13 +787,13 @@ void StartRuntimeSweeper(std::shared_ptr<App::LoaderShared> state, uint32_t pid,
         for (int attempt = 0; attempt < kProcessOpenAttempts && !process; ++attempt) {
             process = OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION, FALSE, pid);
             if (process) break;
-            if (GetLastError() == ERROR_INVALID_PARAMETER) break; // already exited
+            if (GetLastError() == ERROR_INVALID_PARAMETER) break;
             Sleep(kProcessOpenDelayMs);
         }
         if (process) {
-            // A deferred cache2.tmp stayed unarmed so Module.dll could launch
-            // it after the DataModel loaded. Once the server image exists, arm
-            // delete-on-close so it unlinks itself at server exit.
+
+
+
             if (armDecompilerWhenRunning && !payloads.decompilerPath.empty()) {
                 bool armReportedFailure = false;
                 for (;;) {
@@ -828,7 +828,7 @@ void StartRuntimeSweeper(std::shared_ptr<App::LoaderShared> state, uint32_t pid,
     }).detach();
 }
 
-} // namespace
+}
 
 void App::RefreshInstalledVersions() {
     installedVersions.clear();
@@ -852,8 +852,8 @@ void App::RefreshInstalledVersions() {
             found.push_back({ name, FileWriteTimeKey(exe) });
         }
     }
-    // Newest installed client first: "Latest" means newest on disk, not the
-    // lexicographically greatest hash.
+
+
     std::sort(found.begin(), found.end(), [](const auto& a, const auto& b) {
         if (a.second != b.second) return a.second > b.second;
         return a.first > b.first;
@@ -871,9 +871,9 @@ bool App::IsRobloxVersionDetected(const std::wstring& version) const {
     return false;
 }
 
-// ===========================================================================
-// Lifecycle
-// ===========================================================================
+
+
+
 
 static std::wstring TabSessionPath() {
     return (std::filesystem::path(AurionInstall::WorkspaceDirectory()) / L"tabs.json").wstring();
@@ -907,8 +907,8 @@ void App::SaveTabSession() {
     }
     const std::filesystem::path fsPath(TabSessionPath());
     if (root["tabs"].empty()) {
-        // Closing every script tab must not leave the previous session on disk
-        // to resurrect on the next launch.
+
+
         std::error_code removeError;
         std::filesystem::remove(fsPath, removeError);
         return;
@@ -918,7 +918,7 @@ void App::SaveTabSession() {
     std::filesystem::create_directories(fsPath.parent_path(), ec);
     if (ec)
         return;
-    // Atomic replace: a crash mid-write must not truncate the last session.
+
     std::filesystem::path tmpPath = fsPath;
     tmpPath += L".tmp";
     {
@@ -1025,8 +1025,8 @@ void App::LoaderInit(HWND h) {
     shared = std::make_shared<LoaderShared>();
     config = LoadConfig();
     {
-        // Seed from a portable/exe-adjacent install before EnsureLayout writes
-        // default files, so a legacy custom.css and session are preserved.
+
+
         std::vector<wchar_t> exePath(32768);
         const DWORD len = GetModuleFileNameW(nullptr, exePath.data(), static_cast<DWORD>(exePath.size()));
         if (len > 0) {
@@ -1080,8 +1080,8 @@ void App::LoaderInit(HWND h) {
         }
         NewScript(initialTitle, initialContent, initialPath);
     }
-    // Restored tabs stay open in the tab strip, but startup always lands on
-    // Home so the editor does not jump straight into a script.
+
+
     page = Page::Editor;
     showHome = true;
     focus = Focus::None;
@@ -1089,8 +1089,8 @@ void App::LoaderInit(HWND h) {
     RefreshProcesses();
     RefreshInstances();
     nextRefreshTick = GetTickCount64() + kRefreshIntervalMs;
-    // Prime the Roblox console tailer before the "ready" lines land, so only
-    // console output produced from now on is mirrored into the terminal.
+
+
     robloxConsole.Poll(shared->log);
     nextConsolePollTick = GetTickCount64() + kConsolePollIntervalMs;
 
@@ -1105,8 +1105,8 @@ void App::LoaderInit(HWND h) {
     if (IsOn(L"discordRpc"))
         StartDiscordRpc();
 
-    // Auto-download the pinned payloads into the verified local cache in
-    // the background, so inject never waits on the network.
+
+
     {
         std::shared_ptr<LoaderShared> prefetchState = shared;
         std::thread([prefetchState]() {
@@ -1178,16 +1178,16 @@ void App::PollLoader() {
     if (now >= nextRefreshTick) {
         const std::vector<RobloxProcess> oldProcesses = processes;
         const std::vector<InstanceRecord> oldInstances = instances;
-        // Enumeration (process snapshot, instance registry scan, installed
-        // client FS scan) runs on a worker; apply the last completed result
-        // here so the UI thread never blocks on it.
+
+
+
         if (shared->refreshRunning.load(std::memory_order_acquire))
         {
             const ULONGLONG startedTick = shared->refreshStartedTick.load(std::memory_order_acquire);
             if (startedTick != 0 && now - startedTick > 15000)
             {
-                // Wedged enumeration (e.g. a hung cross-process query):
-                // invalidate its generation and allow a fresh kick.
+
+
                 shared->refreshGeneration.fetch_add(1, std::memory_order_acq_rel);
                 shared->refreshRunning.store(false, std::memory_order_release);
                 shared->log.add(LogLevel::Warn, "Instance refresh timed out; restarting enumeration.");
@@ -1196,8 +1196,8 @@ void App::PollLoader() {
         }
         KickRefreshWorker();
         ApplyRefreshResults();
-        // Only repaint when the visible target lists actually changed; the
-        // 1.5 s poll used to invalidate the layered frame unconditionally.
+
+
         const bool processesChanged =
             oldProcesses.size() != processes.size() ||
             !std::equal(oldProcesses.begin(), oldProcesses.end(), processes.begin(),
@@ -1216,7 +1216,7 @@ void App::PollLoader() {
         if (processesChanged || instancesChanged || AutosaveDirtyTabs())
             changed = true;
         {
-            // Discord presence follows the detected Roblox account.
+
             std::string detected;
             for (const InstanceRecord& inst : instances) {
                 if (!inst.username.empty()) {
@@ -1350,9 +1350,9 @@ void App::StartExcludeFromAntivirus() {
     Toast(L"Requesting administrator approval to exclude Aurion from Windows Defender...");
 }
 
-// ===========================================================================
-// Data
-// ===========================================================================
+
+
+
 
 void App::RefreshNow() {
     RefreshProcesses();
@@ -1385,8 +1385,8 @@ void App::KickRefreshWorker() {
                 std::vector<InstanceRecord> insts = EnumerateInstances();
                 std::wstring exe = FindInstalledRobloxExe();
                 std::lock_guard<std::mutex> lock(state->refreshMutex);
-                // Discard if a synchronous refresh or the watchdog
-                // superseded this enumeration while it was running.
+
+
                 if (gen == state->refreshGeneration.load(std::memory_order_acquire))
                 {
                     state->refreshedProcesses = std::move(procs);
@@ -1424,10 +1424,10 @@ bool App::ApplyRefreshResults() {
 void App::RefreshProcesses() {
     if (ApplyRefreshResults())
         return;
-    // Explicit action callers (delete/close guards, manual refresh) need a
-    // fresh answer now; enumerate synchronously off the periodic path.
-    // Bump the generation so an older in-flight worker result cannot
-    // overwrite this fresher snapshot when it completes.
+
+
+
+
     if (shared)
         shared->refreshGeneration.fetch_add(1, std::memory_order_acq_rel);
     ApplyProcessSnapshot(EnumerateRobloxProcesses(), FindInstalledRobloxExe());
@@ -1501,9 +1501,9 @@ std::string App::LastInjectMessage() const {
     return shared->lastInjectMessage;
 }
 
-// ===========================================================================
-// Worker actions
-// ===========================================================================
+
+
+
 
 void App::StartInject(uint32_t pid) {
     if (!shared) return;
@@ -1566,10 +1566,10 @@ void App::StartInject(uint32_t pid) {
 
             if (result.moduleLoaded)
             {
-                // Verify registration before declaring success: attach
-                // returning does not prove the module finished initializing
-                // (its instance registration happens near the end of its
-                // init thread). Poll the registry for this PID.
+
+
+
+
                 bool registrationVerified = false;
                 for (int attempt = 0; attempt < 60 && !registrationVerified; ++attempt)
                 {
@@ -1587,8 +1587,8 @@ void App::StartInject(uint32_t pid) {
                 if (registrationVerified)
                 {
                     state->log.add(LogLevel::Success, "Instance registered for PID " + std::to_string(pid) + ".");
-                    // Cache is single-use: once the module is loaded in the target,
-                    // drop %LOCALAPPDATA%\Aurion\payloads so nothing stays on disk.
+
+
                     AurionPayload::PurgePayloadCache(progress);
                 }
                 else
@@ -1603,12 +1603,12 @@ void App::StartInject(uint32_t pid) {
             bool keepDecompilerForModule = false;
             if (result.moduleLoaded)
             {
-                // Hide the staged payload name while the game keeps it
-                // mapped: Windows refuses DeleteFile on a mapped image, but
-                // renaming a running module is allowed. Rename to
-                // cache.tmp, then arm delete-on-close so it unlinks itself
-                // at unload when the share allows it; the PID-exit sweeper
-                // remains the backstop either way.
+
+
+
+
+
+
                 const std::wstring renamedPath =
                     payloads.modulePath.substr(0, payloads.modulePath.find_last_of(L"\\") + 1) + L"cache.tmp";
                 if (MoveFileExW(payloads.modulePath.c_str(), renamedPath.c_str(), MOVEFILE_WRITE_THROUGH))
@@ -1629,11 +1629,11 @@ void App::StartInject(uint32_t pid) {
                                    "Module.dll is in use; it will be removed when the game exits.");
                 }
 
-                // Same renaming for the staged decompiler.exe. Only arm
-                // delete-on-close when the process already runs: Module.dll
-                // launches the decompiler on its first request, which can
-                // arrive minutes after inject, and deleting the unlaunched
-                // file would leave the session with no decompiler at all.
+
+
+
+
+
                 if (!payloads.decompilerPath.empty())
                 {
                     const bool decompilerRunning = IsImageRunning(payloads.decompilerPath);
@@ -1665,11 +1665,11 @@ void App::StartInject(uint32_t pid) {
                 }
             }
 
-            // Injection is done. The visible staging directory is already
-            // empty; the runtime copies are deleted now unless a mapped DLL or
-            // running decompiler holds them (swept when this PID exits). Keep
-            // the runtime folder intact while an unlaunched cache2.tmp waits
-            // for Module.dll's first request.
+
+
+
+
+
             AurionPayload::RuntimePayloads cleanupPayloads = payloads;
             if (keepDecompilerForModule)
             {
@@ -1767,8 +1767,8 @@ void App::StartRobloxDownload() {
             }
             state->log.add(LogLevel::Info, "Roblox archive downloaded. SHA-256: " + sha256);
 
-            // Fail closed on a truncated, swapped or re-uploaded archive: only
-            // the exact pinned bytes are ever handed to tar.exe.
+
+
             std::error_code sizeEc;
             const std::uintmax_t archiveBytes = std::filesystem::file_size(archive, sizeEc);
             if (sizeEc || archiveBytes != kRobloxArchiveSize || sha256 != kRobloxArchiveSha256) {
@@ -1791,7 +1791,7 @@ void App::StartRobloxDownload() {
             }
             DeleteFileW(archive.c_str());
 
-            // Detection pass: pick the freshly extracted RobloxPlayerBeta.exe.
+
             const std::wstring exe = FindInstalledRobloxExe();
             if (exe.empty()) {
                 state->robloxInstalled.store(false);
@@ -1838,8 +1838,8 @@ void App::StartRobloxDelete() {
     std::thread([state]() {
         auto refreshInstalled = [&state]() { state->robloxInstalled.store(!FindInstalledRobloxExe().empty()); };
         try {
-            // Every version folder under the roots detection scans that still
-            // holds RobloxPlayerBeta.exe is a client install; remove it.
+
+
             std::vector<std::filesystem::path> targets;
             for (const std::wstring& root : RobloxVersionRoots()) {
                 std::error_code ec;
@@ -1898,8 +1898,8 @@ void App::StartRobloxDelete() {
 }
 
 void App::StartRobloxClose() {
-    // Close every running Roblox client; explicit action behind the menu's
-    // Close Roblox entry so Launch Roblox always launches instead of toggling.
+
+
     RefreshProcesses();
     if (processes.empty()) {
         Toast(L"No running Roblox process.");
@@ -1973,7 +1973,7 @@ void App::DiscordRpcLoop(std::shared_ptr<LoaderShared> state) {
     while (!discordRpcStop.load()) {
         HANDLE pipe = ConnectDiscordPipe();
         if (pipe == INVALID_HANDLE_VALUE) {
-            sleepStopAware(20); // Discord not running yet; retry in ~5s
+            sleepStopAware(20);
             continue;
         }
         discordPipe = pipe;
@@ -1986,7 +1986,7 @@ void App::DiscordRpcLoop(std::shared_ptr<LoaderShared> state) {
                 std::string payload;
                 connected = ReadDiscordFrame(pipe, opcode, payload);
                 if (connected) {
-                    // READY payload carries the logged-in Discord account.
+
                     try {
                         const std::string userName =
                             nlohmann::json::parse(payload)
@@ -2021,8 +2021,8 @@ void App::DiscordRpcLoop(std::shared_ptr<LoaderShared> state) {
                 };
                 return SendDiscordFrame(pipe, 1, root.dump());
             };
-            // Poll the pipe so account/state changes refresh the presence
-            // without waiting for inbound frames.
+
+
             while (!discordRpcStop.load()) {
                 std::string stateNow;
                 {
@@ -2042,13 +2042,13 @@ void App::DiscordRpcLoop(std::shared_ptr<LoaderShared> state) {
                     std::string payload;
                     if (!ReadDiscordFrame(pipe, opcode, payload))
                         break;
-                    if (opcode == 3) // PING -> PONG
+                    if (opcode == 3)
                         SendDiscordFrame(pipe, 4, payload);
-                    else if (opcode == 2) // CLOSE
+                    else if (opcode == 2)
                         break;
                     else if (opcode == 1 && state) {
-                        // Surface Discord's verdict on our SET_ACTIVITY so a
-                        // rejected presence is diagnosable from OUTPUT.
+
+
                         try {
                             const nlohmann::json frame = nlohmann::json::parse(payload);
                             if (frame.value("cmd", std::string{}) == "SET_ACTIVITY") {
@@ -2073,7 +2073,7 @@ void App::DiscordRpcLoop(std::shared_ptr<LoaderShared> state) {
         CloseHandle(pipe);
         if (discordPipe == pipe)
             discordPipe = nullptr;
-        sleepStopAware(8); // reconnect delay (~2s); loop re-checks stop
+        sleepStopAware(8);
     }
 }
 
@@ -2101,12 +2101,12 @@ void App::StopDiscordRpc() {
 }
 
 namespace {
-// ScriptBlox caps every response at max=20 and rejects page * max > 10,000
-// ("Too many results!"), so a single sorted query exposes only a 10k window.
-// The catalogue is larger than that, so the loader walks several sort windows
-// (newest/oldest updated, created, views and likes), dedupes by script id and
-// keeps going until the API-reported catalogue total is reached, bounded by
-// kHubScriptBloxMaxScripts.
+
+
+
+
+
+
 constexpr int kHubScriptBloxPageSize = 20;
 constexpr int kHubScriptBloxWindowPages = 500;
 constexpr int kHubScriptBloxMaxScripts = 9999999;
@@ -2114,19 +2114,19 @@ constexpr int kHubScriptBloxWorkers = 12;
 constexpr int kHubFailureStormThreshold = 24;
 
 struct HubSortWindow {
-    const wchar_t* sortBy; // nullptr -> default home listing
+    const wchar_t* sortBy;
     const wchar_t* order;
 };
 
 constexpr HubSortWindow kHubSortWindows[] = {
-    { nullptr, nullptr },           // newest updated (home listing)
-    { L"views", L"desc" },          // most viewed
-    { L"createdAt", L"desc" },      // newest created
-    { L"updatedAt", L"asc" },       // oldest updated
-    { L"createdAt", L"asc" },       // oldest created
-    { L"views", L"asc" },           // least viewed
-    { L"likeCount", L"desc" },      // most liked
-    { L"likeCount", L"asc" },       // least liked
+    { nullptr, nullptr },
+    { L"views", L"desc" },
+    { L"createdAt", L"desc" },
+    { L"updatedAt", L"asc" },
+    { L"createdAt", L"asc" },
+    { L"views", L"asc" },
+    { L"likeCount", L"desc" },
+    { L"likeCount", L"asc" },
     { L"dislikeCount", L"desc" },
     { L"dislikeCount", L"asc" },
 };
@@ -2285,7 +2285,7 @@ bool HubThumbCachePath(const std::wstring& cacheDir, const std::wstring& imageUr
     outPath = cacheDir + L"\\" + Widen(nameBuf) + ext;
     return true;
 }
-} // namespace
+}
 
 void App::StartHubFetch(bool force) {
     if (hubLoaded.load() && !force)
@@ -2293,9 +2293,9 @@ void App::StartHubFetch(bool force) {
     if (hubStop.load())
         return;
     if (hubLoading.exchange(true)) {
-        // A refresh landed while the current prefetch is still running: bump
-        // the generation so the in-flight responses are discarded, and let
-        // RenderHub replay the request once hubLoading clears.
+
+
+
         hubGeneration.fetch_add(1);
         hubReloadPending.store(true);
         Invalidate();
@@ -2339,9 +2339,9 @@ void App::StartHubFetch(bool force) {
             };
             const std::wstring cacheDir = HubThumbCacheDir();
 
-            // Thumbnails are queued on demand for cards that enter the viewport,
-            // not for every prefetched entry (that would be gigabytes of
-            // downloads); only already-cached files are attached here.
+
+
+
             auto mergePage = [&](std::vector<HubScript>&& entries, bool replace) -> int {
                 const int incoming = static_cast<int>(entries.size());
                 for (HubScript& entry : entries) {
@@ -2437,9 +2437,9 @@ void App::StartHubFetch(bool force) {
 
             const int lastPage = std::clamp(first.totalPages > 0 ? first.totalPages : 1, 1,
                                             kHubScriptBloxWindowPages);
-            // Job 0 (window 0, page 1) was fetched above; the rest of the
-            // windows walk the same bounded page range in different sort
-            // orders, deduping by script id until the reported total is met.
+
+
+
             const long long totalJobsLL = static_cast<long long>(lastPage) * kWindowCount;
             const int totalJobs = static_cast<int>(std::min<long long>(totalJobsLL, INT_MAX));
             std::atomic<int> nextJob{1};
@@ -2458,8 +2458,8 @@ void App::StartHubFetch(bool force) {
                     if (failText.empty())
                         failText = std::move(message);
                 }
-                // A handful of page errors is survivable (the rest of the
-                // catalog still prefetches); a storm means the network is down.
+
+
                 if (failedCount.fetch_add(1) + 1 >= kHubFailureStormThreshold)
                     pageFailed.store(true);
             };
@@ -2698,9 +2698,9 @@ void App::StartExecute() {
 bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
     if (!shared) return false;
     const std::string script = Narrow(text);
-    // A background ping must not gate Execute: ping holds `busy` for up to
-    // its IO timeout per instance, which read as send delay. Only inject /
-    // execute / staging work blocks a send.
+
+
+
     const bool busyPingOnly = shared->busy.load() && shared->busyKind.load() == 3;
     if (shared->busy.load() && !busyPingOnly) {
         Toast(L"Busy: " + BusyText());
@@ -2735,8 +2735,8 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
     }
 
     if (targets.empty() && !fromEditor && !instances.empty()) {
-        // ScriptBlox one-click launch: if no instance is ticked, target the
-        // registered instances instead of bouncing back with a selection error.
+
+
         targets = instances;
         shared->log.add(LogLevel::Info, "No instance selected \u2014 targeting " +
                                             std::to_string(targets.size()) +
@@ -2857,9 +2857,9 @@ void App::StartPing() {
     Invalidate();
 }
 
-// ===========================================================================
-// Script file I/O
-// ===========================================================================
+
+
+
 
 bool App::OpenScriptFromDialog() {
     if (!shared) return false;
@@ -2940,7 +2940,7 @@ bool App::AutosaveDirtyTabs(bool force) {
         if (t.kind != TabKind::Script || !t.dirty)
             continue;
         if (t.path.empty()) {
-            // No file yet: the workspace session (tabs.json) is the target.
+
             t.dirty = false;
             changed = true;
             continue;
@@ -2953,8 +2953,8 @@ bool App::AutosaveDirtyTabs(bool force) {
             changed = true;
             continue;
         }
-        // External-change guard: if the file changed on disk since our last
-        // write, don't clobber it; leave dirty so the quit prompt protects it.
+
+
         WIN32_FILE_ATTRIBUTE_DATA attrs{};
         ULONGLONG diskSize = ~0ULL;
         ULONGLONG diskMtime = 0;
@@ -3013,9 +3013,9 @@ void App::ClearActiveScript() {
     Invalidate();
 }
 
-// ===========================================================================
-// Confirm modal plumbing
-// ===========================================================================
+
+
+
 
 void App::PromptConfirm(ConfirmKind kind, int arg) {
     confirmKind = kind;
@@ -3032,8 +3032,8 @@ void App::ResolveConfirm(int choice) {
     confirmArg = -1;
     Invalidate();
     if (kind == ConfirmKind::None) return;
-    if (choice == 0) return; // cancel
-    if (choice == 2) {       // save first
+    if (choice == 0) return;
+    if (choice == 2) {
         if (kind == ConfirmKind::CloseTab) {
             if (arg >= 0 && arg < static_cast<int>(tabs.size()) && tabs[static_cast<size_t>(arg)].kind == TabKind::Script &&
                 tabs[static_cast<size_t>(arg)].dirty) {
