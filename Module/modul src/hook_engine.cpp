@@ -485,39 +485,39 @@ void UpdateNamecallAtom(lua_State* L, TString* atom)
 
 void BeginNamecallFrame(lua_State* L, Closure* target)
 {
-    bool overflow = false;
+    std::lock_guard<std::mutex> lk(NamecallFramesMutex);
+    auto& frames = NamecallFrames[L];
+    const int depth = int(L->ci - L->base_ci);
+    while (!frames.empty() && frames.back().Depth >= depth)
     {
-        std::lock_guard<std::mutex> lk(NamecallFramesMutex);
-        auto& frames = NamecallFrames[L];
-        const int depth = int(L->ci - L->base_ci);
-        while (!frames.empty() && frames.back().Depth >= depth)
-        {
-            ReleaseNamecallFrame(L, frames.back());
-            frames.pop_back();
-            ActiveNamecallFrameCount.fetch_sub(1, std::memory_order_release);
-        }
-        if (frames.size() >= 128)
-        {
-            overflow = true;
-        }
-        else
-        {
-            NamecallFrame frame{depth, target, L->namecall};
-            lua_pushthread(L);
-            frame.ThreadRef = lua_ref(L, -1);
-            lua_pop(L, 1);
-            if (frame.Atom)
-            {
-                lua_pushlstring(L, frame.Atom->data, frame.Atom->len);
-                frame.AtomRef = lua_ref(L, -1);
-                lua_pop(L, 1);
-            }
-            frames.push_back(frame);
-            ActiveNamecallFrameCount.fetch_add(1, std::memory_order_release);
-        }
+        ReleaseNamecallFrame(L, frames.back());
+        frames.pop_back();
+        ActiveNamecallFrameCount.fetch_sub(1, std::memory_order_release);
     }
-    if (overflow)
-        luaL_error(L, "namecall hook nesting limit exceeded");
+    // Errors thrown through a hooked body longjmp past EndNamecallFrame, and
+    // yielded frames whose thread dies never resume their continuation:
+    // both leak frames here. Prune the oldest (shallowest) frames instead of
+    // erroring - a dropped frame only loses its atom restore, while the old
+    // hard limit turned one leaking thread into a cascade of failures on
+    // every subsequent namecall.
+    while (frames.size() >= 128)
+    {
+        ReleaseNamecallFrame(L, frames.front());
+        frames.erase(frames.begin());
+        ActiveNamecallFrameCount.fetch_sub(1, std::memory_order_release);
+    }
+    NamecallFrame frame{depth, target, L->namecall};
+    lua_pushthread(L);
+    frame.ThreadRef = lua_ref(L, -1);
+    lua_pop(L, 1);
+    if (frame.Atom)
+    {
+        lua_pushlstring(L, frame.Atom->data, frame.Atom->len);
+        frame.AtomRef = lua_ref(L, -1);
+        lua_pop(L, 1);
+    }
+    frames.push_back(frame);
+    ActiveNamecallFrameCount.fetch_add(1, std::memory_order_release);
 }
 
 void EndNamecallFrame(lua_State* L)
@@ -761,7 +761,10 @@ int call_referenced_function(lua_State* L, int ref, bool allowBuiltinPcall, int 
         if (lua_gettop(L) >= 1)
             lua_remove(L, 1);
         if (!ok)
+        {
+            EndNamecallFrame(L);
             ThrowFormattedDispatcherError(L, callerWhereLevel);
+        }
         return lua_gettop(L);
     }
 
