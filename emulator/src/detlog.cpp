@@ -13,6 +13,7 @@
 #include <cstdio>
 #include <cstring>
 #include <cwchar>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -52,7 +53,8 @@ struct Globals {
     HANDLE map = nullptr;
     HANDLE log = INVALID_HANDLE_VALUE;
     CRITICAL_SECTION cs{};
-    bool cs_ok = false;
+    std::atomic<bool> cs_ok{false};
+    std::once_flag cs_once;
     uint32_t heat = 0;
     uint64_t last_ms = 0;
     uint64_t base = 0;
@@ -327,10 +329,10 @@ void det_init() {
     if (!want) return;
 
     Globals& g = g_sink;
-    if (!g.cs_ok) {
+    std::call_once(g.cs_once, [&g]() {
         InitializeCriticalSection(&g.cs);
-        g.cs_ok = true;
-    }
+        g.cs_ok.store(true, std::memory_order_release);
+    });
 
     size_t dlen = 0;
     const wchar_t* d = state::dir(dlen);
@@ -382,7 +384,7 @@ void det_init() {
 void det_close() {
     stop_debug_console();
     Globals& g = g_sink;
-    if (g.cs_ok) EnterCriticalSection(&g.cs);
+    if (g.cs_ok.load(std::memory_order_acquire)) EnterCriticalSection(&g.cs);
     if (g.log && g.log != INVALID_HANDLE_VALUE) {
         FlushFileBuffers(g.log);
         CloseHandle(g.log);
@@ -397,11 +399,8 @@ void det_close() {
         CloseHandle(g.map);
         g.map = nullptr;
     }
-    if (g.cs_ok) {
+    if (g.cs_ok.load(std::memory_order_acquire))
         LeaveCriticalSection(&g.cs);
-        DeleteCriticalSection(&g.cs);
-        g.cs_ok = false;
-    }
     g_active.store(false, std::memory_order_release);
 }
 
@@ -432,7 +431,7 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
 
     Globals& g = g_sink;
     DetLockGuard guard;
-    if (g.cs_ok) {
+    if (g.cs_ok.load(std::memory_order_acquire)) {
 
         if (!TryEnterCriticalSection(&g.cs)) {
             if (g.hdr) ++g.hdr->drop;
@@ -772,7 +771,7 @@ bool extract_json_field(const char* json, size_t len, const char* key, char* out
     pat[1 + klen] = '"';
     size_t plen = klen + 2;
 
-    for (size_t i = 0; i + plen < len; ++i) {
+    for (size_t i = 0; i + plen <= len; ++i) {
         if (std::memcmp(json + i, pat, plen) != 0) continue;
         size_t p = i + plen;
         while (p < len && (json[p] == ' ' || json[p] == '\t' || json[p] == '\r' || json[p] == '\n'))

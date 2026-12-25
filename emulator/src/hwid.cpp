@@ -108,6 +108,7 @@ std::atomic<void*> g_factory_orig_vt{nullptr};
 constexpr size_t GPU_OBJ_SLOTS = 64;
 std::atomic<void*> g_gpu_obj[GPU_OBJ_SLOTS]{};
 std::atomic<void*> g_gpu_orig_vt[GPU_OBJ_SLOTS]{};
+std::atomic<void*> g_gpu_clone[GPU_OBJ_SLOTS]{};
 std::atomic<uint32_t> g_gpu_idx[GPU_OBJ_SLOTS]{};
 std::atomic<uint32_t> g_gpu_cursor{0};
 
@@ -1336,23 +1337,56 @@ HRESULT STDMETHODCALLTYPE dxgi_adapter_desc3(void* self, void* out) {
     return dxgi_adapter_desc_slot(self, out, 18, true);
 }
 
+size_t readable_vtable_entries(const void* vt) {
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!vt || !VirtualQuery(vt, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT)
+        return 0;
+    const uintptr_t start = reinterpret_cast<uintptr_t>(vt);
+    const uintptr_t regionEnd = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+    if (regionEnd <= start)
+        return 0;
+    return static_cast<size_t>((regionEnd - start) / sizeof(void*));
+}
+
+bool try_read_vtable(void* obj, void**& out) {
+    __try {
+        out = *reinterpret_cast<void***>(obj);
+        return out != nullptr;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 void patch_adapter_vtable(void* obj, uint32_t idx) {
     if (!obj || !config::rand_hwid()) return;
     void** vt = *reinterpret_cast<void***>(obj);
-    if (!vt || vt[8] == reinterpret_cast<void*>(&dxgi_adapter_desc)) return;
-    uint32_t n = g_gpu_cursor.fetch_add(1, std::memory_order_relaxed);
-    size_t slot = n % GPU_OBJ_SLOTS;
-    g_gpu_obj[slot].store(obj, std::memory_order_release);
-    g_gpu_orig_vt[slot].store(vt, std::memory_order_release);
-    g_gpu_idx[slot].store(idx, std::memory_order_release);
+    if (!vt) return;
+    const size_t avail = readable_vtable_entries(vt);
+    if (avail == 0)
+        return;
+    if (avail > 8 && vt[8] == reinterpret_cast<void*>(&dxgi_adapter_desc)) return;
     auto nv = static_cast<void**>(VirtualAlloc(nullptr, 32 * sizeof(void*), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!nv) return;
-    for (size_t i = 0; i < 32; ++i) nv[i] = vt[i];
+    const size_t ncpy = std::min<size_t>(32, avail);
+    for (size_t i = 0; i < ncpy; ++i) nv[i] = vt[i];
     nv[8] = reinterpret_cast<void*>(&dxgi_adapter_desc);
     nv[10] = reinterpret_cast<void*>(&dxgi_adapter_desc1);
     nv[11] = reinterpret_cast<void*>(&dxgi_adapter_desc2);
     nv[18] = reinterpret_cast<void*>(&dxgi_adapter_desc3);
+    uint32_t n = g_gpu_cursor.fetch_add(1, std::memory_order_relaxed);
+    size_t slot = n % GPU_OBJ_SLOTS;
+    void* oldObj = g_gpu_obj[slot].exchange(obj, std::memory_order_acq_rel);
+    void* oldOrig = g_gpu_orig_vt[slot].exchange(vt, std::memory_order_acq_rel);
+    g_gpu_idx[slot].store(idx, std::memory_order_release);
+    void* oldClone = g_gpu_clone[slot].exchange(nv, std::memory_order_acq_rel);
     *reinterpret_cast<void***>(obj) = nv;
+    if (oldClone && oldObj && oldObj != obj) {
+        void** cur = nullptr;
+        if (try_read_vtable(oldObj, cur) && cur == static_cast<void**>(oldClone)) {
+            *reinterpret_cast<void***>(oldObj) = static_cast<void**>(oldOrig);
+            VirtualFree(oldClone, 0, MEM_RELEASE);
+        }
+    }
 }
 
 HRESULT STDMETHODCALLTYPE dxgi_enum_adapters(void* self, UINT idx, void** pp_adapter) {
@@ -1396,7 +1430,9 @@ void patch_factory_vtable(void* obj, size_t slots) {
     if (!obj || !config::rand_hwid() || slots < 14) return;
     void** vt = *reinterpret_cast<void***>(obj);
     if (!vt) return;
-    if (vt[7] == reinterpret_cast<void*>(&dxgi_enum_adapters)) return;
+    const size_t avail = readable_vtable_entries(vt);
+    if (avail == 0) return;
+    if (avail > 7 && vt[7] == reinterpret_cast<void*>(&dxgi_enum_adapters)) return;
     void* expected = nullptr;
     g_factory_orig_vt.compare_exchange_strong(expected, vt, std::memory_order_acq_rel);
 
@@ -1405,7 +1441,8 @@ void patch_factory_vtable(void* obj, size_t slots) {
     auto nv = static_cast<void**>(
         VirtualAlloc(nullptr, kCloneSlots * sizeof(void*), MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
     if (!nv) return;
-    for (size_t i = 0; i < kCloneSlots; ++i) nv[i] = vt[i];
+    const size_t ncpy = std::min<size_t>(kCloneSlots, avail);
+    for (size_t i = 0; i < ncpy; ++i) nv[i] = vt[i];
     nv[7] = reinterpret_cast<void*>(&dxgi_enum_adapters);
     nv[12] = reinterpret_cast<void*>(&dxgi_enum_adapters1);
     nv[28] = reinterpret_cast<void*>(&dxgi_enum_adapter_by_luid);

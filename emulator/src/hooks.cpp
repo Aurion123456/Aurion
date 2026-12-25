@@ -52,7 +52,8 @@ void* alloc_pool_code(const uint8_t* code, size_t len) {
         g_tramp_rx = false;
     }
     std::memcpy(slot, code, len);
-    if (!VirtualProtect(g_tramp_pool, sizeof(g_tramp_pool), PAGE_EXECUTE_READ, &old)) return nullptr;
+    if (!VirtualProtect(g_tramp_pool, sizeof(g_tramp_pool), PAGE_EXECUTE_READ, &old) &&
+        !VirtualProtect(g_tramp_pool, sizeof(g_tramp_pool), PAGE_EXECUTE_READ, &old)) return nullptr;
     g_tramp_rx = true;
     if (!util::cfg(slot)) return nullptr;
     FlushInstructionCache(GetCurrentProcess(), slot, len);
@@ -125,7 +126,7 @@ bool tramp_make(uint8_t* at, size_t prologue, std::atomic<void*>& out) {
 
     if (void* pool_mem = alloc_pool_code(code, prologue + 14)) {
 
-        g_id_tramp_in_pad.store(true, std::memory_order_release);
+        g_id_tramp_in_pad.store(false, std::memory_order_release);
         out.store(pool_mem, std::memory_order_release);
         return true;
     }
@@ -133,9 +134,8 @@ bool tramp_make(uint8_t* at, size_t prologue, std::atomic<void*>& out) {
 }
 
 void tramp_free(std::atomic<void*>& out) {
-    void* mem = out.exchange(nullptr, std::memory_order_acq_rel);
-    bool in_pad = g_id_tramp_in_pad.exchange(false, std::memory_order_acq_rel);
-    if (mem && !in_pad) VirtualFree(mem, 0, MEM_RELEASE);
+    out.exchange(nullptr, std::memory_order_acq_rel);
+    g_id_tramp_in_pad.store(false, std::memory_order_release);
 }
 
 bool sv_eq(const Sv* s, const char* want, size_t want_len) {
