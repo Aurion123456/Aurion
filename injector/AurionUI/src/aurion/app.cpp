@@ -389,30 +389,6 @@ void App::Init(HWND h) {
         SplitLines(code, s.lines);
         hub.push_back(std::move(s));
     };
-    addHub(L"Rscripts", L"[\u2733 UPD] Forsaken", L"Voidware Forsaken Keyless", 63693, 0, false, true, true, 0, 1,
-        L"-- Voidware Forsaken Keyless\n-- Rscripts featured script\n\nlocal Players = game:GetService(\"Players\")\nlocal Lighting = game:GetService(\"Lighting\")\n\nLighting.Ambient = Color3.fromRGB(0, 0, 0)\nprint(\"Voidware loaded for \" .. Players.LocalPlayer.Name)\n");
-    addHub(L"Rscripts", L"Universal Script \U0001F680", L"FLY V3 / V4 (GUI MOBILE)", 52887, 0, false, true, true, 1, 2,
-        L"-- FLY V3 / V4 (GUI MOBILE)\nlocal gui = Instance.new(\"ScreenGui\")\ngui.Name = \"FlyGUI\"\ngui.Parent = game:GetService(\"CoreGui\")\n\nlocal toggle = Instance.new(\"TextButton\")\ntoggle.Text = \"FLY\"\ntoggle.Parent = gui\nprint(\"FLY V4 ready\")\n");
-    addHub(L"Rscripts", L"Universal", L"Quantum Onyx Project", 517894, 448, false, false, true, 2, 3,
-        L"-- Quantum Onyx Project\nlocal run = game:GetService(\"RunService\")\nlocal player = game:GetService(\"Players\").LocalPlayer\n\nrun.RenderStepped:Connect(function(dt)\n    local char = player.Character\n    if char and char:FindFirstChild(\"HumanoidRootPart\") then\n        char.HumanoidRootPart.CFrame += Vector3.new(0, 0.05 * dt, 0)\n    end\nend)\n");
-    addHub(L"Rscripts", L"[ALPHA] \U0001F332 Forsaken", L"Forsaken new script \"Skysaken\" OP auto farm", 44680, 494, false, false, true, 3, 4,
-        L"-- Skysaken auto farm\nlocal replicated = game:GetService(\"ReplicatedStorage\")\nlocal remotes = replicated:FindFirstChild(\"Remotes\")\n\nif remotes then\n    for _, remote in ipairs(remotes:GetChildren()) do\n        print(\"hook\", remote.Name)\n    end\nend\n");
-    addHub(L"Rscripts", L"Destroy Planets for Powers!", L"[KEYLESS] Cookies Hub \u2014 Destroy Planets for Powers", 1, 0, true, false, false, 2, 5,
-        L"-- Cookies Hub : Destroy Planets for Powers\nlocal player = game:GetService(\"Players\").LocalPlayer\nlocal char = player.Character or player.CharacterAdded:Wait()\nlocal hrp = char:WaitForChild(\"HumanoidRootPart\")\n\nprint(\"Cookies Hub loaded\", hrp.Position)\n");
-    addHub(L"Rscripts", L"CALAMITY [EARLY ACCESS]", L"THE BEST CALAMITY SCRIPT (MAX LEVEL AUTO FARM)", 147, 0, true, false, false, 2, 6,
-        L"-- CALAMITY early access\nlocal VirtualUser = game:GetService(\"VirtualUser\")\n\nVirtualUser:CaptureController()\nVirtualUser:ClickButton1(Vector2.new(0, 0))\nprint(\"CALAMITY loaded\")\n");
-    addHub(L"Rscripts", L"Link Start [BETA]", L"THE BEST FREE ZERO ADS LINK START SCRIPT", 2050, 2, true, false, false, 2, 7,
-        L"-- Link Start beta\nlocal AurionLib = loadstring(game:HttpGet(\"https://example.com/aurion\"))()\n\nAurionLib:MakeNotification({\n    Name = \"Link Start\",\n    Content = \"Zero ads edition loaded\",\n    Time = 5,\n})\n");
-    addHub(L"Rscripts", L"RoSiege [BETA]", L"THE BEST FREE NO RECOIL/AIMBOT ROSIEGE SCRIPT", 3025, 4, true, false, false, 2, 8,
-        L"-- RoSiege no recoil\nlocal player = game:GetService(\"Players\").LocalPlayer\n\nlocal function noRecoil()\n    for _, tool in ipairs(player.Backpack:GetChildren()) do\n        if tool:IsA(\"Tool\") then\n            tool:SetAttribute(\"Recoil\", 0)\n        end\n    end\nend\nnoRecoil()\n");
-    addHub(L"Rscripts", L"Brookhaven \U0001F3E1 RP", L"Fly, Noclip, Troll, Vehicles, Teleports, Visuals", 11, 1, false, false, false, 2, 9,
-        L"-- Brookhaven RP toolkit\nlocal Players = game:GetService(\"Players\")\nlocal player = Players.LocalPlayer\n\nlocal function teleportTo(pos)\n    local hrp = player.Character and player.Character:FindFirstChild(\"HumanoidRootPart\")\n    if hrp then hrp.CFrame = CFrame.new(pos) end\nend\n");
-    addHub(L"Rscripts", L"Illegal Soccer", L"Best Auto gk Script Free UPDATED NOT PATCHED", 24, 0, false, false, false, 2, 10,
-        L"-- Illegal Soccer auto goalkeeper\nlocal run = game:GetService(\"RunService\")\nlocal player = game:GetService(\"Players\").LocalPlayer\n\nrun.Heartbeat:Connect(function()\n    local ball = workspace:FindFirstChild(\"Ball\")\n    if ball and player.Character then\n        player.Character:PivotTo(ball.CFrame)\n    end\nend)\n");
-    addHub(L"Rscripts", L"DOORS \U0001F441", L"ReefHub | Entity ESP, Door ESP, Speed Boost", 15, 1, false, false, false, 2, 11,
-        L"-- ReefHub for DOORS\nlocal Players = game:GetService(\"Players\")\n\nfor _, player in ipairs(Players:GetPlayers()) do\n    if player ~= Players.LocalPlayer then\n        print(\"tracking\", player.Name)\n    end\nend\n");
-    addHub(L"Rscripts", L"ROB RUSH", L"Neon Scripts | ROB RUSH | Auto Loot, Silent Aim", 34, 0, true, false, false, 2, 12,
-        L"-- Neon Scripts : ROB RUSH\nlocal player = game:GetService(\"Players\").LocalPlayer\nlocal function grabLoot()\n    for _, item in ipairs(workspace:GetChildren()) do\n        if item:GetAttribute(\"Loot\") then\n            player.Character:PivotTo(item.CFrame)\n        end\n    end\nend\ntask.spawn(function() while true do grabLoot() task.wait(0.2) end end)\n");
 
     addHub(L"ScriptBlox", L"Blox Fruits", L"Auto Farm Level & Fruit Sniper", 18420, 96, false, true, false, 4, 3,
         L"-- Blox Fruits auto farm\nlocal player = game:GetService(\"Players\").LocalPlayer\nlocal enemies = workspace:FindFirstChild(\"Enemies\")\n\nif enemies then\n    for _, mob in ipairs(enemies:GetChildren()) do\n        print(\"target\", mob.Name)\n    end\nend\n");
@@ -425,25 +401,7 @@ void App::Init(HWND h) {
     addHub(L"ScriptBlox", L"Pet Simulator 99", L"Auto Hatch & Rank Farm", 4110, 12, false, true, false, 4, 10,
         L"-- Pet Simulator 99 auto hatch\nlocal player = game:GetService(\"Players\").LocalPlayer\nlocal eggs = workspace:FindFirstChild(\"Eggs\")\n\nif eggs then\n    player.Character:PivotTo(eggs:GetChildren()[1].CFrame)\nend\n");
 
-    addHub(L"RobloxScripts", L"Universal", L"Admin Commands Lite", 12400, 77, false, true, false, 5, 2,
-        L"-- Admin Commands Lite\nlocal function cmd(message)\n    local fn = loadstring(message)\n    if fn then fn() end\nend\ncmd(\"print('admin ready')\")\n");
-    addHub(L"RobloxScripts", L"Jailbreak", L"Auto Robbery & Police Notify", 8800, 33, false, false, false, 6, 7,
-        L"-- Jailbreak auto robbery\nlocal player = game:GetService(\"Players\").LocalPlayer\nprint(\"waiting for heist\", player.Name)\n");
-    addHub(L"RobloxScripts", L"Universal", L"FPS Booster & Low Graphics", 6400, 58, false, true, false, 4, 9,
-        L"-- FPS booster\nlocal Lighting = game:GetService(\"Lighting\")\nLighting.GlobalShadows = false\nLighting.FogEnd = 9e9\nsettings().Rendering.QualityLevel = \"Level01\"\n");
-    addHub(L"RobloxScripts", L"Slap Battles", L"Auto Slap & Badge Helper", 3220, 14, true, false, false, 7, 12,
-        L"-- Slap Battles helper\nlocal run = game:GetService(\"RunService\")\nlocal player = game:GetService(\"Players\").LocalPlayer\nrun.Heartbeat:Connect(function()\n    local glove = player.Character:FindFirstChildOfClass(\"Tool\")\n    if glove then print(glove.Name) end\nend)\n");
-    addHub(L"RobloxScripts", L"Universal", L"Server Hop & Region Finder", 2900, 21, false, true, false, 5, 14,
-        L"-- Server hop\nlocal TeleportService = game:GetService(\"TeleportService\")\nlocal placeId = game.PlaceId\n\nlocal servers = TeleportService:GetSortedGamePageServers(0)\nif servers and #servers > 1 then\n    TeleportService:TeleportToPlaceInstance(placeId, servers[2].Id)\nend\n");
 
-    addHub(L"HaxHell", L"Universal", L"HaxHell Loader & Keyless Hub", 5120, 45, false, true, false, 6, 4,
-        L"-- HaxHell loader\nlocal hub = loadstring(game:HttpGet(\"https://example.com/haxhell\"))()\n\nhub:SetTitle(\"HaxHell\")\nhub:Notify(\"Keyless session started\")\n");
-    addHub(L"HaxHell", L"Blade Ball", L"Auto Parry (Predictive)", 4480, 61, true, false, false, 7, 6,
-        L"-- Blade Ball auto parry\nlocal run = game:GetService(\"RunService\")\nlocal player = game:GetService(\"Players\").LocalPlayer\n\nrun.RenderStepped:Connect(function()\n    local ball = workspace:FindFirstChild(\"Ball\")\n    if ball then print(ball:GetPivot().Position) end\nend)\n");
-    addHub(L"HaxHell", L"Da Hood", L"Silent Aim & Cash Farm", 3900, 27, true, false, false, 4, 8,
-        L"-- Da Hood cash farm\nlocal player = game:GetService(\"Players\").LocalPlayer\nlocal function farm()\n    local atm = workspace:FindFirstChild(\"ATM\", true)\n    if atm and player.Character then player.Character:PivotTo(atm.CFrame) end\nend\ntask.spawn(function() while true do farm() task.wait(1) end end)\n");
-    addHub(L"HaxHell", L"Rivals", L"Auto Aim & Wall Check", 2450, 16, true, true, false, 5, 11,
-        L"-- Rivals aim assist\nlocal camera = workspace.CurrentCamera\nlocal Players = game:GetService(\"Players\")\n\nlocal function closest()\n    local best, dist = nil, 500\n    for _, p in ipairs(Players:GetPlayers()) do\n        if p ~= Players.LocalPlayer and p.Character then\n            local part = p.Character:FindFirstChild(\"Head\")\n            if part then\n                local d = (part.Position - camera.CFrame.Position).Magnitude\n                if d < dist then best, dist = part, d end\n            end\n        end\n    end\n    return best\nend\nprint(closest())\n");
 
     addHub(L"Saved", L"Saved", L"Test.lua", 0, 0, false, false, false, 2, 0,
         L"-- Saved script\nprint(\"Hello from Aurion V1!\")\n");
