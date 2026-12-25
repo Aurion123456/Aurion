@@ -946,7 +946,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
     case 6: // Terminal
         m = {
             Item(L"Toggle Console", L"Ctrl+`", ActToggleConsole),
-            Item(L"Copy Output", L"", ActCopyOutput, 0, !a.logView.empty()),
+            Item(L"Copy Output", L"", ActCopyOutput, 0, (a.logView && !a.logView->empty())),
             Item(L"Clear Console", L"", ActClearOutput),
         };
         break;
@@ -989,7 +989,7 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
         m.push_back(WithIcon(Item(L"Ping Instances", L"", ActLoaderPing, 0, !a.instances.empty()), Icon::RadioOn));
         m.push_back(WithIcon(Item(L"Refresh Targets", L"", ActLoaderRefresh), Icon::Refresh));
         m.push_back(Sep());
-        m.push_back(WithIcon(Item(L"Copy Output", L"", ActCopyOutput, 0, !a.logView.empty()), Icon::Copy));
+        m.push_back(WithIcon(Item(L"Copy Output", L"", ActCopyOutput, 0, (a.logView && !a.logView->empty())), Icon::Copy));
         m.push_back(WithIcon(Item(L"Clear Output", L"", ActClearOutput), Icon::Trash));
         m.push_back(WithIcon(Item(L"Snippets", L"", ActTbSnippets, 0, script), Icon::Sparkles));
         break;
@@ -2011,8 +2011,8 @@ void App::CopyOutput() {
     if (!shared) return;
     // Copy the whole console log (unfiltered, newest snapshot from the sink),
     // one "[time] LEVEL message" line per entry for pasting into a report.
-    const std::vector<LogEntry> entries = shared->log.snapshot();
-    if (entries.empty()) {
+    const auto entries = shared->log.snapshot();
+    if (!entries || entries->empty()) {
         Toast(L"No console logs to copy.");
         return;
     }
@@ -2026,8 +2026,8 @@ void App::CopyOutput() {
         }
     };
     std::wstring text;
-    text.reserve(entries.size() * 96);
-    for (const LogEntry& entry : entries) {
+    text.reserve(entries->size() * 96);
+    for (const LogEntry& entry : *entries) {
         text += L"[";
         text += WideFromUtf8(entry.time);
         text += L"] ";
@@ -2038,7 +2038,7 @@ void App::CopyOutput() {
     }
     text.resize(text.size() - 2);
     if (SetClipboardText(hwnd, text))
-        Toast(L"Console logs copied (" + std::to_wstring(entries.size()) + L" entries).");
+        Toast(L"Console logs copied (" + std::to_wstring(entries->size()) + L" entries).");
     else
         Toast(L"Could not copy console logs.");
 }

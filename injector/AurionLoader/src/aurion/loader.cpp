@@ -712,6 +712,8 @@ bool IsSameImage(const std::wstring& queried, const std::wstring& wanted) {
 bool IsImageRunning(const std::wstring& imagePath) {
     if (imagePath.empty()) return false;
     const std::wstring normalizedWanted = NormalizeImagePath(imagePath);
+    const std::wstring wantedName = FileNameOf(normalizedWanted);
+    if (wantedName.empty()) return false;
     HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
     if (snapshot == INVALID_HANDLE_VALUE) return false;
 
@@ -720,6 +722,14 @@ bool IsImageRunning(const std::wstring& imagePath) {
     bool running = false;
     if (Process32FirstW(snapshot, &entry)) {
         do {
+            // Cheap prefilter: the snapshot already carries the image
+            // basename, so only same-name (or decompiler-alias) processes
+            // pay for OpenProcess + QueryFullProcessImageNameW. Callers
+            // poll this up to every 50ms while waiting for decompiler.exe.
+            const bool sameName = EqualsIgnoreCase(entry.szExeFile, wantedName);
+            const bool alias = IsDecompilerAlias(entry.szExeFile) && IsDecompilerAlias(wantedName);
+            if (!sameName && !alias)
+                continue;
             HANDLE process = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, FALSE, entry.th32ProcessID);
             if (!process) continue;
             wchar_t image[MAX_PATH * 4]{};
@@ -1168,8 +1178,11 @@ void App::PollLoader() {
     if (now >= nextRefreshTick) {
         const std::vector<RobloxProcess> oldProcesses = processes;
         const std::vector<InstanceRecord> oldInstances = instances;
-        RefreshProcesses();
-        RefreshInstances();
+        // Enumeration (process snapshot, instance registry scan, installed
+        // client FS scan) runs on a worker; apply the last completed result
+        // here so the UI thread never blocks on it.
+        KickRefreshWorker();
+        ApplyRefreshResults();
         // Only repaint when the visible target lists actually changed; the
         // 1.5 s poll used to invalidate the layered frame unconditionally.
         const bool processesChanged =
@@ -1320,19 +1333,75 @@ void App::RefreshNow() {
     Invalidate();
 }
 
-void App::RefreshProcesses() {
-    processes = EnumerateRobloxProcesses();
+void App::ApplyProcessSnapshot(std::vector<RobloxProcess> fresh, std::wstring robloxExe) {
+    processes = std::move(fresh);
     if (selectedPid != 0) {
         const bool stillPresent = std::any_of(processes.begin(), processes.end(),
                                               [this](const RobloxProcess& p) { return p.pid == selectedPid; });
         if (!stillPresent) selectedPid = 0;
     }
     if (selectedPid == 0 && !processes.empty()) selectedPid = processes.front().pid;
-    if (shared) shared->robloxInstalled.store(!FindInstalledRobloxExe().empty());
+    if (shared) shared->robloxInstalled.store(!robloxExe.empty());
+}
+
+void App::KickRefreshWorker() {
+    if (!shared || shared->refreshRunning.exchange(true, std::memory_order_acq_rel))
+        return;
+    std::shared_ptr<LoaderShared> state = shared;
+    try {
+        std::thread([state]() {
+            try {
+                std::vector<RobloxProcess> procs = EnumerateRobloxProcesses();
+                std::vector<InstanceRecord> insts = EnumerateInstances();
+                std::wstring exe = FindInstalledRobloxExe();
+                std::lock_guard<std::mutex> lock(state->refreshMutex);
+                state->refreshedProcesses = std::move(procs);
+                state->refreshedInstances = std::move(insts);
+                state->refreshedRobloxExe = std::move(exe);
+                state->refreshReady = true;
+            } catch (...) {
+            }
+            state->refreshRunning.store(false, std::memory_order_release);
+        }).detach();
+    } catch (...) {
+        shared->refreshRunning.store(false, std::memory_order_release);
+    }
+}
+
+bool App::ApplyRefreshResults() {
+    if (!shared) return false;
+    std::vector<RobloxProcess> procs;
+    std::vector<InstanceRecord> insts;
+    std::wstring exe;
+    {
+        std::lock_guard<std::mutex> lock(shared->refreshMutex);
+        if (!shared->refreshReady) return false;
+        procs = std::move(shared->refreshedProcesses);
+        insts = std::move(shared->refreshedInstances);
+        exe = std::move(shared->refreshedRobloxExe);
+        shared->refreshReady = false;
+    }
+    ApplyProcessSnapshot(std::move(procs), std::move(exe));
+    ApplyInstanceSnapshot(std::move(insts));
+    return true;
+}
+
+void App::RefreshProcesses() {
+    if (ApplyRefreshResults())
+        return;
+    // Explicit action callers (delete/close guards, manual refresh) need a
+    // fresh answer now; enumerate synchronously off the periodic path.
+    ApplyProcessSnapshot(EnumerateRobloxProcesses(), FindInstalledRobloxExe());
 }
 
 void App::RefreshInstances() {
-    instances = EnumerateInstances();
+    if (ApplyRefreshResults())
+        return;
+    ApplyInstanceSnapshot(EnumerateInstances());
+}
+
+void App::ApplyInstanceSnapshot(std::vector<InstanceRecord> fresh) {
+    instances = std::move(fresh);
     std::unordered_set<std::string> liveIds;
     liveIds.reserve(instances.size());
     for (const InstanceRecord& instance : instances) {
@@ -2953,7 +3022,7 @@ void App::ToggleConsole() {
 void App::ClearOutput() {
     if (!shared) return;
     shared->log.clear();
-    logView.clear();
+    logView.reset();
     logRevision = shared->log.revision();
     consoleScroll = 0.0f;
     Invalidate();

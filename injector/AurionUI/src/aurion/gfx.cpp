@@ -109,40 +109,63 @@ namespace {
 // Separable box blur over a tightly packed BGRA buffer, three channels only;
 // the alpha byte is forced opaque when the buffer is uploaded to D2D.
 void BoxBlurBgra(uint8_t* bytes, int w, int h, int radius, int passes) {
-    if (w <= 0 || h <= 0) return;
+    if (w <= 0 || h <= 0 || radius <= 0) return;
     std::vector<uint8_t> tmp(static_cast<size_t>(w) * static_cast<size_t>(h) * 4);
     const int span = radius * 2 + 1;
+    std::vector<int> colSums(static_cast<size_t>(w) * 3);
     for (int pass = 0; pass < passes; ++pass) {
+        // Horizontal sliding window: one running sum per row (add the pixel
+        // entering at x+1+radius, remove the one leaving at x-radius, both
+        // edge-clamped exactly like the naive span loop this replaces).
         for (int y = 0; y < h; ++y) {
             const uint8_t* src = bytes + static_cast<size_t>(y) * w * 4;
             uint8_t* dst = tmp.data() + static_cast<size_t>(y) * w * 4;
+            int sb = 0, sg = 0, sr = 0;
+            for (int k = -radius; k <= radius; ++k) {
+                const uint8_t* p = src + static_cast<size_t>(std::clamp(k, 0, w - 1)) * 4;
+                sb += p[0]; sg += p[1]; sr += p[2];
+            }
             for (int x = 0; x < w; ++x) {
-                int sb = 0, sg = 0, sr = 0;
-                for (int k = -radius; k <= radius; ++k) {
-                    const int sx = std::clamp(x + k, 0, w - 1);
-                    const uint8_t* p = src + static_cast<size_t>(sx) * 4;
-                    sb += p[0]; sg += p[1]; sr += p[2];
-                }
                 uint8_t* q = dst + static_cast<size_t>(x) * 4;
                 q[0] = static_cast<uint8_t>(sb / span);
                 q[1] = static_cast<uint8_t>(sg / span);
                 q[2] = static_cast<uint8_t>(sr / span);
                 q[3] = 255;
+                if (x + 1 < w) {
+                    const uint8_t* out = src + static_cast<size_t>(std::clamp(x - radius, 0, w - 1)) * 4;
+                    const uint8_t* in = src + static_cast<size_t>(std::clamp(x + 1 + radius, 0, w - 1)) * 4;
+                    sb += in[0] - out[0]; sg += in[1] - out[1]; sr += in[2] - out[2];
+                }
             }
         }
+        // Vertical sliding window: one running sum per column.
         for (int x = 0; x < w; ++x) {
-            for (int y = 0; y < h; ++y) {
-                int sb = 0, sg = 0, sr = 0;
-                for (int k = -radius; k <= radius; ++k) {
-                    const int sy = std::clamp(y + k, 0, h - 1);
-                    const uint8_t* p = tmp.data() + (static_cast<size_t>(sy) * w + x) * 4;
-                    sb += p[0]; sg += p[1]; sr += p[2];
-                }
-                uint8_t* q = bytes + (static_cast<size_t>(y) * w + x) * 4;
-                q[0] = static_cast<uint8_t>(sb / span);
-                q[1] = static_cast<uint8_t>(sg / span);
-                q[2] = static_cast<uint8_t>(sr / span);
+            int* sums = &colSums[static_cast<size_t>(x) * 3];
+            sums[0] = sums[1] = sums[2] = 0;
+            for (int k = -radius; k <= radius; ++k) {
+                const uint8_t* p = tmp.data() + (static_cast<size_t>(std::clamp(k, 0, h - 1)) * w + x) * 4;
+                sums[0] += p[0]; sums[1] += p[1]; sums[2] += p[2];
+            }
+        }
+        for (int y = 0; y < h; ++y) {
+            uint8_t* row = bytes + static_cast<size_t>(y) * w * 4;
+            for (int x = 0; x < w; ++x) {
+                const int* sums = &colSums[static_cast<size_t>(x) * 3];
+                uint8_t* q = row + static_cast<size_t>(x) * 4;
+                q[0] = static_cast<uint8_t>(sums[0] / span);
+                q[1] = static_cast<uint8_t>(sums[1] / span);
+                q[2] = static_cast<uint8_t>(sums[2] / span);
                 q[3] = 255;
+            }
+            if (y + 1 < h) {
+                const uint8_t* outRow = tmp.data() + static_cast<size_t>(std::clamp(y - radius, 0, h - 1)) * w * 4;
+                const uint8_t* inRow = tmp.data() + static_cast<size_t>(std::clamp(y + 1 + radius, 0, h - 1)) * w * 4;
+                for (int x = 0; x < w; ++x) {
+                    int* sums = &colSums[static_cast<size_t>(x) * 3];
+                    const uint8_t* out = outRow + static_cast<size_t>(x) * 4;
+                    const uint8_t* in = inRow + static_cast<size_t>(x) * 4;
+                    sums[0] += in[0] - out[0]; sums[1] += in[1] - out[1]; sums[2] += in[2] - out[2];
+                }
             }
         }
     }
@@ -437,9 +460,12 @@ bool Gfx::Begin() {
         const ULONGLONG now = GetTickCount64();
         POINT origin{ 0, 0 };
         ClientToScreen(hwnd_, &origin);
-        const bool moved = origin.x != backdropOriginX_ || origin.y != backdropOriginY_;
+        // Recapture on the 110ms cadence only: forcing a capture whenever
+        // the window moves re-blurs (and re-stretch-blits) the backdrop on
+        // every frame of a drag, which the periodic cadence already covers
+        // with at most 110ms of lag on a blurred smear.
         if (backdropAffinity_ &&
-            (moved || !backdropBitmap_ || now - backdropTick_ >= 110)) {
+            (!backdropBitmap_ || now - backdropTick_ >= 110)) {
             backdropTick_ = now;
             backdropOriginX_ = origin.x;
             backdropOriginY_ = origin.y;

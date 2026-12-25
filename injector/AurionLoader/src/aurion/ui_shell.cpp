@@ -1251,6 +1251,8 @@ void App::RenderToast(Gfx& g) {
 
 void App::RenderConsole(Gfx& g) {
     if (!showConsole || page != Page::Editor) return;
+    static const std::vector<LogEntry> kEmptyLogView;
+    const std::vector<LogEntry>& logEntries = this->logView ? *this->logView : kEmptyLogView;
     float mainX = EditorMainX(*this);
     float bottom = AppBottom(*this);
     float h = ConsoleH(*this);
@@ -1266,7 +1268,7 @@ void App::RenderConsole(Gfx& g) {
     {
         float hy = panel.top;
         g.TextSpaced(R(panel.left + 14, hy, 84, headerH), L"TERMINALS", 10.0f, Hex(0x9A9A9A), 600, 0.09f, Align::Near, Align::Center);
-        std::wstring count = std::to_wstring(logView.size());
+        std::wstring count = std::to_wstring(logEntries.size());
         float cw = g.MeasureW(count, 10.0f, 500, false);
         g.Text(R(panel.left + 100, hy, cw + 8, headerH), count, 10.0f, Hex(0x5E5E5E), 500, false, Align::Near, Align::Center);
 
@@ -1382,16 +1384,16 @@ void App::RenderConsole(Gfx& g) {
     std::vector<size_t> shown;
     std::vector<std::wstring> entryTexts;
     std::vector<ConsoleLine> lines;
-    shown.reserve(logView.size());
-    entryTexts.reserve(logView.size());
-    lines.reserve(logView.size() * 2);
+    shown.reserve(logEntries.size());
+    entryTexts.reserve(logEntries.size());
+    lines.reserve(logEntries.size() * 2);
 
-    for (size_t i = 0; i < logView.size(); ++i) {
+    for (size_t i = 0; i < logEntries.size(); ++i) {
         // Console entries may carry multi-line stack traces; '\n' is a hard
         // line break, '\r' is dropped and tabs render as spaces.
         std::wstring w;
-        w.reserve(logView[i].text.size());
-        for (wchar_t c : WideFromUtf8(logView[i].text)) {
+        w.reserve(logEntries[i].text.size());
+        for (wchar_t c : WideFromUtf8(logEntries[i].text)) {
             if (c == L'\r') continue;
             if (c == L'\t') c = L' ';
             w.push_back(c);
@@ -1479,7 +1481,7 @@ void App::RenderConsole(Gfx& g) {
     };
 
     if (lines.empty()) {
-        const wchar_t* emptyMsg = logView.empty()
+        const wchar_t* emptyMsg = logEntries.empty()
             ? L"No output yet. Inject Module.dll or run a script with Ctrl+Enter."
             : L"No output matches the filter.";
         g.Text(R(area.left + 14, area.top, W(area) - 28, viewH), emptyMsg, 12.0f, Hex(0x5E5E5E), 400, false,
@@ -1492,7 +1494,7 @@ void App::RenderConsole(Gfx& g) {
             if (ly >= area.bottom) break;
             if (ly + lineH <= area.top) continue;
             const ConsoleLine& cl = lines[static_cast<size_t>(i)];
-            const LogEntry& e = logView[shown[cl.entry]];
+            const LogEntry& e = logEntries[shown[cl.entry]];
             if (cl.first) {
                 g.Text(R(area.left + leftPad, ly, timeW, lineH), WideFromUtf8(e.time), fs - 0.5f, Hex(0x5A5A5A), 400, true,
                        Align::Near, Align::Center);

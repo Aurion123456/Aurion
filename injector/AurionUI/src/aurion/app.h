@@ -355,6 +355,15 @@ struct App {
         std::atomic<int> avExcludeState{0}; // 0 idle, 1 running, 2 ok, 3 failed
         std::mutex avMutex;
         std::string avExcludeMessage;
+        // Background enumeration handoff: the refresh worker stores fresh
+        // process/instance/install snapshots here; the UI thread applies
+        // them in PollLoader instead of scanning on the message loop.
+        std::atomic<bool> refreshRunning{false};
+        std::mutex refreshMutex;
+        std::vector<RobloxProcess> refreshedProcesses;
+        std::vector<InstanceRecord> refreshedInstances;
+        std::wstring refreshedRobloxExe;
+        bool refreshReady = false;
     };
     std::shared_ptr<LoaderShared> shared;
     LoaderConfig config;
@@ -369,7 +378,7 @@ struct App {
     uint64_t nextRefreshTick = 0;
     RobloxConsoleTailer robloxConsole;
     uint64_t nextConsolePollTick = 0;
-    std::vector<LogEntry> logView;
+    std::shared_ptr<const std::vector<LogEntry>> logView;
     size_t logRevision = 0;
     bool autoScrollLog = true;
     bool loaderBusyShown = false;
@@ -426,6 +435,10 @@ struct App {
     bool HandleCloseRequest();
     void RefreshProcesses();
     void RefreshInstances();
+    void KickRefreshWorker();
+    bool ApplyRefreshResults();
+    void ApplyProcessSnapshot(std::vector<RobloxProcess> fresh, std::wstring robloxExe);
+    void ApplyInstanceSnapshot(std::vector<InstanceRecord> fresh);
     bool IsPidInjected(uint32_t pid) const;
     void StartInject(uint32_t pid);
     void StartExecute();

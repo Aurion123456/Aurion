@@ -1,6 +1,8 @@
 #pragma once
 
 #include <cstddef>
+#include <deque>
+#include <memory>
 #include <mutex>
 #include <string>
 #include <vector>
@@ -21,18 +23,22 @@ struct LogEntry
 };
 
 // Thread-safe append-only ring for the output panel. Workers write through
-// add(); the render thread polls revision() and copies with snapshot().
+// add(); the render thread polls revision() and takes a shared snapshot
+// (rebuilt only when the revision moved, so polling never re-copies the
+// whole ring per log line).
 class LogSink
 {
   public:
     void add(LogLevel level, const std::string& text);
     void clear();
-    std::vector<LogEntry> snapshot() const;
+    std::shared_ptr<const std::vector<LogEntry>> snapshot() const;
     size_t revision() const;
 
   private:
     static constexpr size_t kMaxEntries = 500;
     mutable std::mutex mutex_;
-    std::vector<LogEntry> entries_;
+    std::deque<LogEntry> entries_;
     size_t revision_ = 1;
+    mutable std::shared_ptr<const std::vector<LogEntry>> cached_;
+    mutable size_t cachedRevision_ = 0;
 };

@@ -16,6 +16,7 @@
 #include <filesystem>
 #include <sstream>
 #include <mutex>
+#include <unordered_map>
 #include <vector>
 
 namespace AurionPayload
@@ -566,6 +567,34 @@ bool PeHasExport(const std::vector<uint8_t>& bytes, const char* exportName)
     return false;
 }
 
+struct LocalPayloadCacheEntry
+{
+    uint64_t writeTime = 0;
+    uint64_t size = 0;
+    std::vector<uint8_t> bytes;
+    std::string detail;
+};
+
+// Successful local-payload reads keyed by full path, validated against the
+// file's (write-time, size) stamp. Prefetch (startup) and StageAll (inject)
+// both call TryReadLocalPayload, so without this the loader re-read and
+// re-hashed the whole Module.dll on every inject.
+std::mutex g_localPayloadCacheMutex;
+std::unordered_map<std::wstring, LocalPayloadCacheEntry> g_localPayloadCache;
+
+bool LocalPayloadStamp(const std::wstring& path, uint64_t& writeTime, uint64_t& size)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+        return false;
+    ULARGE_INTEGER stamp{};
+    stamp.LowPart = data.ftLastWriteTime.dwLowDateTime;
+    stamp.HighPart = data.ftLastWriteTime.dwHighDateTime;
+    writeTime = stamp.QuadPart;
+    size = (static_cast<uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+    return true;
+}
+
 // Local-mode override: a Module.dll / decompiler.exe dropped next to the
 // loader executable wins over cache and CDN so a freshly rebuilt DLL can be
 // tested without touching the CDN pins. Local files are NOT hash-pinned (their
@@ -599,6 +628,21 @@ bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requ
         detail = Utf8FromWide(path) + " is a directory, not a payload file";
         return false;
     }
+    uint64_t stampTime = 0;
+    uint64_t stampSize = 0;
+    const bool stamped = LocalPayloadStamp(path, stampTime, stampSize);
+    if (stamped)
+    {
+        std::lock_guard<std::mutex> lock(g_localPayloadCacheMutex);
+        const auto cached = g_localPayloadCache.find(path);
+        if (cached != g_localPayloadCache.end() && cached->second.writeTime == stampTime &&
+            cached->second.size == stampSize)
+        {
+            bytes = cached->second.bytes;
+            detail = cached->second.detail;
+            return true;
+        }
+    }
     std::string readError;
     if (!ReadFileBytes(path, bytes, readError))
     {
@@ -630,6 +674,11 @@ bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requ
     std::string sizeText;
     FormatByteSize(bytes.size(), sizeText);
     detail = Utf8FromWide(path) + " (" + sizeText + ", SHA-256 " + sha256 + ", not pin-checked)";
+    if (stamped)
+    {
+        std::lock_guard<std::mutex> lock(g_localPayloadCacheMutex);
+        g_localPayloadCache[path] = LocalPayloadCacheEntry{stampTime, stampSize, bytes, detail};
+    }
     return true;
 }
 

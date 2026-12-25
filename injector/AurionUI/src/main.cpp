@@ -318,8 +318,19 @@ LRESULT CALLBACK WndProc(HWND hwnd, UINT msg, WPARAM wParam, LPARAM lParam) {
         TrackMouseEvent(&tme);
         float x, y;
         ClientPointDipF(lParam, x, y);
+        const int hoverBefore = g_app.HitAt(x, y);
+        const CursorKind cursorBefore = g_app.cursor;
+        const bool editorBefore = InRect(g_app.editorArea, x, y);
         g_app.OnMouseMove(x, y);
-        InvalidateRect(hwnd, nullptr, FALSE);
+        // Repaint only when the hovered target/cursor changed (or a button
+        // is held): moving within one widget changes no pixels -- hover
+        // colors, the activity tooltip and popup selection are all keyed
+        // to the hit under the cursor, and drag cases invalidate from
+        // inside OnMouseMove. This avoids pushing the full layered surface
+        // at mouse-move rate for zero visual change.
+        if (g_app.mouseDown || g_app.HitAt(x, y) != hoverBefore || g_app.cursor != cursorBefore ||
+            InRect(g_app.editorArea, x, y) != editorBefore)
+            InvalidateRect(hwnd, nullptr, FALSE);
         return 0;
     }
 
