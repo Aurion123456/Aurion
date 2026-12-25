@@ -50,7 +50,7 @@ enum Act {
     ActInstanceMenu, ActConsoleSearch, ActAutoToggle,
     ActConfirmCancel, ActConfirmDiscard, ActConfirmSave, ActStartupOk, ActStartupJoin, ActStartupCopy,
     ActExcludeAv, ActExplorerFile, ActExplorerFolder,
-    ActWinPortrait, ActWinLandscape, ActUpdateDownload, ActUpdateInstall, ActUpdateLater
+    ActWinPortrait, ActWinLandscape, ActUpdateDownload, ActUpdateInstall, ActUpdateLater, ActUpdateCopyUrl
 };
 
 struct Hit {

@@ -1644,40 +1644,54 @@ void App::RenderUpdateOverlay(Gfx& g) {
     if (!shared || !shared->updateAvailable.load(std::memory_order_acquire))
         return;
     std::wstring ver;
+    std::wstring url;
     {
         std::lock_guard<std::mutex> lock(shared->updateMutex);
         ver = shared->updateVersion;
+        url = shared->updateUrl;
     }
     const bool ready = shared->updateDownloaded.load(std::memory_order_acquire);
     const bool downloading = shared->updateDownloadRunning.load(std::memory_order_acquire);
 
-    g.FillRect(R(0, 0, winW, winH), Color{ 0.0f, 0.0f, 0.0f, 0.62f });
+    g.FillRect(R(0, 0, winW, winH), Color{ 0.0f, 0.0f, 0.0f, 0.45f });
 
     const float dlgW = 520.0f;
-    const float dlgH = 246.0f;
+    const float dlgH = 236.0f;
     float dx = std::round((winW - dlgW) * 0.5f);
     float dy = std::round((winH - dlgH) * 0.5f);
     dy = std::clamp(dy, Metrics::TitleH + 20.0f, std::max(Metrics::TitleH + 20.0f, winH - dlgH - 30.0f));
     RectF dlg = R(dx, dy, dlgW, dlgH);
     DrawGlassSheet(g, dlg, 14.0f);
 
-    DrawIcon(g, Icon::Download, R(dlg.left + 22, dlg.top + 20, 18, 18), Col::Accent, 1.7f);
-    g.Text(R(dlg.left + 48, dlg.top + 14, dlgW - 70, 30),
-           ready ? L"Update ready" : L"Update available", 16.0f, Col::Text, 600, false, Align::Near, Align::Center);
+    RectF tile = R(dlg.left + 20, dlg.top + 20, 44, 44);
+    g.FillRound(tile, 11.0f, Col::Accent);
+    DrawIcon(g, Icon::Download, R(tile.left + 9, tile.top + 9, 26, 26), Col::AccentFg, 1.7f);
+    g.Text(R(tile.right + 12, dlg.top + 20, dlgW - 84, 22),
+           ready ? L"Update ready" : L"Update available", 15.5f, Col::Text, 600, false, Align::Near, Align::Center);
+    g.Text(R(tile.right + 12, dlg.top + 42, dlgW - 84, 18),
+           ready ? L"Downloaded — install and relaunch to finish." : L"New version on GitHub — download and relaunch, or later.",
+           12.0f, Hex(0x8E8E8E), 400, false, Align::Near, Align::Center, true);
 
-    const std::wstring body = ready
-        ? L"Aurion v" + ver + L" was downloaded. Click Download to install it and relaunch Aurion."
-        : L"A new version of Aurion (v" + ver +
-              L") is available on GitHub. Click Download to download it and relaunch, or choose Later.";
-    g.Text(R(dlg.left + 23, dlg.top + 60, dlgW - 46, 64), body, 12.5f, Hex(0xBEBEBE), 400, false, Align::Near, Align::Near, true);
-    g.Text(R(dlg.left + 23, dlg.top + 128, dlgW - 46, 20),
-           downloading ? L"Downloading update..." : L"Current version v1.1.0",
-           11.5f, Hex(0x8E8E8E), 400, false, Align::Near, Align::Center, true);
+    const std::wstring fieldText = downloading
+        ? L"Downloading Aurion v" + ver + L" ..."
+        : (ready ? L"Aurion v" + ver + L" — ready to install" : L"Aurion v" + ver + L" — GitHub release");
+    RectF field = R(dlg.left + 20, dlg.top + 84, dlgW - 40, 44);
+    g.FillRound(field, 9.0f, Color{ 1.0f, 1.0f, 1.0f, 0.035f });
+    g.StrokeRound(field, 9.0f, Col::GlassLine, 1.0f);
+    g.Text(R(field.left + 14, field.top, dlgW - 150, 44), fieldText, 12.5f, Col::Text, 400, false, Align::Near, Align::Center, true);
+    {
+        RectF copyBtn = R(field.right - 78, field.top + 8, 68, 28);
+        bool hot = Hover(copyBtn);
+        g.FillRound(copyBtn, 7.0f, hot ? Hex(0x2A2A2A) : Hex(0x1C1C1C));
+        g.StrokeRound(copyBtn, 7.0f, hot ? Hex(0x4A4A4A) : Hex(0x333333), 1.0f);
+        g.Text(copyBtn, L"Copy", 11.5f, hot ? Col::Text : Hex(0xD0D0D0), 500, false, Align::Center, Align::Center);
+        AddHit(ActUpdateCopyUrl, 0, copyBtn);
+    }
 
     const float btnH = 36.0f;
-    const float by = dlg.bottom - btnH - 20.0f;
-    RectF later = R(dlg.left + 22, by, 110, btnH);
-    RectF download = R(dlg.right - 22 - 132, by, 132, btnH);
+    const float by = dlg.bottom - btnH - 18.0f;
+    RectF download = R(dlg.right - 20 - 132, by, 132, btnH);
+    RectF later = R(download.left - 8 - 96, by, 96, btnH);
     {
         bool hot = Hover(later);
         g.FillRound(later, 8.0f, hot ? Hex(0x2A2A2A) : Hex(0x202020));
@@ -1687,8 +1701,8 @@ void App::RenderUpdateOverlay(Gfx& g) {
     }
     {
         bool hot = Hover(download);
-        g.FillRound(download, 8.0f, hot ? Col::Accent : Alpha(Col::Accent, 0.85f));
-        g.Text(download, ready ? L"Download" : L"Download", 12.5f, Col::AccentFg, 600, false, Align::Center, Align::Center);
+        g.FillRound(download, 8.0f, hot ? Hex(0xFFFFFF) : Hex(0xF2F2F2));
+        g.Text(download, L"Download", 12.5f, Hex(0x121212), 600, false, Align::Center, Align::Center);
         AddHit(ActUpdateInstall, 0, download);
     }
 }

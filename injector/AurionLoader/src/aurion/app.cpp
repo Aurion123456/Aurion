@@ -1126,6 +1126,29 @@ void App::Do(int action, int arg) {
         updateOverlayShown = true;
         Invalidate();
         return;
+    case ActUpdateCopyUrl: {
+        std::wstring url;
+        {
+            std::lock_guard<std::mutex> lock(shared->updateMutex);
+            url = shared->updateUrl;
+        }
+        if (!url.empty() && OpenClipboard(hwnd)) {
+            EmptyClipboard();
+            HGLOBAL mem = GlobalAlloc(GMEM_MOVEABLE, (url.size() + 1) * sizeof(wchar_t));
+            if (mem) {
+                auto* data = static_cast<wchar_t*>(GlobalLock(mem));
+                if (data) {
+                    std::memcpy(data, url.c_str(), url.size() * sizeof(wchar_t));
+                    data[url.size()] = L'\0';
+                    GlobalUnlock(mem);
+                    SetClipboardData(CF_UNICODETEXT, mem);
+                }
+            }
+            CloseClipboard();
+            Toast(L"Download link copied");
+        }
+        return;
+    }
     case ActUpdateLater: {
         updateOverlayShown = false;
         std::lock_guard<std::mutex> lock(shared->updateMutex);
@@ -2255,7 +2278,7 @@ void App::OnMouseDown(float x, float y) {
     if (updateOverlayShown) {
         if (hi >= 0) {
             const Hit& h = hits[static_cast<size_t>(hi)];
-            if (h.action == ActUpdateInstall || h.action == ActUpdateLater)
+            if (h.action == ActUpdateInstall || h.action == ActUpdateLater || h.action == ActUpdateCopyUrl)
                 Do(h.action, h.arg);
         }
         return;
