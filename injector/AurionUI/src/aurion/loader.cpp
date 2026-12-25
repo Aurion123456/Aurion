@@ -2610,7 +2610,7 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
         shared->busy.store(true);
         shared->busyKind.store(4);
         std::shared_ptr<LoaderShared> state = shared;
-        state->log.add(LogLevel::Info, "No registered instance; trying legacy 127.0.0.1:6969...");
+        state->log.add(LogLevel::Info, "No registered instance; trying legacy localhost:9999...");
         std::thread([state, script]() {
             std::string error;
             if (SendLegacyScript(script, error))

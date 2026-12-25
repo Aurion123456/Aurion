@@ -31,7 +31,7 @@ constexpr size_t kMaxRegistryFiles = 256;
 constexpr DWORD kConnectTimeoutMs = 2500;
 constexpr DWORD kIoTimeoutMs = 14000;
 constexpr DWORD kSendTimeoutMs = 5000;
-constexpr uint16_t kLegacyPort = 6969;
+constexpr uint16_t kLegacyPort = 9999;
 
 std::string WsaErrorText(int code)
 {

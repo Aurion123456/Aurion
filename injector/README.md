@@ -16,7 +16,7 @@ monochrome, rail d'activité, sidebar explorer, onglets éditeur avec
 coloration, console TERMINALS, pages Home/Hub/Accounts/Versions/Settings,
 injecteur intégré (LoadLibraryW + manual-map fallback, appel
 `emu_attach` distant), exécution par instance (protocole PDX1) avec
-repli legacy TCP 127.0.0.1:6969, payloads locaux `Module.dll` /
+repli legacy TCP localhost:9999, payloads locaux `Module.dll` /
 `decompiler.exe` à côté de l'exe (aucun téléchargement si présents).
 
 Build (sorties toujours dans le dossier partagé) :

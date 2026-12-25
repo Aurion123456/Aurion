@@ -45,6 +45,6 @@ std::vector<InstanceRecord> EnumerateInstances();
 ControlResult ExecuteOnInstance(const InstanceRecord& instance, const std::string& script);
 ControlResult PingInstance(const InstanceRecord& instance);
 
-// Legacy shared port 127.0.0.1:6969, token from %LOCALAPPDATA%\Aurion\port.token.
+// Legacy shared port localhost:9999, token from %LOCALAPPDATA%\Aurion\port.token.
 // Fire-and-forget: the module sends no reply on this channel.
 bool SendLegacyScript(const std::string& script, std::string& error);

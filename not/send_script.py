@@ -1,9 +1,9 @@
 #!/usr/bin/env python3
 r"""
-Send a Lua script to the module's local script server (127.0.0.1:6969).
+Send a Lua script to the module's local script server (localhost:9999).
 
 Protocol (Communication.cpp):
-  - connect TCP 127.0.0.1:6969
+  - connect TCP localhost:9999
   - send the 32-byte session token from %LOCALAPPDATA%\Orion\port.token
   - send uint32 script length, network byte order (big-endian)
   - send script bytes
@@ -37,7 +37,7 @@ def read_token(path: Path = TOKEN_PATH) -> bytes:
     return token
 
 
-def send(script: str, host: str = "127.0.0.1", port: int = 6969, timeout: float = 5.0,
+def send(script: str, host: str = "localhost", port: int = 9999, timeout: float = 5.0,
          token: bytes | None = None) -> None:
     data = script.encode("utf-8")
     if not data:
@@ -54,11 +54,11 @@ def send(script: str, host: str = "127.0.0.1", port: int = 6969, timeout: float 
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="Send a Lua script to 127.0.0.1:6969")
+    ap = argparse.ArgumentParser(description="Send a Lua script to localhost:9999")
     ap.add_argument("script", nargs="?", help="Lua script text, or '-' to read stdin")
     ap.add_argument("-f", "--file", help="Read script from a file")
-    ap.add_argument("--host", default="127.0.0.1")
-    ap.add_argument("--port", type=int, default=6969)
+    ap.add_argument("--host", default="localhost")
+    ap.add_argument("--port", type=int, default=9999)
     ap.add_argument("--timeout", type=float, default=5.0)
     ap.add_argument("--token", help=f"32-byte session token (default: {TOKEN_PATH})")
     args = ap.parse_args()

@@ -3,7 +3,7 @@
 Automated sUNC runner for this workspace.
 - Deploys latest Module.dll to the Roblox directory (--roblox-dir / ROBLOX_DIR)
 - Launches Roblox place 90441122676618
-- Waits for module (port 6969), injects readiness + sUNC script
+- Waits for module (port 9999), injects readiness + sUNC script
 - Monitors player log for progress/results, detects disconnect/exit/timeout
 - Tracks UI "Not Responding" periods (freeze) and restarts on failure
 - Saves run artifacts under .maintenance/auto-sunc-*
@@ -209,7 +209,7 @@ def port_ready() -> bool:
     """Open a handshake and close without a script: the module answers by
     holding the socket open long enough to read a length, then dropping it."""
     try:
-        with socket.create_connection(("127.0.0.1", 6969), timeout=1.0) as s:
+        with socket.create_connection(("localhost", 9999), timeout=1.0) as s:
             s.sendall(read_token())
             return True
     except Exception:
@@ -217,7 +217,7 @@ def port_ready() -> bool:
 
 
 def send_script_bytes(data: bytes) -> None:
-    with socket.create_connection(("127.0.0.1", 6969), timeout=5.0) as s:
+    with socket.create_connection(("localhost", 9999), timeout=5.0) as s:
         s.sendall(read_token())
         s.sendall(struct.pack("!I", len(data)) + data)
 
@@ -263,16 +263,16 @@ def run_once(script_path: Path, timeout: int, run_id: str, roblox_dir: Path | No
     if not pid:
         raise RuntimeError("Roblox process did not start")
 
-    # wait for port 6969
+    # wait for port 9999
     deadline = time.monotonic() + 90
     while time.monotonic() < deadline:
         if not process_alive(pid):
-            raise RuntimeError("Roblox exited before module ready (port 6969)")
+            raise RuntimeError("Roblox exited before module ready (port 9999)")
         if port_ready():
             break
         time.sleep(0.5)
     else:
-        raise RuntimeError("Module port 6969 not ready within 90s")
+        raise RuntimeError("Module port 9999 not ready within 90s")
     log(f"module ready pid={pid}")
 
     # wait a bit for in-game join/data model
@@ -462,7 +462,7 @@ def main() -> int:
         try:
             send_script_bytes(summary_script(checks, 0.0))
         except OSError as error:
-            log(f"could not reach the module on 127.0.0.1:6969: {error}")
+            log(f"could not reach the module on localhost:9999: {error}")
             return 1
         log(f"injected completion summary for {len(checks)} checks into {args.finish_log}")
         return 0

@@ -89,7 +89,7 @@ def run_once(script: Path, timeout: int, run_id: str, roblox_dir: Path | None = 
             break
         time.sleep(0.5)
     else:
-        raise RuntimeError("module port 6969 not ready")
+        raise RuntimeError("module port 9999 not ready")
 
     send_script_bytes(READINESS + script.read_bytes())
     log("submitted debUNC runner")

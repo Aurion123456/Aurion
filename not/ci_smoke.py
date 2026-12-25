@@ -10,7 +10,7 @@ Default mode runs without Roblox or network access:
   - send_script.py wire protocol roundtrip against a local mock listener
 
 Optional --live mode sends not/local_smoke.lua through the module's legacy
-port 6969 listener to a running Roblox instance and reads the JSON result from
+port 9999 listener to a running Roblox instance and reads the JSON result from
 the Orion workspace.
 """
 

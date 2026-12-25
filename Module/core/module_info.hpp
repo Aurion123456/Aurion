@@ -37,8 +37,8 @@ inline const char* FingerprintHeader = XORSTR_STATIC("Aurion-Fingerprint");
 inline const char* UserIdentifierHeader = XORSTR_STATIC("Aurion-User-Identifier");
 
 // Local services & endpoints
-inline constexpr const char* CommHost = "127.0.0.1";
-inline constexpr const char* CommPort = "6969";
+inline constexpr const char* CommHost = "localhost";
+inline constexpr const char* CommPort = "9999";
 
 // Environment & paths
 inline const char* HiddenGuiName = XORSTR_STATIC("AurionHiddenGui");
