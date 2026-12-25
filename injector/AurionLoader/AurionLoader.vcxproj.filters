@@ -1,0 +1,40 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup>
+    <Filter Include="Loader">
+      <UniqueIdentifier>{D35C1F6A-2C3E-4E7B-9D7A-1F9A8B5C4D21}</UniqueIdentifier>
+    </Filter>
+    <Filter Include="ImGui">
+      <UniqueIdentifier>{A8B1D3E2-5F6C-4A1B-8D2E-7C4F9A6B3E12}</UniqueIdentifier>
+    </Filter>
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="src\app.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="src\config.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="src\injector.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="src\instance_client.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="src\log.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="src\main.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="src\script_io.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="src\text_util.cpp"><Filter>Loader</Filter></ClCompile>
+    <ClCompile Include="..\..\not\third_party\imgui\addons\TextEditor.cpp"><Filter>ImGui</Filter></ClCompile>
+    <ClCompile Include="..\..\not\third_party\imgui\backends\imgui_impl_dx11.cpp"><Filter>ImGui</Filter></ClCompile>
+    <ClCompile Include="..\..\not\third_party\imgui\backends\imgui_impl_win32.cpp"><Filter>ImGui</Filter></ClCompile>
+    <ClCompile Include="..\..\not\third_party\imgui\imgui.cpp"><Filter>ImGui</Filter></ClCompile>
+    <ClCompile Include="..\..\not\third_party\imgui\imgui_draw.cpp"><Filter>ImGui</Filter></ClCompile>
+    <ClCompile Include="..\..\not\third_party\imgui\imgui_tables.cpp"><Filter>ImGui</Filter></ClCompile>
+    <ClCompile Include="..\..\not\third_party\imgui\imgui_widgets.cpp"><Filter>ImGui</Filter></ClCompile>
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\app.hpp"><Filter>Loader</Filter></ClInclude>
+    <ClInclude Include="src\config.hpp"><Filter>Loader</Filter></ClInclude>
+    <ClInclude Include="src\injector.hpp"><Filter>Loader</Filter></ClInclude>
+    <ClInclude Include="src\instance_client.hpp"><Filter>Loader</Filter></ClInclude>
+    <ClInclude Include="src\log.hpp"><Filter>Loader</Filter></ClInclude>
+    <ClInclude Include="src\script_io.hpp"><Filter>Loader</Filter></ClInclude>
+    <ClInclude Include="src\text_util.hpp"><Filter>Loader</Filter></ClInclude>
+  </ItemGroup>
+  <ItemGroup>
+    <None Include="AurionLoader.manifest"><Filter>Loader</Filter></None>
+  </ItemGroup>
+</Project>

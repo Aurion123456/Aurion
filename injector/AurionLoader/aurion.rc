@@ -1,0 +1,8 @@
+1 ICON "assets\\aurion.ico"
+201 RCDATA "assets\\aurion-logo-white.png"
+202 RCDATA "assets\\fonts\\IBMPlexSans-Regular.ttf"
+203 RCDATA "assets\\fonts\\IBMPlexSans-Medium.ttf"
+204 RCDATA "assets\\fonts\\IBMPlexSans-SemiBold.ttf"
+205 RCDATA "assets\\fonts\\IBMPlexMono-Regular.ttf"
+206 RCDATA "assets\\fonts\\IBMPlexMono-SemiBold.ttf"
+207 RCDATA "assets\\fonts\\IBMPlexSans-Bold.ttf"

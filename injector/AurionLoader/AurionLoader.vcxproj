@@ -1,0 +1,145 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <ItemGroup Label="ProjectConfigurations">
+    <ProjectConfiguration Include="Debug|x64">
+      <Configuration>Debug</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+    <ProjectConfiguration Include="Release|x64">
+      <Configuration>Release</Configuration>
+      <Platform>x64</Platform>
+    </ProjectConfiguration>
+  </ItemGroup>
+  <PropertyGroup Label="Globals">
+    <VCProjectVersion>17.0</VCProjectVersion>
+    <Keyword>Win32Proj</Keyword>
+    <ProjectGuid>{C8A17E40-5B2D-4F19-9E77-3A6D1B4C8E02}</ProjectGuid>
+    <RootNamespace>AurionLoader</RootNamespace>
+    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
+    <ProjectName>AurionLoader</ProjectName>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>false</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <WholeProgramOptimization>true</WholeProgramOptimization>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'" Label="Configuration">
+    <ConfigurationType>Application</ConfigurationType>
+    <UseDebugLibraries>true</UseDebugLibraries>
+    <PlatformToolset>v145</PlatformToolset>
+    <CharacterSet>Unicode</CharacterSet>
+  </PropertyGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
+  <ImportGroup Label="ExtensionSettings" />
+  <ImportGroup Label="Shared" />
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <ImportGroup Label="PropertySheets" Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <Import Project="$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props" Condition="exists('$(UserRootDir)\Microsoft.Cpp.$(Platform).user.props')" Label="LocalAppDataPlatform" />
+  </ImportGroup>
+  <PropertyGroup Label="UserMacros" />
+  <PropertyGroup>
+    <TargetName>AurionLoader</TargetName>
+    <TargetExt>.exe</TargetExt>
+    <OutDir>$(ProjectDir)..\..\build\bin\$(Platform)\$(Configuration)\</OutDir>
+    <IntDir>$(ProjectDir)..\..\build\obj\AurionLoader\$(Platform)\$(Configuration)\</IntDir>
+    <ExternalIncludePath>$(ProjectDir)..\..\not\third_party;$(ExternalIncludePath)</ExternalIncludePath>
+  </PropertyGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Release|x64'">
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <RuntimeLibrary>MultiThreaded</RuntimeLibrary>
+      <FunctionLevelLinking>true</FunctionLevelLinking>
+      <IntrinsicFunctions>true</IntrinsicFunctions>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>NDEBUG;WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE;_WIN32_WINNT=0x0A00;WINVER=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EnableUAC>false</EnableUAC>
+      <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalManifestFiles>$(ProjectDir)AurionLoader.manifest</AdditionalManifestFiles>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemDefinitionGroup Condition="'$(Configuration)|$(Platform)'=='Debug|x64'">
+    <ClCompile>
+      <WarningLevel>Level4</WarningLevel>
+      <SDLCheck>true</SDLCheck>
+      <PreprocessorDefinitions>_DEBUG;WIN32_LEAN_AND_MEAN;NOMINMAX;UNICODE;_UNICODE;_WIN32_WINNT=0x0A00;WINVER=0x0A00;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <ConformanceMode>true</ConformanceMode>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <LanguageStandard>stdcpp20</LanguageStandard>
+      <AdditionalIncludeDirectories>$(ProjectDir)src;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
+      <TreatAngleIncludeAsExternal>true</TreatAngleIncludeAsExternal>
+      <AdditionalOptions>/utf-8 %(AdditionalOptions)</AdditionalOptions>
+    </ClCompile>
+    <Link>
+      <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <EnableUAC>false</EnableUAC>
+      <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
+      <AdditionalManifestFiles>$(ProjectDir)AurionLoader.manifest</AdditionalManifestFiles>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClCompile Include="src\config.cpp" />
+    <ClCompile Include="src\install_layout.cpp" />
+    <ClCompile Include="src\injector.cpp" />
+    <ClCompile Include="src\instance_client.cpp" />
+    <ClCompile Include="src\log.cpp" />
+    <ClCompile Include="src\roblox_console.cpp" />
+    <ClCompile Include="src\main.cpp" />
+    <ClCompile Include="src\script_io.cpp" />
+    <ClCompile Include="src\text_util.cpp" />
+    <ClCompile Include="src\aurion\app.cpp" />
+    <ClCompile Include="src\aurion\gfx.cpp" />
+    <ClCompile Include="src\aurion\icons.cpp" />
+    <ClCompile Include="src\aurion\loader.cpp" />
+    <ClCompile Include="src\aurion\localization.cpp" />
+    <ClCompile Include="src\aurion\music.cpp" />
+    <ClCompile Include="src\aurion\payload.cpp" />
+    <ClCompile Include="src\aurion\stylized_cursor.cpp" />
+    <ClCompile Include="src\aurion\ui_home.cpp" />
+    <ClCompile Include="src\aurion\ui_pages.cpp" />
+    <ClCompile Include="src\aurion\ui_settings.cpp" />
+    <ClCompile Include="src\aurion\ui_shell.cpp" />
+    <ClCompile Include="src\aurion\window_anim.cpp" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClInclude Include="src\config.hpp" />
+    <ClInclude Include="src\install_layout.hpp" />
+    <ClInclude Include="src\injector.hpp" />
+    <ClInclude Include="src\instance_client.hpp" />
+    <ClInclude Include="src\log.hpp" />
+    <ClInclude Include="src\roblox_console.hpp" />
+    <ClInclude Include="src\script_io.hpp" />
+    <ClInclude Include="src\text_util.hpp" />
+    <ClInclude Include="src\aurion\app.h" />
+    <ClInclude Include="src\aurion\gfx.h" />
+    <ClInclude Include="src\aurion\icons.h" />
+    <ClInclude Include="src\aurion\localization.hpp" />
+    <ClInclude Include="src\aurion\music.hpp" />
+    <ClInclude Include="src\aurion\payload.hpp" />
+    <ClInclude Include="src\aurion\stylized_cursor.hpp" />
+    <ClInclude Include="src\aurion\theme.h" />
+    <ClInclude Include="src\aurion\window_anim.hpp" />
+    <None Include="AurionLoader.manifest" />
+    <ResourceCompile Include="aurion.rc" />
+  </ItemGroup>
+  <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
+</Project>
