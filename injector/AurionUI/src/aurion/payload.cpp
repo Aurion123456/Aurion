@@ -22,23 +22,22 @@ namespace AurionPayload
 {
 namespace
 {
-// Pinned defaults: catbox (Module.dll) + Discord CDN (decompiler.exe)
-// attachment URLs for the current local builds (size + SHA-256 pins match
-// build\bin\x64\Release\Module.dll and decompiler.exe byte-for-byte).
-// Discord links are signed and expire: when they die, re-upload the same
-// files and update these two URLs (pins unchanged if files are unchanged).
-// Runtime overrides AURION_PAYLOAD_CDN (https base) and AURION_RELEASE_REPO
-// (owner/repo) are tried before these defaults; every candidate still has
-// to match the size + SHA-256 pin.
-constexpr wchar_t kModuleUrl[] = L"https://files.catbox.moe/s10j0f.dll";
-constexpr uint64_t kModuleSize = 25431040;
-constexpr char kModuleSha256[] = "93c739ceb9ccaba7232880b6f93541d3b6966f31f1e508f466d8ab96932caded";
+// Pinned defaults: Aurion GitHub release v1.1.2 assets (Module.dll and
+// decompiler.exe). Size + SHA-256 pins match SHA256SUMS.txt on that
+// release; re-upload the archive and update these pins when the build
+// changes. Runtime overrides AURION_PAYLOAD_CDN (https base) and
+// AURION_RELEASE_REPO (owner/repo, resolved as
+// .../releases/latest/download/<file>) are tried before these defaults;
+// every candidate still has to match the size + SHA-256 pin.
+constexpr wchar_t kModuleUrl[] =
+    L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.2/Module.dll";
+constexpr uint64_t kModuleSize = 25534976;
+constexpr char kModuleSha256[] = "55bd35ff3b70e6010a7e6a642e0e68e134c4ddb058dbf2268ca3de83149d321c";
 
 constexpr wchar_t kDecompilerUrl[] =
-    L"https://cdn.discordapp.com/attachments/1529817601071513642/1585710340744945886/decompiler.exe"
-    L"?ex=6b2ea756&is=6b2d55d6&hm=646cf9be3175574821dbad9c46a0b19605f9cd24822109ce69d2c6dd37b4edf6";
+    L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.2/decompiler.exe";
 constexpr uint64_t kDecompilerSize = 16327168;
-constexpr char kDecompilerSha256[] = "df4c570a1328f2a7da5576c34558d76de407c881bc995a84336eb5a6f5321b21";
+constexpr char kDecompilerSha256[] = "3e425cde8709db1e28fdf7964e4fd8294e4002115f081384d4434e5363533e2a";
 
 // Microsoft Visual C++ Redistributable 2015-2022 (x64): official installer
 // from aka.ms, SHA-256 pinned and Authenticode-verified (Microsoft Corp)
@@ -708,7 +707,7 @@ std::wstring WithoutTrailingSlash(std::wstring value)
 // Ordered download sources for one payload:
 //   1. AURION_PAYLOAD_CDN=<https base>  -> <base>/<file>          (stable host)
 //   2. AURION_RELEASE_REPO=<owner/repo> -> github.com/<repo>/releases/latest/download/<file>
-//   3. the pinned Discord CDN default URL (kModuleUrl / kDecompilerUrl)
+//   3. the pinned GitHub release v1.1.2 URL (kModuleUrl / kDecompilerUrl)
 // Every source goes through DownloadVerified, so whichever answers must still
 // match the size + SHA-256 pin. Duplicates are collapsed.
 std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar_t* pinnedDefaultUrl)
@@ -741,14 +740,16 @@ bool DownloadVerifiedAny(const wchar_t* fileName, const wchar_t* pinnedDefaultUr
                          uint64_t expectedSize, const char* expectedSha256, const ProgressFn& progress,
                          std::vector<uint8_t>& bytes, std::string& error)
 {
-    // Local-only injection: payloads are never downloaded (no CDN/link).
-    // Only files beside the loader exe are staged; see StageAll.
-    (void)PayloadCandidates(fileName, pinnedDefaultUrl);
-    (void)expectedSize;
-    (void)expectedSha256;
-    (void)progress;
-    (void)bytes;
-    error = std::string(label) + ": local-only mode (downloads disabled)";
+    const std::vector<std::wstring> candidates = PayloadCandidates(fileName, pinnedDefaultUrl);
+    std::string lastError;
+    for (const std::wstring& url : candidates)
+    {
+        if (DownloadVerified(url.c_str(), label, expectedSize, expectedSha256, progress, bytes, error))
+            return true;
+        lastError = error;
+        bytes.clear();
+    }
+    error = lastError.empty() ? std::string(label) + ": no download source configured" : lastError;
     return false;
 }
 
@@ -1237,8 +1238,9 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
     std::vector<uint8_t> decompilerBytes;
     bool hasDecompiler = false;
 
-    // Local-only flow: Module.dll beside the loader exe is the only source
-    // (no cache, no CDN/link downloads). Local files skip the pin check.
+    // Source order: a local file beside the loader wins (dev builds, not
+    // pin-checked), then the SHA-verified startup cache, then a download
+    // from the pinned release (the retry of the background prefetch).
     bool moduleReady = false;
     bool localModulePresent = false;
     std::string localModuleDetail;
@@ -1252,7 +1254,22 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
     {
         if (localModulePresent)
             Report(progress, "Ignoring local Module.dll beside loader: " + localModuleDetail);
-        error = "Module.dll: local-only mode - no usable Module.dll beside loader";
+        if (TryReadCachedVerified(CachePathFor(L"Module.dll"), kModuleSize, kModuleSha256, moduleBytes))
+        {
+            moduleReady = true;
+            Report(progress, "Using cached Module.dll (SHA-256 pin matched).");
+        }
+        else if (DownloadVerifiedAny(L"Module.dll", kModuleUrl, "Module.dll", kModuleSize, kModuleSha256, progress,
+                                      moduleBytes, error))
+        {
+            moduleReady = true;
+            Report(progress, "Using downloaded Module.dll (SHA-256 pin matched).");
+        }
+        else
+        {
+            Report(progress, "No usable Module.dll: " + error);
+            error = "Module.dll: no usable local file, cache miss and download failed (" + error + ")";
+        }
     }
     if (!moduleReady)
         return false;
@@ -1267,10 +1284,27 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
     }
     else
     {
-        // Local-only: no cache/download fallback for decompiler.exe either;
-        // it is optional (module decompile still works in-process without it).
+        // Optional payload, same fallback chain as Module.dll; a failure
+        // is non-fatal (in-process decompile still works without it).
         if (localDecompilerPresent)
             Report(progress, "Ignoring local decompiler.exe beside loader: " + localDecompilerDetail);
+        std::string downloadError;
+        if (TryReadCachedVerified(CachePathFor(L"decompiler.exe"), kDecompilerSize, kDecompilerSha256,
+                                   decompilerBytes))
+        {
+            hasDecompiler = true;
+            Report(progress, "Using cached decompiler.exe (SHA-256 pin matched).");
+        }
+        else if (DownloadVerifiedAny(L"decompiler.exe", kDecompilerUrl, "decompiler.exe", kDecompilerSize,
+                                      kDecompilerSha256, progress, decompilerBytes, downloadError))
+        {
+            hasDecompiler = true;
+            Report(progress, "Using downloaded decompiler.exe (SHA-256 pin matched).");
+        }
+        else
+        {
+            Report(progress, "decompiler.exe unavailable (" + downloadError + "); continuing without it.");
+        }
     }
 
     if (!ClearSystemStaging(progress, error))

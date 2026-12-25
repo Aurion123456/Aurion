@@ -681,6 +681,19 @@ void App::RenderExplorerSidebar(Gfx& g) {
             hitIn(robloxRunning ? ActRobloxClose : ActRobloxLaunch, 0, launchSideR);
         }
         y += btnH + gap;
+
+        {
+            const bool installed = RobloxInstalled();
+            RectF robloxR = R(left + padX, y, contentW, btnH);
+            bool hot = hoverIn(robloxR);
+            g.FillRound(robloxR, 7.0f, hot ? Col::ChipHot : Col::Chip);
+            g.StrokeRound(robloxR, 7.0f, Col::GlassLineSoft, 1.0f);
+            Color ic = hot ? Col::Text : Hex(0xC8C8C8);
+            DrawIcon(g, installed ? Icon::Trash : Icon::Download, R(robloxR.left + 11, Cy(robloxR) - 6, 12, 12), ic, 1.5f);
+            g.Text(R(robloxR.left + 30, robloxR.top, contentW - 40, H(robloxR)), installed ? L"Delete Roblox" : L"Download Roblox", 11.5f, hot ? Col::Text : Hex(0xD0D0D0), 500, false, Align::Near, Align::Center);
+            hitIn(installed ? ActRobloxDelete : ActRobloxDownload, 0, robloxR);
+        }
+        y += btnH + gap;
     }
 
     g.PopClip();
