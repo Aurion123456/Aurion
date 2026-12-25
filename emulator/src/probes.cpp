@@ -3673,9 +3673,6 @@ bool arm_thread_dr(DWORD tid, uint64_t target) {
                 ctx.Dr0 = target;
                 ctx.Dr7 = (ctx.Dr7 & ~0xD0001ULL) | 0xD0001ULL;
                 armed = SetThreadContext(h, &ctx) != FALSE;
-            } else {
-
-                armed = true;
             }
         }
         ResumeThread(h);

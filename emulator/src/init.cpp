@@ -35,11 +35,18 @@ uint8_t* peb() {
 }
 
 void unlink_entry(LIST_ENTRY* entry) {
-    if (!entry || !entry->Flink || !entry->Blink) return;
-    entry->Blink->Flink = entry->Flink;
-    entry->Flink->Blink = entry->Blink;
-    entry->Flink = entry;
-    entry->Blink = entry;
+    if (!entry) return;
+    __try {
+        LIST_ENTRY* flink = entry->Flink;
+        LIST_ENTRY* blink = entry->Blink;
+        if (!flink || !blink) return;
+        if (blink->Flink != entry || flink->Blink != entry) return;
+        blink->Flink = flink;
+        flink->Blink = blink;
+        entry->Flink = entry;
+        entry->Blink = entry;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
 }
 
 void scrub_peb() {
@@ -51,13 +58,22 @@ void scrub_peb() {
 }
 
 bool list_has_base(LIST_ENTRY* head, uintptr_t base) {
-    LIST_ENTRY* cur = head->Flink;
-    while (cur && cur != head) {
-        uintptr_t entry_base = *reinterpret_cast<const uintptr_t*>(reinterpret_cast<const uint8_t*>(cur) + 0x30);
-        if (entry_base == base) return true;
-        cur = cur->Flink;
+    if (!head) return false;
+    bool found = false;
+    __try {
+        LIST_ENTRY* cur = head->Flink;
+        for (int iter = 0; cur && cur != head && iter < 4096; ++iter) {
+            uintptr_t entry_base = *reinterpret_cast<const uintptr_t*>(reinterpret_cast<const uint8_t*>(cur) + 0x30);
+            if (entry_base == base) {
+                found = true;
+                break;
+            }
+            cur = cur->Flink;
+        }
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
-    return false;
+    return found;
 }
 
 bool peb_has_module(uintptr_t base) {
@@ -472,7 +488,7 @@ void hide_module(HMODULE module) {
     uintptr_t base = reinterpret_cast<uintptr_t>(module);
     uint32_t hdr_size = 0;
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
-    if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0) {
+    if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0 && dos->e_lfanew < 0x1000) {
         const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
         if (nt->Signature == IMAGE_NT_SIGNATURE) {
             state::set_hidden_module(base, nt->OptionalHeader.SizeOfImage);
@@ -485,16 +501,19 @@ void hide_module(HMODULE module) {
         uint8_t* ldr = *reinterpret_cast<uint8_t* const*>(p + 0x18);
         if (ldr) {
             auto* head = reinterpret_cast<LIST_ENTRY*>(ldr + 0x10);
-            LIST_ENTRY* cur = head->Flink;
-            while (cur && cur != head) {
-                auto* entry_bytes = reinterpret_cast<uint8_t*>(cur);
-                if (*reinterpret_cast<const uintptr_t*>(entry_bytes + 0x30) == base) {
-                    unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes));
-                    unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + 0x10));
-                    unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + 0x20));
-                    break;
+            __try {
+                LIST_ENTRY* cur = head->Flink;
+                for (int iter = 0; cur && cur != head && iter < 4096; ++iter) {
+                    auto* entry_bytes = reinterpret_cast<uint8_t*>(cur);
+                    if (*reinterpret_cast<const uintptr_t*>(entry_bytes + 0x30) == base) {
+                        unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes));
+                        unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + 0x10));
+                        unlink_entry(reinterpret_cast<LIST_ENTRY*>(entry_bytes + 0x20));
+                        break;
+                    }
+                    cur = cur->Flink;
                 }
-                cur = cur->Flink;
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
             }
         }
     }

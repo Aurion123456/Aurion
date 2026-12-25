@@ -434,7 +434,7 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
     if (g.cs_ok.load(std::memory_order_acquire)) {
 
         if (!TryEnterCriticalSection(&g.cs)) {
-            if (g.hdr) ++g.hdr->drop;
+            if (g.hdr) _InterlockedIncrement(reinterpret_cast<volatile long*>(&g.hdr->drop));
             return;
         }
         guard.locked = true;
@@ -452,7 +452,7 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
         return;
     }
     if (is_repeat(g, source, kind, verdict, caller, a0, ms)) {
-        if (g.hdr) ++g.hdr->drop;
+        if (g.hdr) _InterlockedIncrement(reinterpret_cast<volatile long*>(&g.hdr->drop));
         return;
     }
 
