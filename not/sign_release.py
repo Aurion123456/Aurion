@@ -3,7 +3,7 @@
 
 The private key is read from --key-file or the ORION_SIGNING_KEY environment
 variable (PEM text). The matching public key is embedded in
-Module/modul src/core/trust/orion_pubkey.hpp; never commit the private key.
+Module/modul src/orion_pubkey.hpp; never commit the private key.
 """
 
 from __future__ import annotations
@@ -25,12 +25,12 @@ def read_text(path: Path) -> str:
 
 
 def parse_version(root: Path) -> str:
-    match = re.search(r'#define\s+ORION_VERSION\s+"([^"]+)"', read_text(root / "Module" / "modul src" / "core" / "module_info.hpp"))
+    match = re.search(r'#define\s+ORION_VERSION\s+"([^"]+)"', read_text(root / "Module" / "modul src" / "module_info.hpp"))
     return match.group(1) if match else "0.0.0"
 
 
 def parse_watermark(root: Path) -> tuple[str, str, str]:
-    header = read_text(root / "Module" / "modul src" / "core" / "build_watermark.generated.hpp")
+    header = read_text(root / "Module" / "modul src" / "build_watermark.generated.hpp")
     build = re.search(r'BuildId\[\]\s*=\s*"([^"]+)"', header)
     commit = re.search(r'Commit\[\]\s*=\s*"([^"]+)"', header)
     brand = re.search(r'BrandId\[\]\s*=\s*"([^"]+)"', header)

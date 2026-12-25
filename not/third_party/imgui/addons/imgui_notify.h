@@ -9,7 +9,7 @@
 #include <string>
 #include <chrono>
 #include "../imgui.h"
-#include "renderer/ui/blaze_theme.hpp"
+#include "blaze_theme.hpp"
 
 #define NOTIFY_MAX_MSG_LENGTH			4096		// Max message content length
 #define NOTIFY_PADDING_X				20.f		// Bottom-left X padding

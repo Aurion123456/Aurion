@@ -33,9 +33,9 @@ SRC = ROOT / "Module" / "modul src"
 VCXPROJ = ROOT / "Aurion.vcxproj"
 RELEASE_YML = ROOT / ".github" / "workflows" / "release.yml"
 README = ROOT / "README.md"
-MODULE_INFO = SRC / "core" / "module_info.hpp"
-CLIENT_OFFSETS = SRC / "core" / "roblox" / "offsets" / "client.hpp"
-MCP_SERVER = SRC / "core" / "mcp" / "mcp_server.cpp"
+MODULE_INFO = SRC / "module_info.hpp"
+CLIENT_OFFSETS = SRC / "client.hpp"
+MCP_SERVER = SRC / "mcp_server.cpp"
 LOCAL_SMOKE = ROOT / "not" / "local_smoke.lua"
 
 results: list[tuple[bool, str, str]] = []
@@ -210,7 +210,7 @@ def static_checks() -> None:
         "missing: " + ", ".join(missing_tools),
     )
 
-    diagnostics_dir = SRC / "core" / "diagnostics"
+    diagnostics_dir = SRC
     crash_text = read_text(diagnostics_dir / "crash_handler.cpp")
     check(
         "crash handler writes version and active offset header",
@@ -232,10 +232,10 @@ def static_checks() -> None:
     )
     event_sources = {
         "Loaded": read_text(SRC / "entry.cpp"),
-        "GameInit": read_text(SRC / "core" / "scheduler" / "scheduler.cpp"),
-        "Reset": read_text(SRC / "core" / "scheduler" / "scheduler.cpp"),
+        "GameInit": read_text(SRC / "scheduler.cpp"),
+        "Reset": read_text(SRC / "scheduler.cpp"),
         "MCP start": read_text(MCP_SERVER),
-        "Update": read_text(SRC / "core" / "updater" / "updater.cpp"),
+        "Update": read_text(SRC / "updater.cpp"),
     }
     missing_events = [name for name, text in event_sources.items() if f'EventLog::Emit("{name}"' not in text]
     check(
@@ -243,7 +243,7 @@ def static_checks() -> None:
         not missing_events,
         "missing EventLog::Emit: " + ", ".join(missing_events),
     )
-    ui_text = read_text(SRC / "renderer" / "ui" / "ui.cpp")
+    ui_text = read_text(SRC / "ui.cpp")
     check(
         "Output viewer filters by level and source",
         "##log_level" in ui_text and "##log_source" in ui_text and "matches_log_filter" in ui_text,
@@ -255,10 +255,10 @@ def static_checks() -> None:
         "ui.cpp should export filtered output to a .log file",
     )
 
-    scripts_dir = SRC / "core" / "embed" / "scripts"
+    scripts_dir = SRC
     embedded_scripts_text = "\n".join(read_text(path) for path in sorted(scripts_dir.glob("*.lua")))
-    execution_text = read_text(SRC / "core" / "execution" / "execution.cpp")
-    misc_text = read_text(SRC / "client" / "env" / "libs" / "misc" / "misc.cpp")
+    execution_text = read_text(SRC / "execution.cpp")
+    misc_text = read_text(SRC / "misc.cpp")
     check(
         "Lua surface exposes getperf with timing/memory fields",
         "LuaGetPerf" in execution_text
@@ -272,7 +272,7 @@ def static_checks() -> None:
         "execution.cpp/misc.cpp should instrument and expose getperf()/getperf_history()",
     )
     manifest_text = read_text(MCP_SERVER) + "\n" + embedded_scripts_text
-    misc_text = read_text(SRC / "client" / "env" / "libs" / "misc" / "misc.cpp")
+    misc_text = read_text(SRC / "misc.cpp")
     check(
         "API manifest includes signatures and descriptions",
         "function_details" in manifest_text
@@ -301,7 +301,7 @@ def static_checks() -> None:
         "metadata should cover crypt/cache/debug/Regex/http/oth/raknet/bit members",
     )
     generator_text = read_text(ROOT / "not" / "gen_build_watermark.py")
-    identity_text = read_text(SRC / "core" / "trust" / "build_identity.cpp")
+    identity_text = read_text(SRC / "build_identity.cpp")
     entry_text = read_text(SRC / "entry.cpp")
     check(
         "build watermark generator and identity layer are wired",
@@ -328,31 +328,31 @@ def static_checks() -> None:
         and "executor = build" in manifest_text,
         "identifyexecutor/getexecutorversion/getbuildinfo, health and MCP metadata should carry build identity",
     )
-    signature_text = read_text(SRC / "core" / "trust" / "signature.cpp")
-    pubkey_text = read_text(SRC / "core" / "trust" / "orion_pubkey.hpp")
+    signature_text = read_text(SRC / "signature.cpp")
+    pubkey_text = read_text(SRC / "orion_pubkey.hpp")
     sign_tool_text = read_text(ROOT / "not" / "sign_release.py")
-    updater_text = read_text(SRC / "core" / "updater" / "updater.cpp")
+    updater_text = read_text(SRC / "updater.cpp")
     workflow_text = read_text(ROOT / ".github" / "workflows" / "release.yml")
     check(
         "watermark anchors are scattered across consumers",
         "GroupChecksum" in generator_text
-        and "OrionWatermark::GroupChecksum" in read_text(SRC / "core" / "trust" / "build_identity.hpp")
+        and "OrionWatermark::GroupChecksum" in read_text(SRC / "build_identity.hpp")
         and "Anchors::Entry" in entry_text
         and "Anchors::Protocol" in manifest_text
         and "Anchors::Lua" in misc_text
         and "Anchors::Updater" in updater_text
         and "Anchors::Signature" in signature_text
-        and "Anchors::Execution" in read_text(SRC / "core" / "execution" / "execution.cpp")
+        and "Anchors::Execution" in read_text(SRC / "execution.cpp")
         and "protocol_salt" in manifest_text
         and "protocol_salt" in misc_text
         and '"brand_id"' in sign_tool_text
         and "brand mismatch" in signature_text,
         "each consumer must validate its own watermark slices and derive runtime metadata",
     )
-    embed_scripts_text = read_text(SRC / "core" / "embed" / "embedded_scripts.cpp")
-    fs_text = read_text(SRC / "client" / "env" / "libs" / "filesystem" / "filesystem.cpp")
-    env_text = read_text(SRC / "client" / "env" / "env.cpp")
-    actor_text = read_text(SRC / "client" / "env" / "libs" / "actor" / "actor.cpp")
+    embed_scripts_text = read_text(SRC / "embedded_scripts.cpp")
+    fs_text = read_text(SRC / "filesystem.cpp")
+    env_text = read_text(SRC / "env.cpp")
+    actor_text = read_text(SRC / "actor.cpp")
     raw_lua_files = [
         str(path.relative_to(ROOT))
         for path in SRC.rglob("*")
@@ -381,7 +381,7 @@ def static_checks() -> None:
         "all raw Lua literals should move to scripts/*.lua and decrypt from watermark blobs; left: "
         + ", ".join(raw_lua_files),
     )
-    pe_marker_text = read_text(SRC / "core" / "trust" / "pe_marker.cpp")
+    pe_marker_text = read_text(SRC / "pe_marker.cpp")
     verify_tool_text = read_text(ROOT / "not" / "verify_release.py")
     check(
         "PE watermark section and public verifier are present",
@@ -414,8 +414,8 @@ def static_checks() -> None:
         and "mbedcrypto.lib" in read_text(ROOT / "not" / "third_party" / "third_party.props"),
         "startup and updater should verify release signatures with embedded public key",
     )
-    serializer_text = read_text(SRC / "client" / "env" / "libs" / "misc" / "rbxl_serializer.inl")
-    config_text = read_text(SRC / "core" / "saveinstance_config.hpp")
+    serializer_text = read_text(SRC / "rbxl_serializer.inl")
+    config_text = read_text(SRC / "saveinstance_config.hpp")
     check(
         "saveinstance supports explicit rbxl/rbxmx format",
         "outputFormat" in misc_text
@@ -438,13 +438,13 @@ def static_checks() -> None:
         and "g_saveActive" in misc_text,
         "serializer should persist and restore root-level checkpoints with a stable key",
     )
-    execution_text = read_text(SRC / "core" / "execution" / "execution.cpp")
+    execution_text = read_text(SRC / "execution.cpp")
     check(
         "getperf cleans up completed and failed runs",
         "xpcall" in execution_text + "\n" + embedded_scripts_text
         and "DiscardPendingCompile" in execution_text
         and "ResetPerfState" in execution_text
-        and "ResetPerfState" in read_text(SRC / "core" / "scheduler" / "scheduler.cpp"),
+        and "ResetPerfState" in read_text(SRC / "scheduler.cpp"),
         "perf wrapper should end on error and reset state cleanly",
     )
 
