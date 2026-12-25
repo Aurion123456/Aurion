@@ -2,8 +2,6 @@
   <img src="assets/logo-mark.png" width="140" alt="Aurion logo">
 </p>
 
-<h1 align="center">Aurion Module</h1>
-
 <p align="center">
   Native Luau execution environment, scripting API, overlay UI and diagnostics
   server for the Aurion executor. Ships as <code>Module.dll</code> plus the
