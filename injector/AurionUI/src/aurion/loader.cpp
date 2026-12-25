@@ -33,6 +33,9 @@
 namespace {
 
 constexpr const wchar_t* kLoaderVersion = L"1.1.0";
+constexpr const wchar_t* kUpdateSiteUrl = L"https://getaurion.pages.dev/";
+constexpr const wchar_t* kUpdateSiteDownloadPage = L"https://getaurion.pages.dev/#download";
+constexpr DWORD kUpdateCheckIntervalMs = 6u * 3600u * 1000u;
 constexpr DWORD kRefreshIntervalMs = 1500;
 constexpr DWORD kConsolePollIntervalMs = 250;
 constexpr size_t kMaxScriptBytes = 64u * 1024u * 1024u;
@@ -1175,6 +1178,24 @@ void App::PollLoader() {
         AurionMusic::Refresh(IsOn(L"musicEnable"), Num(L"musicVolume"), IsOn(L"musicFocus"),
                              GetForegroundWindow() == hwnd);
     }
+    if (now >= nextUpdateCheckTick) {
+        nextUpdateCheckTick = now + kUpdateCheckIntervalMs;
+        KickUpdateCheckWorker();
+    }
+    if (shared->updateAvailable.load(std::memory_order_acquire) && !updateToastShown) {
+        std::wstring ver;
+        {
+            std::lock_guard<std::mutex> lock(shared->updateMutex);
+            ver = shared->updateVersion;
+        }
+        updateToastShown = true;
+        if (!ver.empty() && ver != updateDismissedVersion) {
+            Toast(L"New Aurion version v" + ver + L" available — click the title bar pill to download");
+            shared->log.add(LogLevel::Success,
+                            "Update available: Aurion v" + Narrow(ver) + " (getaurion.pages.dev)");
+        }
+        changed = true;
+    }
     if (now >= nextRefreshTick) {
         const std::vector<RobloxProcess> oldProcesses = processes;
         const std::vector<InstanceRecord> oldInstances = instances;
@@ -1370,6 +1391,102 @@ void App::ApplyProcessSnapshot(std::vector<RobloxProcess> fresh, std::wstring ro
     }
     if (selectedPid == 0 && !processes.empty()) selectedPid = processes.front().pid;
     if (shared) shared->robloxInstalled.store(!robloxExe.empty());
+}
+
+namespace {
+
+bool ParseVersionAt(const std::string& text, size_t pos, std::array<int, 3>& out) {
+    size_t i = pos;
+    for (int part = 0; part < 3; ++part) {
+        if (i >= text.size() || !std::isdigit(static_cast<unsigned char>(text[i])))
+            return false;
+        int value = 0;
+        while (i < text.size() && std::isdigit(static_cast<unsigned char>(text[i]))) {
+            value = value * 10 + (text[i] - '0');
+            ++i;
+        }
+        out[static_cast<size_t>(part)] = value;
+        if (part < 2) {
+            if (i >= text.size() || text[i] != '.')
+                return false;
+            ++i;
+        }
+    }
+    return true;
+}
+
+bool FindVersionAfter(const std::string& body, const char* marker, std::array<int, 3>& out) {
+    const size_t m = body.find(marker);
+    if (m == std::string::npos)
+        return false;
+    const size_t digit = body.find_first_of("0123456789", m);
+    if (digit == std::string::npos)
+        return false;
+    return ParseVersionAt(body, digit, out);
+}
+
+bool FindSiteVersion(const std::string& body, std::array<int, 3>& out) {
+    return FindVersionAfter(body, "hc-ver", out) ||
+           FindVersionAfter(body, "What's new in v", out) ||
+           FindVersionAfter(body, "Latest release", out) ||
+           FindVersionAfter(body, "Aurion v", out);
+}
+
+std::wstring FindSiteDownloadUrl(const std::string& body) {
+    const size_t m = body.find("downloadUrl:");
+    if (m == std::string::npos)
+        return {};
+    const size_t open = body.find('"', m);
+    if (open == std::string::npos)
+        return {};
+    const size_t close = body.find('"', open + 1);
+    if (close == std::string::npos)
+        return {};
+    const std::string url = body.substr(open + 1, close - open - 1);
+    if (url.rfind("https://", 0) != 0)
+        return {};
+    return Widen(url);
+}
+
+} // namespace
+
+void App::KickUpdateCheckWorker() {
+    if (!shared || shared->updateCheckRunning.exchange(true, std::memory_order_acq_rel))
+        return;
+    std::shared_ptr<LoaderShared> state = shared;
+    try {
+        std::thread([state]() {
+            struct RunningGuard {
+                std::shared_ptr<LoaderShared> state;
+                ~RunningGuard() { state->updateCheckRunning.store(false, std::memory_order_release); }
+            } guard{state};
+
+            std::string body;
+            std::string error;
+            if (!HttpGetTextHttps(kUpdateSiteUrl, body, error))
+                return;
+            std::array<int, 3> site{};
+            if (!FindSiteVersion(body, site))
+                return;
+            std::array<int, 3> current{};
+            if (!ParseVersionAt(Narrow(kLoaderVersion), 0, current))
+                return;
+            if (!(site > current))
+                return;
+
+            const std::wstring version = std::to_wstring(site[0]) + L"." + std::to_wstring(site[1]) + L"." +
+                                         std::to_wstring(site[2]);
+            std::wstring url = FindSiteDownloadUrl(body);
+            if (url.empty())
+                url = kUpdateSiteDownloadPage;
+            std::lock_guard<std::mutex> lock(state->updateMutex);
+            state->updateVersion = version;
+            state->updateUrl = url;
+            state->updateAvailable.store(true, std::memory_order_release);
+        }).detach();
+    } catch (...) {
+        shared->updateCheckRunning.store(false, std::memory_order_release);
+    }
 }
 
 void App::KickRefreshWorker() {

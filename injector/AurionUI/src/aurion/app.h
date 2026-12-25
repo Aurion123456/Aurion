@@ -50,7 +50,7 @@ enum Act {
     ActInstanceMenu, ActConsoleSearch, ActAutoToggle,
     ActConfirmCancel, ActConfirmDiscard, ActConfirmSave, ActStartupOk, ActStartupJoin, ActStartupCopy,
     ActExcludeAv, ActExplorerFile, ActExplorerFolder,
-    ActWinPortrait, ActWinLandscape
+    ActWinPortrait, ActWinLandscape, ActUpdateDownload
 };
 
 struct Hit {
@@ -366,6 +366,12 @@ struct App {
         std::vector<InstanceRecord> refreshedInstances;
         std::wstring refreshedRobloxExe;
         bool refreshReady = false;
+
+        std::atomic<bool> updateCheckRunning{false};
+        std::atomic<bool> updateAvailable{false};
+        std::mutex updateMutex;
+        std::wstring updateVersion;
+        std::wstring updateUrl;
     };
     std::shared_ptr<LoaderShared> shared;
     LoaderConfig config;
@@ -378,6 +384,9 @@ struct App {
     uint64_t pendingSelectUntil = 0;
     bool targetAll = false;
     uint64_t nextRefreshTick = 0;
+    uint64_t nextUpdateCheckTick = 0;
+    bool updateToastShown = false;
+    std::wstring updateDismissedVersion;
     RobloxConsoleTailer robloxConsole;
     uint64_t nextConsolePollTick = 0;
     std::shared_ptr<const std::vector<LogEntry>> logView;
@@ -439,6 +448,7 @@ struct App {
     void RefreshProcesses();
     void RefreshInstances();
     void KickRefreshWorker();
+    void KickUpdateCheckWorker();
     bool ApplyRefreshResults();
     void ApplyProcessSnapshot(std::vector<RobloxProcess> fresh, std::wstring robloxExe);
     void ApplyInstanceSnapshot(std::vector<InstanceRecord> fresh);

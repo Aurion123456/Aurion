@@ -248,6 +248,24 @@ void App::RenderTitleBar(Gfx& g) {
     g.Text(R(42, 0, 180, h), L"Aurion V1", 12.0f, Col::Text, 600, false, Align::Near, Align::Center);
     g.Text(R(42 + g.MeasureW(L"Aurion V1", 12.0f, 600, false) + 10, 0, 120, h), L"Loader", 11.0f, Hex(0x6A6A6A), 500, false, Align::Near, Align::Center);
 
+    if (shared && shared->updateAvailable.load(std::memory_order_acquire)) {
+        std::wstring ver;
+        {
+            std::lock_guard<std::mutex> lock(shared->updateMutex);
+            ver = shared->updateVersion;
+        }
+        if (!ver.empty() && ver != updateDismissedVersion) {
+            const std::wstring label = L"v" + ver + L" available";
+            const float tw = g.MeasureW(label.c_str(), 11.0f, 600, false);
+            const float px = 42 + g.MeasureW(L"Aurion V1", 12.0f, 600, false) + 10 + g.MeasureW(L"Loader", 11.0f, 500, false) + 20;
+            RectF pr = R(px, (h - 22) * 0.5f, tw + 20, 22);
+            const bool hot = Hover(pr);
+            g.FillRound(pr, 11.0f, hot ? Col::Accent : Alpha(Col::Accent, 0.82f));
+            g.Text(pr, label.c_str(), 11.0f, Col::AccentFg, 600, false, Align::Center, Align::Center);
+            AddHit(ActUpdateDownload, 0, pr);
+        }
+    }
+
 
     float cw = 46.0f;
     RectF rClose = R(winW - cw, 0, cw, h);

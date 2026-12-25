@@ -1122,6 +1122,19 @@ void App::Do(int action, int arg) {
     case ActWinMin: if (hwnd) PostMessageW(hwnd, WM_SYSCOMMAND, SC_MINIMIZE, 0); return;
     case ActWinMax: if (hwnd) ShowWindow(hwnd, IsZoomed(hwnd) ? SW_RESTORE : SW_MAXIMIZE); return;
     case ActWinClose: if (hwnd) PostMessage(hwnd, WM_CLOSE, 0, 0); return;
+    case ActUpdateDownload: {
+        std::wstring url;
+        {
+            std::lock_guard<std::mutex> lock(shared->updateMutex);
+            url = shared->updateUrl;
+            updateDismissedVersion = shared->updateVersion;
+        }
+        if (url.empty())
+            url = L"https://getaurion.pages.dev/#download";
+        ShellExecuteW(nullptr, L"open", url.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+        Invalidate();
+        return;
+    }
     case ActWinPortrait: ResizeWindowDip(1080.0f, 1680.0f); ClosePopups(); break;
     case ActWinLandscape: ResizeWindowDip(1520.0f, 1020.0f); ClosePopups(); break;
     case ActNavEditor: GoPage(Page::Editor); return;
