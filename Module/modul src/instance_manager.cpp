@@ -55,7 +55,7 @@ constexpr DWORD kServerWaitTimeoutMs = 10000;
 constexpr DWORD kClientConnectTimeoutMs = 2500;
 constexpr DWORD kClientIoTimeoutMs = 14000;
 constexpr DWORD kClientSendTimeoutMs = 5000;
-constexpr DWORD kRegistryRefreshMs = 400;
+constexpr DWORD kRegistryRefreshMs = 1000;
 constexpr size_t kBatchRetention = 32;
 constexpr size_t kMaxRecentRequests = 256;
 constexpr int kMaxConcurrentConnections = 64;
@@ -93,6 +93,17 @@ struct ManagerState
     std::mutex recentMutex;
     std::unordered_map<uint64_t, CachedResponse> recent;
     std::deque<uint64_t> recentOrder;
+
+    // Parsed registrations keyed by file path, validated against the
+    // file's (write-time, size) stamp so the 1s watcher only re-reads and
+    // re-parses files that actually changed. Watcher-thread only.
+    struct CachedRegistration
+    {
+        uint64_t writeTime = 0;
+        uint64_t size = 0;
+        Instances::InstanceInfo info;
+    };
+    std::unordered_map<std::wstring, CachedRegistration> registrationCache;
 };
 
 std::atomic<bool> g_initialized{false};
@@ -375,6 +386,19 @@ bool IsFileOlderThanMs(const std::filesystem::path& path, uint64_t ageMs)
     return now.QuadPart - writeTime.QuadPart > ageMs * 10000ull;
 }
 
+bool RegistrationFileStamp(const std::filesystem::path& path, uint64_t& writeTime, uint64_t& size)
+{
+    WIN32_FILE_ATTRIBUTE_DATA data{};
+    if (!GetFileAttributesExW(path.c_str(), GetFileExInfoStandard, &data))
+        return false;
+    ULARGE_INTEGER stamp{};
+    stamp.LowPart = data.ftLastWriteTime.dwLowDateTime;
+    stamp.HighPart = data.ftLastWriteTime.dwHighDateTime;
+    writeTime = stamp.QuadPart;
+    size = (static_cast<uint64_t>(data.nFileSizeHigh) << 32) | data.nFileSizeLow;
+    return true;
+}
+
 bool ReadRegistrationFile(const std::filesystem::path& path, Instances::InstanceInfo& out)
 {
     std::string content;
@@ -465,16 +489,34 @@ void RefreshSnapshot(ManagerState& state)
 
     std::vector<Instances::InstanceInfo> live;
     live.reserve(files.size() + 1);
+    std::unordered_set<std::wstring> presentPaths;
+    presentPaths.reserve(files.size());
     for (const auto& path : files)
     {
+        const std::wstring key = path.wstring();
+        presentPaths.insert(key);
         Instances::InstanceInfo info;
-        if (!ReadRegistrationFile(path, info))
+        uint64_t stampTime = 0;
+        uint64_t stampSize = 0;
+        const bool stamped = RegistrationFileStamp(path, stampTime, stampSize);
+        const auto cached = stamped ? state.registrationCache.find(key) : state.registrationCache.end();
+        if (cached != state.registrationCache.end() && cached->second.writeTime == stampTime &&
+            cached->second.size == stampSize)
         {
+            info = cached->second.info;
+        }
+        else if (!ReadRegistrationFile(path, info))
+        {
+            state.registrationCache.erase(key);
             if (path == state.selfPath)
                 WriteRegistration(state);
             else if (IsFileOlderThanMs(path, 5000))
                 DeleteFileW(path.c_str());
             continue;
+        }
+        else if (stamped)
+        {
+            state.registrationCache[key] = ManagerState::CachedRegistration{stampTime, stampSize, info};
         }
         if (!IsProcessAlive(info.pid, info.processStart))
         {
@@ -484,6 +526,8 @@ void RefreshSnapshot(ManagerState& state)
         }
         live.push_back(std::move(info));
     }
+    for (auto it = state.registrationCache.begin(); it != state.registrationCache.end();)
+        it = presentPaths.count(it->first) != 0 ? std::next(it) : state.registrationCache.erase(it);
 
     bool foundSelf = false;
     for (auto& info : live)
@@ -1633,6 +1677,21 @@ bool GetLatestBatch(DispatchBatch& out)
         return false;
     out = *state.batches.back();
     return true;
+}
+
+bool GetBatchById(uint64_t batchId, DispatchBatch& out)
+{
+    ManagerState& state = *State();
+    std::lock_guard<std::mutex> lock(state.mutex);
+    for (auto it = state.batches.rbegin(); it != state.batches.rend(); ++it)
+    {
+        if ((*it)->batchId == batchId)
+        {
+            out = **it;
+            return true;
+        }
+    }
+    return false;
 }
 
 size_t BatchCount()

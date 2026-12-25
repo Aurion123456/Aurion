@@ -73,6 +73,10 @@ struct State
     bool text_dirty = false;
     int cursor_line = 1;
     int cursor_col = 1;
+    int editor_version = 0;             // newest version confirmed in text (post or fetch)
+    int poll_seen_version = 0;          // newest version the poll has observed
+    ULONGLONG poll_seen_tick_ms = 0;    // tick when poll_seen_version last changed
+    ULONGLONG last_text_post_ms = 0;    // tick of the last 'text' postMessage
 };
 
 State& S()
@@ -95,7 +99,7 @@ html,body{margin:0;height:100%;background:transparent;overflow:hidden}
 <script src="https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.39.0/min/vs/loader.min.js"></script>
 </head><body><div id="c" style="width:100%;height:100%"></div>
 <script>
-var suppress=false, timer=null;
+var suppress=false, timer=null, version=0;
 function post(o){ if(window.chrome&&chrome.webview) chrome.webview.postMessage(JSON.stringify(o)); }
 require.config({paths:{vs:'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.39.0/min/vs'}});
 require(['vs/editor/editor.main'], function(){
@@ -111,13 +115,15 @@ require(['vs/editor/editor.main'], function(){
     fontFamily:'Cascadia Mono, Consolas, monospace', fontSize:15, lineHeight:22, scrollBeyondLastLine:false,
     renderLineHighlight:'all', padding:{top:8,bottom:8}, tabSize:4, insertSpaces:true
   });
-  window.orionSetCode = function(v){ if(ed.getValue()!==v){ suppress=true; ed.setValue(v); suppress=false; } };
+  window.orionSetCode = function(v){ if(ed.getValue()!==v){ suppress=true; ed.setValue(v); suppress=false; version++; } };
   window.orionSetTheme = function(t){ try { monaco.editor.defineTheme('orion', t); monaco.editor.setTheme('orion'); } catch (e) {} };
   window.orionGetCode = function(){ return ed.getValue(); };
+  window.orionGetVersion = function(){ return version; };
   window.orionGetCursor = function(){ var p=ed.getPosition(); return {line:p?p.lineNumber:1,col:p?p.column:1}; };
-  function flushText(){ clearTimeout(timer); post({type:'text', value:ed.getValue()}); }
+  function flushText(){ clearTimeout(timer); post({type:'text', value:ed.getValue(), version:version}); }
   ed.onDidChangeModelContent(function(){
     if(suppress) return;
+    version++;
     clearTimeout(timer);
     timer=setTimeout(flushText, 40);
   });
@@ -207,10 +213,15 @@ void poll_editor_state(ICoreWebView2* webview)
 {
     if (!webview)
         return;
-    const wchar_t* js = L"({ready:!!window.orionGetCode,code:window.orionGetCode?window.orionGetCode():null,"
+    // Poll only the cheap version/cursor snapshot. The full editor text is
+    // fetched only when the version moved but no text post has confirmed it
+    // within 100ms (a host push via orionSetCode bumps the version while
+    // suppressing the in-page post, so no post follows it). User typing is
+    // already covered by the debounced 'text' postMessage.
+    const wchar_t* js = L"({ready:!!window.orionGetCode,version:window.orionGetVersion?window.orionGetVersion():-1,"
                         L"cursor:window.orionGetCursor?window.orionGetCursor():null})";
     webview->ExecuteScript(js, new ScriptHandler(
-                                   [](HRESULT hr, LPCWSTR result)
+                                   [webview](HRESULT hr, LPCWSTR result)
                                    {
                                        if (FAILED(hr) || !result)
                                            return;
@@ -225,15 +236,49 @@ void poll_editor_state(ICoreWebView2* webview)
                                                s.ready.store(true);
                                                LOGF("Monaco", "editor ready (poll)");
                                            }
-                                           if (msg.contains("code") && !msg["code"].is_null())
+                                           int fetchVersion = -1;
+                                           if (msg.contains("version") && !msg["version"].is_null())
                                            {
-                                               const std::string code = msg.value("code", "");
+                                               const int v = msg.value("version", 0);
+                                               const ULONGLONG nowTick = GetTickCount64();
                                                std::lock_guard<std::mutex> lock(s.mutex);
-                                               if (code != s.text)
+                                               if (v != s.poll_seen_version)
                                                {
-                                                   s.text = code;
-                                                   s.text_dirty = true;
+                                                   s.poll_seen_version = v;
+                                                   s.poll_seen_tick_ms = nowTick;
                                                }
+                                               else if (v > s.editor_version &&
+                                                        nowTick - s.last_text_post_ms > 100 &&
+                                                        nowTick - s.poll_seen_tick_ms > 100)
+                                               {
+                                                   fetchVersion = v;
+                                               }
+                                           }
+                                           if (fetchVersion >= 0 && webview)
+                                           {
+                                               webview->ExecuteScript(L"window.orionGetCode()", new ScriptHandler([fetchVersion](HRESULT fetchHr, LPCWSTR fetchResult) {
+                                                   if (FAILED(fetchHr) || !fetchResult)
+                                                       return;
+                                                   try
+                                                   {
+                                                       const auto parsed = nlohmann::json::parse(narrow(fetchResult));
+                                                       if (!parsed.is_string())
+                                                           return;
+                                                       const std::string code = parsed.get<std::string>();
+                                                       State& st = S();
+                                                       std::lock_guard<std::mutex> lock(st.mutex);
+                                                       if (code != st.text)
+                                                       {
+                                                           st.text = code;
+                                                           st.text_dirty = true;
+                                                       }
+                                                       if (fetchVersion > st.editor_version)
+                                                           st.editor_version = fetchVersion;
+                                                   }
+                                                   catch (...)
+                                                   {
+                                                   }
+                                               }));
                                            }
                                            if (msg.contains("cursor") && !msg["cursor"].is_null())
                                            {
@@ -728,6 +773,10 @@ void on_web_message(ICoreWebView2WebMessageReceivedEventArgs* args)
             std::lock_guard<std::mutex> lock(s.mutex);
             s.text = msg.value("value", "");
             s.text_dirty = true;
+            const int v = msg.value("version", 0);
+            if (v > s.editor_version)
+                s.editor_version = v;
+            s.last_text_post_ms = GetTickCount64();
         }
         else if (type == "cursor")
         {

@@ -106,6 +106,7 @@ uint64_t DispatchScriptToTargets(const std::string& script, const std::vector<st
 // Thread-safe snapshots for the renderer. Batches are returned oldest first.
 std::vector<DispatchBatch> GetBatches();
 bool GetLatestBatch(DispatchBatch& Out);
+bool GetBatchById(uint64_t BatchId, DispatchBatch& Out);
 size_t BatchCount();
 // Copies one batch by distance from the newest batch (0 = latest).
 bool GetBatchFromLatest(size_t OffsetFromLatest, DispatchBatch& Out);

@@ -1511,7 +1511,10 @@ void task_scheduler::TeleportHandler()
                 break;
             }
 
-            Sleep(10);
+            // 10Hz is plenty to notice a DataModel change/leave (the
+            // checks above are two pointer derefs); 100Hz here only added
+            // permanent wakeups on this thread for the whole session.
+            Sleep(100);
         }
     }
 }

@@ -439,16 +439,9 @@ json BatchJson(const Instances::DispatchBatch& batch)
 
 bool FindBatch(uint64_t batchId, Instances::DispatchBatch& out)
 {
-    const auto batches = Instances::GetBatches();
-    for (auto it = batches.rbegin(); it != batches.rend(); ++it)
-    {
-        if (it->batchId == batchId)
-        {
-            out = *it;
-            return true;
-        }
-    }
-    return false;
+    // Targeted lookup under the state lock: copies only the matching
+    // batch instead of deep-copying every retained batch on each poll.
+    return Instances::GetBatchById(batchId, out);
 }
 
 bool NativeExecuteOnInstances(const json& args, std::string& text)

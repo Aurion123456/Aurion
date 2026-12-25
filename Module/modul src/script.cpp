@@ -37,6 +37,7 @@
 
 #include <atomic>
 #include <chrono>
+#include <condition_variable>
 #include <cmath>
 #include <cstdlib>
 #include <cstring>
@@ -1145,6 +1146,7 @@ std::vector<GCObject*> CollectGCObjectsOfType(lua_State* L, int targetType)
 // (150ms, capped at 1s of continuous pause); a watchdog thread restores the
 // saved threshold when the grace expires.
 static std::mutex gcPauseMutex;
+static std::condition_variable gcPauseCv;
 static bool gcPauseActive = false;
 static bool gcPauseSnapshotDone = false;
 static size_t gcPauseSavedThreshold = 0;
@@ -1157,23 +1159,29 @@ static std::atomic<bool> gcWatchdogRunning{false};
 static void gcPauseWatchdog()
 {
     gcWatchdogRunning.store(true);
+    // Sleep on the condition variable instead of polling every 2ms: idle
+    // indefinitely until gcPauseBegin signals, otherwise until the current
+    // grace deadline (recomputed whenever gcPauseExtend moves it).
+    std::unique_lock<std::mutex> lock(gcPauseMutex);
     for (;;)
     {
-        std::this_thread::sleep_for(std::chrono::milliseconds(2));
-        std::lock_guard<std::mutex> lock(gcPauseMutex);
         if (!gcPauseActive || !gcPauseGlobal)
+        {
+            gcPauseCv.wait(lock, [] { return gcPauseActive && gcPauseGlobal; });
             continue;
-        const auto now = std::chrono::steady_clock::now();
-        const bool expired = (gcPauseSnapshotDone && now >= gcPauseDeadline) ||
-                             (!gcPauseSnapshotDone && now >= gcPauseStart + std::chrono::milliseconds(2000));
-        if (expired)
+        }
+        const auto deadline = gcPauseSnapshotDone ? gcPauseDeadline
+                                                  : gcPauseStart + std::chrono::milliseconds(2000);
+        if (std::chrono::steady_clock::now() >= deadline)
         {
             if (gcPauseGlobal->GCthreshold == SIZE_MAX)
                 gcPauseGlobal->GCthreshold = gcPauseSavedThreshold;
             gcPauseActive = false;
             gcPauseSnapshotDone = false;
             gcPauseGlobal = nullptr;
+            continue;
         }
+        gcPauseCv.wait_until(lock, deadline);
     }
 }
 
@@ -1196,6 +1204,7 @@ static void gcPauseBegin(global_State* g)
     gcPauseGlobal = g;
     gcPauseSnapshotDone = false;
     g->GCthreshold = SIZE_MAX;
+    gcPauseCv.notify_one();
 }
 
 static void gcPauseExtend()
@@ -1219,6 +1228,7 @@ static void gcPauseExtend()
         deadline = cap;
     gcPauseDeadline = deadline;
     gcPauseSnapshotDone = true;
+    gcPauseCv.notify_one();
 }
 
 void PushGCObjects(lua_State* L, bool includeTables, bool liveFirst)
