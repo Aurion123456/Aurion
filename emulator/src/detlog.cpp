@@ -1040,9 +1040,9 @@ void configure_console_font(HANDLE con_out) {
         SetConsoleCursorInfo(con_out, &cur);
     }
     const COORD largest = GetLargestConsoleWindowSize(con_out);
-    if (largest.X >= W_WIDTH && largest.Y >= 26) {
+    if (largest.X >= W_WIDTH && largest.Y >= 34) {
         const SHORT cols = static_cast<SHORT>(largest.X >= 104 ? 104 : largest.X);
-        const SHORT rows = static_cast<SHORT>(largest.Y >= 30 ? 28 : largest.Y);
+        const SHORT rows = static_cast<SHORT>(largest.Y >= 34 ? 32 : largest.Y);
         SMALL_RECT tiny{0, 0, 0, 0};
         if (SetConsoleWindowInfo(con_out, TRUE, &tiny)) {
             SetConsoleScreenBufferSize(con_out, COORD{cols, rows});
@@ -1156,7 +1156,7 @@ void render_console(HANDLE con_out, const char* notice) {
             const std::wstring r3 = it(L"raw default", w_hex8(vs.lua_flags[0])) + sep() +
                 it(L"raw actor", w_hex8(vs.lua_flags[1])) + sep() +
                 itb(L"contexts", w_num(vs.active_contexts)) + sep() +
-                itb(L"fixes", valb(vs.fixes_applied ? C_AMBER : C_WHITE, w_num(vs.fixes_applied)));
+                itb(L"fixes", valb(vs.fixes_applied ? C_AMBER : C_GREEN, w_num(vs.fixes_applied)));
             row(r3);
         } else {
             row(std::wstring(C_WHITE) +
@@ -1178,9 +1178,18 @@ void render_console(HANDLE con_out, const char* notice) {
         row(itb(L"module", w_from_utf8(mod_utf8) + L" [" + w_from_utf8(g_mod_status) + L"]") + sep() +
             it(L"err", w_hex8(g_mod_err.load(std::memory_order_acquire))));
         row(itb(L"heat", w_num(det_heat())) + sep() +
-            itb(L"suspicious", valb(st_det.suspicious ? C_AMBER : C_WHITE, w_num(st_det.suspicious))) + sep() +
-            itb(L"confirmed", valb(st_det.confirmed ? C_RED : C_WHITE, w_num(st_det.confirmed))) + sep() +
+            itb(L"suspicious", valb(st_det.suspicious ? C_AMBER : C_GREEN, w_num(st_det.suspicious))) + sep() +
+            itb(L"confirmed", valb(st_det.confirmed ? C_RED : C_GREEN, w_num(st_det.confirmed))) + sep() +
             itb(L"rate_drop", valb(rate_drop ? C_AMBER : C_WHITE, w_num(rate_drop))));
+        {
+            uintptr_t logHandle = 0;
+            uint64_t logBytes = 0;
+            uint32_t logFail = 0, logErr = 0;
+            det_log_state(logHandle, logBytes, logFail, logErr);
+            row(it(L"log", w_hex_ptr(logHandle) + L" " + w_num(logBytes) + L"B fail=" + w_num(logFail)) + sep() +
+                it(L"ring", L"head=" + w_num(g_sink.hdr ? g_sink.hdr->head : 0) + L"/" + w_num(K_CAPACITY) +
+                             L" drop=" + w_num(g_sink.hdr ? g_sink.hdr->drop : 0)));
+        }
     }
     line(L"");
 
@@ -1226,10 +1235,17 @@ void render_console(HANDLE con_out, const char* notice) {
             it(L"thread/stack", w_num(st_det.thread_stack)));
         row(it(L"timing", w_num(st_det.timing_probes)) + sep() + it(L"hwid", w_num(st_det.hwid_reads)) + sep() +
             itb(L"svc_rules", w_num(svc_hits) + L"/" + w_num(profile::RULE_COUNT) + L" (" + w_hex32(svc_mask) + L")") +
-            sep() + it(L"svc_evt", w_num(st_det.svc_events)) + sep() + it(L"blocked", w_num(st_det.self_seen)));
+            sep() + it(L"svc_evt", w_num(st_det.svc_events)) + sep() +
+            itb(L"blocked", valb(st_det.self_seen ? C_AMBER : C_GREEN, w_num(st_det.self_seen))));
         row(itb(L"last", w_from_utf8(source_name(st_det.last_source)) + L"/" + w_from_utf8(kind_name(st_det.last_kind)) +
             L"/" + w_from_utf8(verdict_name(st_det.last_verdict))) + sep() +
             it(L"rva", w_hex_ptr(st_det.last_rva)));
+        {
+            const probes::RawSyscallStats rs = probes::raw_syscall_stats();
+            row(it(L"rawsys", w_num(rs.scans) + L" scans " + w_num(rs.stubs_patched) + L"/" + w_num(rs.stubs_found) + L" patched") + sep() +
+                it(L"regions", w_num(rs.regions_seen)) + sep() +
+                itb(L"dr_armed", w_num(probes::dr_armed_count())));
+        }
     }
     line(L"");
 
