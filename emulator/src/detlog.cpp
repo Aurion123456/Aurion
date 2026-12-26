@@ -212,17 +212,15 @@ bool log_path(const Globals& g, size_t index, wchar_t (&out)[MAX_PATH]) {
     return true;
 }
 
-void rotate_files(Globals& g) {
+void rotate_files(const Globals& g) {
     wchar_t from[MAX_PATH]{};
     wchar_t to[MAX_PATH]{};
     if (log_path(g, K_LOG_FILES - 1, from)) {
-        if (!DeleteFileW(from) && GetLastError() != ERROR_FILE_NOT_FOUND)
-            ++g.write_fail;
+        DeleteFileW(from);
     }
     for (size_t i = K_LOG_FILES - 1; i >= 1; --i) {
         if (log_path(g, i - 1, from) && log_path(g, i, to)) {
-            if (!MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING) && GetLastError() != ERROR_FILE_NOT_FOUND)
-                ++g.write_fail;
+            MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING);
         }
     }
 }

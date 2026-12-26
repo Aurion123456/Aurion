@@ -27,95 +27,69 @@ size_t bounded(uint8_t* at, size_t remaining) {
 
 }
 
-bool write_chunk_guarded(uint8_t* at, const uint8_t* src, size_t len, DWORD prot, DWORD& old_out) {
-    DWORD old = 0;
-    if (!VirtualProtect(at, len, PAGE_READWRITE, &old)) {
-        old_out = old;
-        return false;
-    }
-    if ((old & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0) {
-        DWORD tmp = 0;
-        if (!VirtualProtect(at, len, PAGE_EXECUTE_READWRITE, &tmp)) {
-            old_out = old;
-            return false;
-        }
-    }
-    bool copied = false;
-    __try {
-        std::memcpy(at, src, len);
-        copied = true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        copied = false;
-    }
-    if (copied && !FlushInstructionCache(GetCurrentProcess(), at, len))
-        copied = false;
-    DWORD tmp = 0;
-    const DWORD final_prot = copied ? prot : old;
-    if (!VirtualProtect(at, len, final_prot, &tmp))
-        copied = false;
-    old_out = old;
-    return copied;
-}
-
-bool copy_guarded(uint8_t* dst, const uint8_t* src, size_t len) {
-    __try {
-        std::memcpy(dst, src, len);
-        return true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        return false;
-    }
-}
-
-bool wr_impl(uint8_t* dst, const uint8_t* src, size_t len, DWORD prot) {
-    std::vector<uint8_t> backup;
-    try {
-        backup.resize(len);
-    } catch (...) {
-        return false;
-    }
-    struct Written {
-        size_t off;
-        size_t len;
-        DWORD old_prot;
-    };
-    std::vector<Written> written;
+bool wr(uint8_t* dst, const uint8_t* src, size_t len, DWORD prot) {
+    if (!dst || !src || len == 0) return false;
     size_t done = 0;
     while (done < len) {
         uint8_t* at = dst + done;
         size_t part = bounded(at, len - done);
-        if (!copy_guarded(backup.data() + done, at, part)) {
-            part = 0;
-        }
         DWORD old = 0;
-        if (part == 0 || !write_chunk_guarded(at, src + done, part, prot, old)) {
-            for (size_t k = written.size(); k-- > 0;) {
-                DWORD ignored = 0;
-                write_chunk_guarded(dst + written[k].off, backup.data() + written[k].off, written[k].len,
-                                    written[k].old_prot, ignored);
-            }
+        if (!VirtualProtect(at, part, PAGE_READWRITE, &old)) {
             return false;
         }
-        written.push_back(Written{done, part, old});
+
+
+        if ((old & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0) {
+            DWORD tmp = 0;
+            if (!VirtualProtect(at, part, PAGE_EXECUTE_READWRITE, &tmp)) return false;
+        }
+        std::memcpy(at, src + done, part);
+        if (!FlushInstructionCache(GetCurrentProcess(), at, part)) {
+            DWORD tmp = 0;
+            VirtualProtect(at, part, old, &tmp);
+            return false;
+        }
+        DWORD tmp = 0;
+        if (!VirtualProtect(at, part, prot, &tmp)) {
+            DWORD restore = 0;
+            VirtualProtect(at, part, old, &restore);
+            return false;
+        }
         done += part;
     }
     return true;
 }
 
-bool wr(uint8_t* dst, const uint8_t* src, size_t len, DWORD prot) {
-    if (!dst || !src || len == 0) return false;
-    return wr_impl(dst, src, len, prot);
-}
-
 bool wr_zero(uint8_t* dst, size_t len, DWORD prot) {
     if (len == 0) return true;
     if (!dst) return false;
-    std::vector<uint8_t> zeros_full;
-    try {
-        zeros_full.assign(len, 0);
-    } catch (...) {
-        return false;
+    size_t done = 0;
+    while (done < len) {
+        uint8_t* at = dst + done;
+        size_t part = bounded(at, len - done);
+        DWORD old = 0;
+        if (!VirtualProtect(at, part, PAGE_READWRITE, &old)) {
+            return false;
+        }
+        if ((old & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) != 0) {
+            DWORD tmp = 0;
+            if (!VirtualProtect(at, part, PAGE_EXECUTE_READWRITE, &tmp)) return false;
+        }
+        std::memset(at, 0, part);
+        if (!FlushInstructionCache(GetCurrentProcess(), at, part)) {
+            DWORD tmp = 0;
+            VirtualProtect(at, part, old, &tmp);
+            return false;
+        }
+        DWORD tmp = 0;
+        if (!VirtualProtect(at, part, prot, &tmp)) {
+            DWORD restore = 0;
+            VirtualProtect(at, part, old, &restore);
+            return false;
+        }
+        done += part;
     }
-    return wr_impl(dst, zeros_full.data(), len, prot);
+    return true;
 }
 
 bool poke(void* slot, const uint8_t* bytes, size_t len) {
@@ -124,16 +98,9 @@ bool poke(void* slot, const uint8_t* bytes, size_t len) {
     if (!VirtualProtect(slot, len, PAGE_READWRITE, &old)) {
         return false;
     }
-    bool copied = false;
-    __try {
-        std::memcpy(slot, bytes, len);
-        copied = true;
-    } __except (EXCEPTION_EXECUTE_HANDLER) {
-        copied = false;
-    }
+    std::memcpy(slot, bytes, len);
     DWORD tmp = 0;
-    const bool restored = VirtualProtect(slot, len, old, &tmp) != 0;
-    return copied && restored;
+    return VirtualProtect(slot, len, old, &tmp) != 0;
 }
 
 std::array<uint8_t, 12> jmp_abs(const void* target) {
