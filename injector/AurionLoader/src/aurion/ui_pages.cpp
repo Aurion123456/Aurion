@@ -852,7 +852,10 @@ void App::RenderAccounts(Gfx& g) {
     g.Ring(Cx(ic), Cy(ic), 16.5f, Hex(0x2A2A2A), 1.0f);
     DrawIcon(g, Icon::User, R(Cx(ic) - 8, Cy(ic) - 8, 16, 16), Hex(0xC8C8C8), 1.6f);
     g.Text(R(x0 + 46, top + 14, 420, 22), L"Roblox Accounts", 15.0f, Col::Text, 700, false, Align::Near, Align::Center);
-    g.Text(R(x0 + 46, top + 36, 480, 18), L"Launch separate Roblox sessions from one place", 12.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
+    std::wstring accSubtitle = L"Launch separate Roblox sessions from one place";
+    if (!accounts.empty())
+        accSubtitle = std::to_wstring(accounts.size()) + (accounts.size() == 1 ? L" account saved locally" : L" accounts saved locally");
+    g.Text(R(x0 + 46, top + 36, 480, 18), accSubtitle, 12.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
 
 
     float addW = 124.0f, addH = 34.0f;
@@ -894,7 +897,7 @@ void App::RenderAccounts(Gfx& g) {
     DrawIcon(g, Icon::ChevronDown, R(sortR.right - 22, Cy(sortR) - 5, 10, 10), Hex(0x8A8A8A), 1.6f);
     AddHit(ActAccSort, 0, sortR);
 
-    float filtW = 176.0f;
+    float filtW = 212.0f;
     RectF filtR = R(sortR.left - 10.0f - filtW, cy2 - 16.0f, filtW, 32.0f);
     g.FillRound(filtR, 8.0f, Color{ 0.07f, 0.07f, 0.07f, 0.5f });
     g.StrokeRound(filtR, 8.0f, Hex(0x262626), 1.0f);
@@ -911,7 +914,7 @@ void App::RenderAccounts(Gfx& g) {
         fxs += segW[i];
     }
 
-    RectF searchR = R(x0, cy2 - 16.0f, filtR.left - 10.0f - x0, 32.0f);
+    RectF searchR = R(x0, cy2 - 16.0f, std::max(120.0f, filtR.left - 10.0f - x0), 32.0f);
     DrawSearchField(g, accountsSearch, L"Search accounts", searchR, focus == Focus::AccountsSearch, 12.5f, false, caretResetTick);
     AddHit(ActAccSearch, 0, searchR);
     iBeamRects.push_back(searchR);
@@ -931,19 +934,44 @@ void App::RenderAccounts(Gfx& g) {
     }
 
     auto drawEmptyState = [&](const wchar_t* title, const wchar_t* hint, bool offerAdd) {
-        g.Circle(bcx, bcy - 42.0f, 26.0f, Hex(0x1A1A1A));
-        g.Ring(bcx, bcy - 42.0f, 25.5f, Hex(0x2A2A2A), 1.0f);
-        DrawIcon(g, Icon::User, R(bcx - 12, bcy - 54.0f, 24, 24), Hex(0x8A8A8A), 1.5f);
-        g.Text(R(left, bcy - 2.0f, winW - left, 24), title, 15.0f, Col::Text, 600, false, Align::Center, Align::Center);
-        g.Text(R(left, bcy + 24.0f, winW - left, 20), hint, 12.5f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
+        const float cardW = std::min(560.0f, std::max(300.0f, (winW - left) - 48.0f));
+        const float cardH = offerAdd ? 292.0f : 188.0f;
+        RectF card = R(bcx - cardW * 0.5f, bcy - cardH * 0.5f, cardW, cardH);
+        g.FillRound(card, 16.0f, Hex(0x171717));
+        g.StrokeRound(card, 16.0f, Hex(0x2B2B2B), 1.0f);
+
+        g.Circle(bcx, card.top + 54.0f, 30.0f, Hex(0x212121));
+        g.Ring(bcx, card.top + 54.0f, 29.5f, Hex(0x383838), 1.0f);
+        DrawIcon(g, Icon::User, R(bcx - 15.0f, card.top + 39.0f, 30, 30), Hex(0xD8D8D8), 1.6f);
+
+        g.Text(R(card.left + 24.0f, card.top + 98.0f, cardW - 48.0f, 24), title, 17.0f, Col::Text, 600,
+               false, Align::Center, Align::Center);
+        g.Text(R(card.left + 40.0f, card.top + 126.0f, cardW - 80.0f, 36), hint, 12.5f, Hex(0x8F8F8F), 400,
+               false, Align::Center, Align::Near, true);
+
         if (offerAdd) {
-            RectF addBtn2 = R(bcx - 62, bcy + 58.0f, 124, 32);
+            RectF addBtn2 = R(bcx - 84, card.top + 172.0f, 168, 38);
             bool ab2Hot = Hover(addBtn2);
-            g.FillRound(addBtn2, 8.0f, ab2Hot ? Hex(0x222222) : Hex(0x1A1A1A));
-            g.StrokeRound(addBtn2, 8.0f, ab2Hot ? Hex(0x3E3E3E) : Hex(0x2C2C2C), 1.0f);
-            DrawIcon(g, Icon::Plus, R(addBtn2.left + 18, Cy(addBtn2) - 6, 12, 12), ab2Hot ? Col::Text : Hex(0xBDBDBD), 1.7f);
-            g.Text(R(addBtn2.left + 35, addBtn2.top, 80, 32), L"Add account", 12.0f, ab2Hot ? Col::Text : Hex(0xBDBDBD), 500, false, Align::Near, Align::Center);
+            g.FillRound(addBtn2, 9.0f, ab2Hot ? Hex(0xFFFFFF) : Col::Text);
+            DrawIcon(g, Icon::Plus, R(addBtn2.left + 22, Cy(addBtn2) - 7, 14, 14), Hex(0x121212), 1.8f);
+            g.Text(R(addBtn2.left + 42, addBtn2.top, 110, 38), L"Add account", 12.5f, Hex(0x121212), 600,
+                   false, Align::Near, Align::Center);
             AddHit(ActAccAdd, 0, addBtn2);
+
+            g.FillRect(R(card.left + 28.0f, card.top + 224.0f, cardW - 56.0f, 1.0f), Col::Line);
+            struct Feat { Icon icon; const wchar_t* label; };
+            const Feat feats[3] = {
+                { Icon::UserCircle, L"Separate session per account" },
+                { Icon::Shield, L"Stored only on this PC" },
+                { Icon::Bolt, L"Side-by-side with Multi-instance" },
+            };
+            const float colW = (cardW - 56.0f) / 3.0f;
+            for (int i = 0; i < 3; ++i) {
+                const float fx = card.left + 28.0f + colW * static_cast<float>(i);
+                DrawIcon(g, feats[i].icon, R(fx + colW * 0.5f - 7.0f, card.top + 236.0f, 14, 14), Hex(0x8A8A8A), 1.5f);
+                g.Text(R(fx + 4.0f, card.top + 254.0f, colW - 8.0f, 24.0f), feats[i].label, 10.5f, Hex(0x8F8F8F), 400,
+                       false, Align::Center, Align::Center, true);
+            }
         }
     };
 
@@ -983,9 +1011,19 @@ void App::RenderAccounts(Gfx& g) {
                     g.FillRound(rowR, 11.0f, hot ? Hex(0x1F1F1F) : Hex(0x191919));
                     g.StrokeRound(rowR, 11.0f, active ? Hex(0x3C3C3C) : Hex(0x252525), 1.0f);
 
-                    g.Circle(rowR.left + 28.0f, Cy(rowR), 17.0f, Hex(0x222222));
-                    DrawIcon(g, Icon::User, R(rowR.left + 20.0f, Cy(rowR) - 8.0f, 16, 16),
-                             active ? Col::Text : Hex(0x9A9A9A), 1.5f);
+                    g.Circle(rowR.left + 28.0f, Cy(rowR), 17.0f, active ? Hex(0x2C2C2C) : Hex(0x222222));
+                    if (running) g.Ring(rowR.left + 28.0f, Cy(rowR), 16.5f, Col::Success, 1.2f);
+                    {
+                        wchar_t initial = L'?';
+                        if (!acct.name.empty())
+                        {
+                            initial = acct.name[0];
+                            if (initial >= L'a' && initial <= L'z')
+                                initial = static_cast<wchar_t>(initial - L'a' + L'A');
+                        }
+                        g.Text(R(rowR.left + 11.0f, Cy(rowR) - 11.0f, 34.0f, 22.0f), std::wstring(1, initial), 13.0f,
+                                 active ? Col::Text : Hex(0xBDBDBD), 700, false, Align::Center, Align::Center);
+                    }
 
                     const float textLeft = rowR.left + 56.0f;
                     const float buttonsReserve = 182.0f;
