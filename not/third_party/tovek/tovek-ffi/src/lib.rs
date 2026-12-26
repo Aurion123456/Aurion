@@ -7,7 +7,9 @@ static INIT: Once = Once::new();
 fn ensure_init() {
     INIT.call_once(|| {
         luau_lifter::install_quiet_panic_hook();
-        let _ = luau_lifter::configure_thread_pool(2);
+        if let Err(error) = luau_lifter::configure_thread_pool(2) {
+            eprintln!("tovek: thread pool configure failed: {error}");
+        }
     });
 }
 
@@ -46,22 +48,31 @@ pub unsafe extern "C" fn orion_tovek_decompile(
     if bytecode.is_null() || bytecode_len == 0 {
         return set_result("deserialize: empty bytecode".to_string(), 400, out_len, out_status);
     }
-    let bytes = unsafe { slice::from_raw_parts(bytecode, bytecode_len) }.to_vec();
-    let script = if script_name.is_null() || script_name_len == 0 {
-        None
-    } else {
-        let raw = unsafe { slice::from_raw_parts(script_name, script_name_len) };
-        Some(String::from_utf8_lossy(raw).into_owned())
-    };
-    let flags_text = if flags.is_null() || flags_len == 0 {
-        None
-    } else {
-        let raw = unsafe { slice::from_raw_parts(flags, flags_len) };
-        Some(String::from_utf8_lossy(raw).into_owned())
-    };
+    let bc_ptr = bytecode as usize;
+    let bc_len = bytecode_len;
+    let name_ptr = script_name as usize;
+    let name_len = script_name_len;
+    let flags_ptr = flags as usize;
+    let flags_len = flags_len;
     let dont_reuse = dont_reuse_var != 0;
 
     let result = catch_unwind(AssertUnwindSafe(move || {
+        let bytes = unsafe { slice::from_raw_parts(bc_ptr as *const u8, bc_len) }.to_vec();
+        let script = if name_ptr == 0 || name_len == 0 {
+            None
+        } else {
+            let raw = unsafe { slice::from_raw_parts(name_ptr as *const u8, name_len) };
+            Some(String::from_utf8_lossy(raw).into_owned())
+        };
+        let flags_text = if flags_ptr == 0 || flags_len == 0 {
+            None
+        } else {
+            let raw = unsafe { slice::from_raw_parts(flags_ptr as *const u8, flags_len) };
+            match std::str::from_utf8(raw) {
+                Ok(text) => Some(text.to_owned()),
+                Err(_) => return (400, "x-decompile-flags must be valid UTF-8".to_string()),
+            }
+        };
         let mut settings = luau_lifter::EngineOptions::default();
         if let Some(text) = flags_text {
             let trimmed = text.trim();

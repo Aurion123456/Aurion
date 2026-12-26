@@ -81,10 +81,16 @@ bool write_u32(uintptr_t addr, uint32_t value) {
     if (!committed(addr, 4)) return false;
     DWORD old = 0;
     if (!VirtualProtect(reinterpret_cast<LPVOID>(addr), 4, PAGE_READWRITE, &old)) return false;
-    std::memcpy(reinterpret_cast<void*>(addr), &value, 4);
+    bool ok = false;
+    __try {
+        std::memcpy(reinterpret_cast<void*>(addr), &value, 4);
+        ok = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        ok = false;
+    }
     DWORD tmp = 0;
     VirtualProtect(reinterpret_cast<LPVOID>(addr), 4, old, &tmp);
-    return true;
+    return ok;
 }
 
 bool decrypt_state(uintptr_t slot_addr, uintptr_t& lua_state) {

@@ -54,11 +54,11 @@ constexpr const char* kDefaultScript =
 
 
 constexpr wchar_t kRobloxArchiveUrl[] =
-    L"https://cdn.discordapp.com/attachments/1529817601071513642/1585987030062604460/"
-    L"version-52ce6b53b208434f.rar?ex=6b2fa906&is=6b2e5786&"
-    L"hm=9163f0f4806d89f2a0e2086fd51dd51925e3932e30d988d629a791876540ac23";
-constexpr uint64_t kRobloxArchiveSize = 253184206ull;
-constexpr char kRobloxArchiveSha256[] = "68d1382dcdf1047bee52a0ea6adf1a832f45d317672816d657dafcd30185cd98";
+    L"https://cdn.discordapp.com/attachments/1585032142037983364/1586178834611441694/"
+    L"version-52ce6b53b208434f.rar?ex=6b305ba7&is=6b2f0a27&"
+    L"hm=596b1470c785bc24bc67e4838595a9727e42b1d4a100551d23de7a061ed681ab";
+constexpr uint64_t kRobloxArchiveSize = 260489707ull;
+constexpr char kRobloxArchiveSha256[] = "98122f42f84c322ae36e3907e47a87e22645ab1b634dab335dac891e88dedb14";
 constexpr uint64_t kMaxRobloxDownloadBytes = 256ull * 1024ull * 1024ull;
 constexpr DWORD kRobloxExtractTimeoutMs = 10u * 60u * 1000u;
 

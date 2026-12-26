@@ -3723,10 +3723,8 @@ void prune_armed(const std::vector<DWORD>& live) {
     }
 }
 
-bool arm_thread_dr(DWORD tid, uint64_t target) {
-    if (!tid || !target) return false;
-    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, tid);
-    if (!h) return false;
+bool arm_thread_handle(HANDLE h, uint64_t target) {
+    if (!h || !target) return false;
     bool armed = false;
     if (SuspendThread(h) != static_cast<DWORD>(-1)) {
         CONTEXT ctx{};
@@ -3740,6 +3738,14 @@ bool arm_thread_dr(DWORD tid, uint64_t target) {
         }
         ResumeThread(h);
     }
+    return armed;
+}
+
+bool arm_thread_dr(DWORD tid, uint64_t target) {
+    if (!tid || !target) return false;
+    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, tid);
+    if (!h) return false;
+    const bool armed = arm_thread_handle(h, target);
     CloseHandle(h);
     return armed;
 }
@@ -3763,9 +3769,11 @@ void sweep_client_threads(bool skip_self) {
             live.push_back(tid);
             if (tid == self || already_armed(tid)) continue;
 
-
-
-            if (arm_thread_dr(tid, g_dr_target)) remember_armed(tid);
+            HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, tid);
+            if (!th) continue;
+            const bool armed = arm_thread_handle(th, g_dr_target);
+            CloseHandle(th);
+            if (armed) remember_armed(tid);
         } while (Thread32Next(snap, &te));
     }
     CloseHandle(snap);

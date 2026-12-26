@@ -372,7 +372,7 @@ LONG WINAPI crash_filter(EXCEPTION_POINTERS* pointers) {
     const auto* cx = pointers->ContextRecord;
     uint64_t base = reinterpret_cast<uintptr_t>(state::base());
     uint64_t rip = cx->Rip;
-    uint64_t rva = rip - base;
+    uint64_t rva = (base != 0 && rip >= base) ? (rip - base) : rip;
 
     MEMORY_BASIC_INFORMATION mbi{};
     if (VirtualQuery(reinterpret_cast<LPCVOID>(rip), &mbi, sizeof(mbi)) == sizeof(mbi)) {

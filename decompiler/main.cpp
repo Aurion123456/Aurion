@@ -49,8 +49,14 @@ void PrintUsage()
                  "exit: 0 ok, 1 decompile failed, 2 usage, 3 io\n");
 }
 
+constexpr std::size_t kMaxInputBytes = 256ull * 1024ull * 1024ull;
+
 bool ReadAll(const std::filesystem::path& path, std::string& out)
 {
+    std::error_code ec;
+    const std::uintmax_t size = std::filesystem::file_size(path, ec);
+    if (ec || size > kMaxInputBytes)
+        return false;
     std::ifstream file(path, std::ios::binary);
     if (!file)
         return false;
@@ -60,8 +66,18 @@ bool ReadAll(const std::filesystem::path& path, std::string& out)
 
 bool ReadStdin(std::string& out)
 {
-    out.assign(std::istreambuf_iterator<char>(std::cin), std::istreambuf_iterator<char>());
-    return std::cin.good() || out.size() > 0;
+    out.clear();
+    char buf[65536];
+    while (std::cin)
+    {
+        std::cin.read(buf, sizeof(buf));
+        const std::streamsize got = std::cin.gcount();
+        if (got > 0)
+            out.append(buf, static_cast<std::size_t>(got));
+        if (out.size() > kMaxInputBytes)
+            return false;
+    }
+    return !out.empty();
 }
 
 }
@@ -70,6 +86,8 @@ int wmain(int argc, wchar_t* argv[])
 {
     std::string inputPath;
     std::string outputPath;
+    std::filesystem::path inputFsPath;
+    std::filesystem::path outputFsPath;
     std::string scriptName;
     std::string flags;
     bool dontReuseVar = false;
@@ -78,7 +96,7 @@ int wmain(int argc, wchar_t* argv[])
     {
         const std::wstring arg = argv[i];
         auto takeValue = [&](std::string& target) -> bool {
-            if (i + 1 >= argc)
+            if (i + 1 >= argc || (argv[i + 1][0] == L'-' && argv[i + 1][1] == L'-'))
             {
                 std::fprintf(stderr, "missing value after %ls\n", argv[i]);
                 return false;
@@ -114,10 +132,12 @@ int wmain(int argc, wchar_t* argv[])
         else if (inputPath.empty())
         {
             inputPath = WideToUtf8(arg);
+            inputFsPath = std::filesystem::path(arg);
         }
         else if (outputPath.empty())
         {
             outputPath = WideToUtf8(arg);
+            outputFsPath = std::filesystem::path(arg);
         }
         else
         {
@@ -143,14 +163,14 @@ int wmain(int argc, wchar_t* argv[])
             return 3;
         }
     }
-    else if (!ReadAll(inputPath, bytecode))
+    else if (!ReadAll(inputFsPath, bytecode))
     {
         std::fprintf(stderr, "cannot read input file: %s\n", inputPath.c_str());
         return 3;
     }
 
     if (scriptName.empty() && !fromStdin)
-        scriptName = std::filesystem::path(inputPath).stem().string();
+        scriptName = WideToUtf8(inputFsPath.stem().wstring());
 
     std::unordered_map<std::string, std::string> headers;
     if (!flags.empty())
@@ -166,7 +186,7 @@ int wmain(int argc, wchar_t* argv[])
         return 1;
     }
 
-    if (outputPath.empty() || fromStdin)
+    if (outputPath.empty())
     {
         std::cout << result;
         if (result.empty() || result.back() != '\n')
@@ -175,7 +195,7 @@ int wmain(int argc, wchar_t* argv[])
         return std::cout.good() ? 0 : 3;
     }
 
-    std::ofstream out(outputPath, std::ios::binary | std::ios::trunc);
+    std::ofstream out(outputFsPath, std::ios::binary | std::ios::trunc);
     if (!out)
     {
         std::fprintf(stderr, "cannot write output file: %s\n", outputPath.c_str());
@@ -184,5 +204,6 @@ int wmain(int argc, wchar_t* argv[])
     out << result;
     if (result.empty() || result.back() != '\n')
         out << '\n';
+    out.flush();
     return out.good() ? 0 : 3;
 }

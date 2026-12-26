@@ -301,6 +301,7 @@ void write_temp_trace(const char* text) {
 }
 
 char g_mod_status[32] = "not_started";
+std::mutex g_mod_status_mu;
 std::atomic<uint32_t> g_mod_err{0};
 
 void format_module_utf8(char* out, size_t cap) {
@@ -605,7 +606,10 @@ void fatal_fmt(const char* fmt, ...) {
 
 void set_module_status(const char* status, uint32_t err) {
     if (!status) return;
-    std::snprintf(g_mod_status, sizeof(g_mod_status), "%s", status);
+    {
+        std::lock_guard<std::mutex> lock(g_mod_status_mu);
+        std::snprintf(g_mod_status, sizeof(g_mod_status), "%s", status);
+    }
     g_mod_err.store(err, std::memory_order_release);
 }
 
@@ -698,7 +702,7 @@ int format_status(char* out, size_t cap, const char* stage, uint32_t code, const
         GetCurrentProcessId(), static_cast<unsigned long long>(boot_ms()), config::ini_loaded() ? "loaded" : "default",
         config::debug_log() ? "on" : "off", config::status_file() ? "on" : "off", config::rotate_hwid() ? "on" : "off",
         config::tls_enable() ? "on" : "off", config::violation_enable() ? "on" : "off",
-        config::stealth() ? "on" : "off", state::seed(), hwid::seed_mode(), mod_utf8, g_mod_status,
+        config::stealth() ? "on" : "off", state::seed(), hwid::seed_mode(), mod_utf8, module_status(),
         static_cast<unsigned long>(g_mod_err.load(std::memory_order_acquire)), v_stat, det_heat(), st_det.suspicious,
         st_det.confirmed, svc_hits, svc_mask, ctx_txt, vs.lua_ok ? "ok" : "waiting", vs.state_mode, vs.ping_mask,
         vs.default_vm_bits, vs.roblox_vm_bits, vs.lua_flags[0], vs.lua_flags[1], vs.fixes_applied, vs.active_contexts,
@@ -749,7 +753,10 @@ int status_text(char* out, size_t cap) {
 }
 
 const char* module_status() {
-    return g_mod_status;
+    static thread_local char buf[sizeof(g_mod_status)]{};
+    std::lock_guard<std::mutex> lock(g_mod_status_mu);
+    std::memcpy(buf, g_mod_status, sizeof(buf));
+    return buf;
 }
 
 struct AtomicStats {
@@ -1185,7 +1192,7 @@ void render_console(HANDLE con_out, const char* notice) {
                     clean ? w_tag(C_GREEN, L"CLEAN")
                     : state_detected ? w_tag(C_RED, L"FLAGGED")
                                      : w_tag(C_AMBER, L"MID")));
-        row(itb(L"module", w_from_utf8(mod_utf8) + L" [" + w_from_utf8(g_mod_status) + L"]") + sep() +
+        row(itb(L"module", w_from_utf8(mod_utf8) + L" [" + w_from_utf8(module_status()) + L"]") + sep() +
             it(L"err", w_hex8(g_mod_err.load(std::memory_order_acquire))));
         row(itb(L"heat", w_num(det_heat())) + sep() +
             itb(L"suspicious", valb(st_det.suspicious ? C_AMBER : C_GREEN, w_num(st_det.suspicious))) + sep() +

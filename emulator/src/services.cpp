@@ -252,7 +252,16 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
         if (VirtualQuery(reinterpret_cast<LPCVOID>(cx->Rip), &mbi, sizeof(mbi)) == sizeof(mbi) &&
             mbi.State == MEM_COMMIT && (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS)) == 0) {
             const auto* ip = reinterpret_cast<const uint8_t*>(cx->Rip);
-            if (ip[0] == 0x0F && ip[1] == 0x01 && (ip[2] == 0xC1 || ip[2] == 0xD9)) {
+            uint8_t ib[3]{};
+            bool readable = true;
+            __try {
+                ib[0] = ip[0];
+                ib[1] = ip[1];
+                ib[2] = ip[2];
+            } __except (EXCEPTION_EXECUTE_HANDLER) {
+                readable = false;
+            }
+            if (readable && ib[0] == 0x0F && ib[1] == 0x01 && (ib[2] == 0xC1 || ib[2] == 0xD9)) {
                 cx->Rax = 0;
                 cx->Rip += 3;
                 return EXCEPTION_CONTINUE_EXECUTION;
