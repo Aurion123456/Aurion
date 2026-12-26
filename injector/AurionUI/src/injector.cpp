@@ -1292,7 +1292,7 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
     // joining a game), not the .exe. Patching the .exe corrupts unrelated
     // instructions (crash at exe+0xD17219 from the patch at exe+0xD1721E).
     uintptr_t base = 0;
-    for (int attempt = 0; attempt < 20 && base == 0; ++attempt)
+    for (int attempt = 0; attempt < 8 && base == 0; ++attempt)
     {
         std::string lookup_error;
         if (!FindRemoteModuleBase(pid, L"RobloxPlayerBeta.dll", base, lookup_error) || base == 0)
@@ -1303,7 +1303,10 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
     }
     if (base == 0)
     {
-        report("Client patches skipped: RobloxPlayerBeta.dll not loaded yet (inject again in-game).");
+        // On this client build RobloxPlayerBeta.dll is never loaded (absent
+        // from the module list in menu and in-game), so the Leaf patch set
+        // has no target module here; skip instead of skipping forever.
+        report("Client patches skipped: RobloxPlayerBeta.dll not found in this client build.");
         return 0;
     }
 
