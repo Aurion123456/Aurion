@@ -30,4 +30,6 @@ struct YieldResult
 };
 int YieldExecution(lua_State* L, const std::function<Yielded()>& Function);
 void RunYield();
+void DecActiveResumptions();
+void DecActiveResumptionsBy(uint32_t n);
 }

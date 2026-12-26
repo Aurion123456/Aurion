@@ -98,13 +98,19 @@ bool WritePrivateFile(const std::filesystem::path& path, const std::string& cont
     HANDLE file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
     if (file == INVALID_HANDLE_VALUE)
         return false;
+    CloseHandle(file);
+    if (!ApplyCurrentUserOnlyAcl(path))
+    {
+        DeleteFileW(path.c_str());
+        return false;
+    }
+    file = CreateFileW(path.c_str(), GENERIC_WRITE, 0, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (file == INVALID_HANDLE_VALUE)
+        return false;
 
     const bool ok = WriteHandle(file, content);
     CloseHandle(file);
-    if (!ok)
-        return false;
-    ApplyCurrentUserOnlyAcl(path);
-    return true;
+    return ok;
 }
 
 bool WritePrivateFileAtomic(const std::filesystem::path& finalPath, const std::string& content)
@@ -132,7 +138,11 @@ bool WritePrivateFileAtomic(const std::filesystem::path& finalPath, const std::s
         return false;
     }
 
-    ApplyCurrentUserOnlyAcl(tempPath);
+    if (!ApplyCurrentUserOnlyAcl(tempPath))
+    {
+        DeleteFileW(tempPath.c_str());
+        return false;
+    }
 
     bool moved = false;
     for (int attempt = 0; attempt < 8; ++attempt)
@@ -160,7 +170,11 @@ bool WritePrivateFileAtomic(const std::filesystem::path& finalPath, const std::s
             DeleteFileW(tempPath.c_str());
             if (!directOk)
                 return false;
-            ApplyCurrentUserOnlyAcl(finalPath);
+            if (!ApplyCurrentUserOnlyAcl(finalPath))
+            {
+                DeleteFileW(finalPath.c_str());
+                return false;
+            }
             return true;
         }
         DeleteFileW(tempPath.c_str());

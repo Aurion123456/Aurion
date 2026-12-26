@@ -12,6 +12,7 @@
 #include <queue>
 #include <shared_mutex>
 #include <string>
+#include <map>
 #include <vector>
 #ifndef WIN32_LEAN_AND_MEAN
 #define WIN32_LEAN_AND_MEAN
@@ -61,10 +62,11 @@ struct CompiledExecutionRequest
     std::string Bytecode;
     Execution::ResultCallback Callback;
     Execution::CompileInfo Compile;
+    uint64_t Sequence = 0;
 };
 
 inline std::vector<std::string> ExecutionRequests;
-inline std::vector<CompiledExecutionRequest> CompiledExecutionRequests;
+inline std::map<uint64_t, CompiledExecutionRequest> CompiledExecutionRequests;
 inline std::mutex ExecutionRequestsMutex;
 inline std::vector<std::string> TeleportQueue;
 

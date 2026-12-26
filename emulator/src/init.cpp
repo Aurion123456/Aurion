@@ -28,6 +28,7 @@ using TlsCallback = void(WINAPI*)(PVOID, DWORD, PVOID);
 using ClientEntry = DWORD(WINAPI*)();
 
 std::atomic<int> g_prep_once{0};
+std::atomic<int> g_tls_done{0};
 std::atomic<int> g_crash_seen{0};
 
 uint8_t* peb() {
@@ -685,13 +686,14 @@ bool prep() {
     if (config::stealth()) scrub_peb();
 
     uint8_t* base = state::base();
-    if (config::tls_enable()) {
+    if (config::tls_enable() && g_tls_done.load(std::memory_order_acquire) == 0) {
         const resolver::Layout L = resolver::layout();
         for (uint32_t rva : L.tls_rvas) {
             if (rva == 0) continue;
             auto cb = reinterpret_cast<TlsCallback>(base + rva);
             cb(base, DLL_THREAD_ATTACH, nullptr);
         }
+        g_tls_done.store(1, std::memory_order_release);
     }
     detlog::trace("prep: tls callbacks done");
 

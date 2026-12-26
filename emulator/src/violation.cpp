@@ -185,13 +185,18 @@ bool read_jobs(uintptr_t base, const resolver::Layout& layout, const resolver::S
     if (!read_u64(static_cast<uintptr_t>(ts) + cfg.job_start, begin)) return false;
     if (!read_u64(static_cast<uintptr_t>(ts) + cfg.job_start + cfg.job_end_delta, end)) return false;
     if (!is_ptr(begin) || !is_ptr(end) || end <= begin) return false;
-    const uint64_t count = (end - begin) / sizeof(uintptr_t);
+    const uint64_t bytes_total = end - begin;
+    if (bytes_total % 16 != 0) return false;
+    const uint64_t count = bytes_total / 16;
     if (count == 0 || count > MAX_JOBS) return false;
-    jobs.resize(static_cast<size_t>(count));
-    if (!read_bytes(static_cast<uintptr_t>(begin), jobs.data(), jobs.size() * sizeof(uintptr_t))) {
+    std::vector<uint8_t> raw(static_cast<size_t>(bytes_total));
+    if (!read_bytes(static_cast<uintptr_t>(begin), raw.data(), raw.size())) {
         jobs.clear();
         return false;
     }
+    jobs.resize(static_cast<size_t>(count));
+    for (size_t i = 0; i < jobs.size(); ++i)
+        std::memcpy(&jobs[i], raw.data() + i * 16, sizeof(uintptr_t));
     return true;
 }
 
@@ -219,9 +224,14 @@ uint32_t fix_state_mode(uintptr_t sc, const resolver::Structure& cfg) {
 void fix_slot(StateSlot& s, const resolver::Structure& cfg) {
     if (!s.ok) return;
 
-
-    const uint32_t wanted = (s.flags & ~GUARD_MASK) | GUARD_MASK;
-    if (wanted == s.flags) return;
+    uint32_t fresh = 0;
+    if (!read_u32(s.global + cfg.global_det_flags, fresh)) return;
+    const uint32_t wanted = (fresh & ~GUARD_MASK) | GUARD_MASK;
+    if (wanted == fresh) {
+        s.flags = fresh;
+        s.bits = (fresh >> GUARD_SHIFT) & GUARD_BITS;
+        return;
+    }
     if (!write_u32(s.global + cfg.global_det_flags, wanted)) return;
     s.flags = wanted;
     s.bits = (wanted >> GUARD_SHIFT) & GUARD_BITS;

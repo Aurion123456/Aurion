@@ -193,6 +193,7 @@ struct LuaCall
     std::condition_variable cv;
     bool done = false;
     bool ok = false;
+    bool cancelled = false;
     std::string out;
 };
 
@@ -224,6 +225,14 @@ bool CallLua(const std::string& driver, const std::vector<LuaArg>& args, std::st
     module::core::graphics::ui::c_ui::queue_callback(
         [call, driver, args](lua_State* L)
         {
+            {
+                std::lock_guard<std::mutex> lock(call->mutex);
+                if (call->cancelled)
+                {
+                    call->done = true;
+                    return;
+                }
+            }
             std::string result;
             bool ok = false;
             const int top = lua_gettop(L);
@@ -284,6 +293,7 @@ bool CallLua(const std::string& driver, const std::vector<LuaArg>& args, std::st
     std::unique_lock<std::mutex> lock(call->mutex);
     if (!call->cv.wait_for(lock, std::chrono::milliseconds(timeoutMs), [&] { return call->done; }))
     {
+        call->cancelled = true;
         out = "The game thread did not respond (is a game loaded and the module injected?)";
         return false;
     }

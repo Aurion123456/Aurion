@@ -21,6 +21,7 @@
 #include <deque>
 #include <memory>
 #include <mutex>
+#include <shared_mutex>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -44,7 +45,7 @@ struct connection
     HINTERNET socket = nullptr;
 
     std::thread reader;
-    std::mutex lock;
+    std::shared_mutex lock;
     std::deque<inbound_message> inbox;
 
     std::atomic<bool> closed{false};
@@ -167,7 +168,7 @@ void shut(const std::shared_ptr<connection>& state)
 {
     HINTERNET sock = nullptr;
     {
-        std::lock_guard<std::mutex> guard(state->lock);
+        std::shared_lock<std::shared_mutex> guard(state->lock);
         sock = state->socket;
     }
     if (sock)
@@ -181,7 +182,7 @@ void release_handles(const std::shared_ptr<connection>& state)
 {
     HINTERNET socket = nullptr, client = nullptr, session = nullptr;
     {
-        std::lock_guard<std::mutex> guard(state->lock);
+        std::unique_lock<std::shared_mutex> guard(state->lock);
         socket = state->socket;
         client = state->client;
         session = state->session;
@@ -219,18 +220,16 @@ void pump(std::shared_ptr<connection> state)
 
     while (!state->stopping.load())
     {
-        HINTERNET sock = nullptr;
-        {
-            std::lock_guard<std::mutex> guard(state->lock);
-            sock = state->socket;
-        }
-        if (!sock)
-            break;
-
         DWORD read = 0;
         WINHTTP_WEB_SOCKET_BUFFER_TYPE kind{};
-
-        const DWORD status = WinHttpWebSocketReceive(sock, chunk, sizeof(chunk), &read, &kind);
+        DWORD status = ERROR_INVALID_HANDLE;
+        {
+            std::shared_lock<std::shared_mutex> guard(state->lock);
+            HINTERNET sock = state->socket;
+            if (!sock)
+                break;
+            status = WinHttpWebSocketReceive(sock, chunk, sizeof(chunk), &read, &kind);
+        }
         if (status != NO_ERROR)
         {
             LOGF("WebSocket", "pump receive error status=%lu", status);
@@ -264,7 +263,7 @@ void pump(std::shared_ptr<connection> state)
 
         size_t messageSize = message.size();
         {
-            std::lock_guard<std::mutex> guard(state->lock);
+            std::unique_lock<std::shared_mutex> guard(state->lock);
             if (state->inbox.size() >= kMaxInboxMessages)
             {
                 LOGF("WebSocket", "pump inbox full, dropping message len=%zu", messageSize);
@@ -447,7 +446,7 @@ int poll(lua_State* L)
 
     std::deque<inbound_message> taken;
     {
-        std::lock_guard<std::mutex> guard(state->lock);
+        std::unique_lock<std::shared_mutex> guard(state->lock);
         taken.swap(state->inbox);
     }
 
@@ -524,14 +523,6 @@ int send(lua_State* L)
     if (!state || state->closed.load() || state->stopping.load())
         return 0;
 
-    HINTERNET sock = nullptr;
-    {
-        std::lock_guard<std::mutex> guard(state->lock);
-        sock = state->socket;
-    }
-    if (!sock)
-        return 0;
-
     WINHTTP_WEB_SOCKET_BUFFER_TYPE bufferType = WINHTTP_WEB_SOCKET_UTF8_MESSAGE_BUFFER_TYPE;
     if (lua_isboolean(L, 3))
     {
@@ -544,8 +535,15 @@ int send(lua_State* L)
         bufferType = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
     }
 
-    const DWORD status = WinHttpWebSocketSend(sock, bufferType, reinterpret_cast<BYTE*>(const_cast<char*>(message)),
-                                              static_cast<DWORD>(length));
+    DWORD status = ERROR_INVALID_HANDLE;
+    {
+        std::shared_lock<std::shared_mutex> guard(state->lock);
+        HINTERNET sock = state->socket;
+        if (!sock)
+            return 0;
+        status = WinHttpWebSocketSend(sock, bufferType, reinterpret_cast<BYTE*>(const_cast<char*>(message)),
+                                      static_cast<DWORD>(length));
+    }
     LOGF("WebSocket", "send len=%zu status=%lu", length, status);
 
     if (status != NO_ERROR)

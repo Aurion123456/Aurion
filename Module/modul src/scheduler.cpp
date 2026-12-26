@@ -439,6 +439,9 @@ static Execution::Result MakeFailedResult(const char* message)
 
 
 
+static std::atomic<uint64_t> g_NextSubmitSeq{1};
+static std::atomic<uint64_t> g_NextExecuteSeq{1};
+
 static void DrainExecutionQueue(lua_State* L)
 {
     std::vector<std::string> PendingSource;
@@ -449,7 +452,16 @@ static void DrainExecutionQueue(lua_State* L)
             return;
 
         PendingSource.swap(Shared::ExecutionRequests);
-        PendingBytecode.swap(Shared::CompiledExecutionRequests);
+        for (;;)
+        {
+            const uint64_t want = g_NextExecuteSeq.load(std::memory_order_acquire);
+            auto it = Shared::CompiledExecutionRequests.find(want);
+            if (it == Shared::CompiledExecutionRequests.end())
+                break;
+            PendingBytecode.push_back(std::move(it->second));
+            Shared::CompiledExecutionRequests.erase(it);
+            g_NextExecuteSeq.store(want + 1, std::memory_order_release);
+        }
     }
 
     if (!PendingBytecode.empty() || !PendingSource.empty())
@@ -981,21 +993,26 @@ void Reset(const char* Reason = "unknown")
 
     Shared::RobloxPcallRef = LUA_NOREF;
 
+    uint32_t discardedYields = 0;
     {
         std::lock_guard<std::mutex> lock(Shared::YieldQueueMutex);
+        discardedYields = static_cast<uint32_t>(Shared::YieldQueue.size());
         std::queue<std::function<void()>> empty;
         Shared::YieldQueue.swap(empty);
     }
+    if (discardedYields > 0)
+        Yielding::DecActiveResumptionsBy(discardedYields);
     std::vector<Execution::ResultCallback> CancelledCallbacks;
     {
         std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
         Shared::ExecutionRequests.clear();
-        for (auto& Request : Shared::CompiledExecutionRequests)
+        for (auto& entry : Shared::CompiledExecutionRequests)
         {
-            if (Request.Callback)
-                CancelledCallbacks.push_back(std::move(Request.Callback));
+            if (entry.second.Callback)
+                CancelledCallbacks.push_back(std::move(entry.second.Callback));
         }
         Shared::CompiledExecutionRequests.clear();
+        g_NextExecuteSeq.store(g_NextSubmitSeq.load(std::memory_order_acquire), std::memory_order_release);
     }
     if (!CancelledCallbacks.empty())
     {
@@ -1691,17 +1708,19 @@ void task_scheduler::RequestExecution(std::string Script)
     g_LastUserScriptActivityMs.store(GetTickCount64(), std::memory_order_release);
 
     const uint64_t gen = Shared::StateGeneration.load(std::memory_order_acquire);
-    auto payload = std::make_shared<std::pair<std::string, uint64_t>>(std::move(Script), gen);
+    const uint64_t seq = g_NextSubmitSeq.fetch_add(1, std::memory_order_acq_rel);
+    auto payload = std::make_shared<std::tuple<std::string, uint64_t, uint64_t>>(std::move(Script), gen, seq);
     CompilePool().Enqueue(
         [payload]()
         {
             Execution::CompileInfo info;
-            std::string bytecode = Execution::CompileScriptTracked(std::move(payload->first), 1, info);
+            std::string bytecode = Execution::CompileScriptTracked(std::move(std::get<0>(*payload)), 1, info);
             std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
-            if (payload->second != Shared::StateGeneration.load(std::memory_order_acquire))
+            if (std::get<1>(*payload) != Shared::StateGeneration.load(std::memory_order_acquire))
                 return;
-            Shared::CompiledExecutionRequests.push_back(
-                Shared::CompiledExecutionRequest{std::move(bytecode), {}, info});
+            const uint64_t s = std::get<2>(*payload);
+            Shared::CompiledExecutionRequests[s] =
+                Shared::CompiledExecutionRequest{std::move(bytecode), {}, info, s};
         });
 }
 
@@ -1714,10 +1733,12 @@ void task_scheduler::RequestExecutionSync(std::string Script)
 
 
 
+    const uint64_t seq = g_NextSubmitSeq.fetch_add(1, std::memory_order_acq_rel);
     Execution::CompileInfo info;
     std::string bytecode = Execution::CompileScriptTracked(std::move(Script), 1, info);
     std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
-    Shared::CompiledExecutionRequests.push_back(Shared::CompiledExecutionRequest{std::move(bytecode), {}, info});
+    Shared::CompiledExecutionRequests[seq] =
+        Shared::CompiledExecutionRequest{std::move(bytecode), {}, info, seq};
 }
 
 void task_scheduler::RequestExecutionTracked(std::string Script, Execution::ResultCallback Callback)
@@ -1734,19 +1755,29 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
     Shared::AnyUserScriptRequested.store(true, std::memory_order_release);
     g_LastUserScriptActivityMs.store(GetTickCount64(), std::memory_order_release);
     const uint64_t gen = Shared::StateGeneration.load(std::memory_order_acquire);
+    const uint64_t seq = g_NextSubmitSeq.fetch_add(1, std::memory_order_acq_rel);
     struct TrackedCompileJob
     {
         std::string script;
         uint64_t gen;
         Execution::ResultCallback callback;
+        uint64_t seq;
     };
-    auto job = std::make_shared<TrackedCompileJob>(TrackedCompileJob{std::move(Script), gen, std::move(Callback)});
+    auto job = std::make_shared<TrackedCompileJob>(
+        TrackedCompileJob{std::move(Script), gen, std::move(Callback), seq});
     CompilePool().Enqueue(
         [job]() mutable
         {
             std::string& src = job->script;
             const uint64_t gen = job->gen;
+            const uint64_t seq = job->seq;
             Execution::ResultCallback& callback = job->callback;
+            auto insert_tombstone = [&]() {
+                std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
+                if (gen == Shared::StateGeneration.load(std::memory_order_acquire))
+                    Shared::CompiledExecutionRequests[seq] =
+                        Shared::CompiledExecutionRequest{std::string(), {}, Execution::CompileInfo{}, seq};
+            };
 
 
             try
@@ -1760,6 +1791,7 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
                     Result.error = bytecode.size() > 1
                                        ? bytecode.substr(1)
                                        : (bytecode.empty() ? "compiler returned empty bytecode" : "compilation failed");
+                    insert_tombstone();
                     InvokeExecutionCallback(callback, Result);
                     return;
                 }
@@ -1768,8 +1800,8 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
                     std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
                     if (gen == Shared::StateGeneration.load(std::memory_order_acquire))
                     {
-                        Shared::CompiledExecutionRequests.push_back(
-                            Shared::CompiledExecutionRequest{std::move(bytecode), std::move(callback), info});
+                        Shared::CompiledExecutionRequests[seq] =
+                            Shared::CompiledExecutionRequest{std::move(bytecode), std::move(callback), info, seq};
                         return;
                     }
                 }
@@ -1781,6 +1813,7 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
             }
             catch (const std::exception& error)
             {
+                insert_tombstone();
                 Execution::Result Result;
                 Result.code = Execution::ResultCode::CompileFailed;
                 Result.error = std::string("compiler exception: ") + error.what();
@@ -1788,6 +1821,7 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
             }
             catch (...)
             {
+                insert_tombstone();
                 Execution::Result Result;
                 Result.code = Execution::ResultCode::CompileFailed;
                 Result.error = "compiler raised an unknown exception";

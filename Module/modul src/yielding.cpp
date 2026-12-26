@@ -85,6 +85,29 @@ YieldWorkerPool& YieldPool()
 std::atomic<uint64_t> g_LastUserScriptActivityMs{0};
 std::atomic<uint32_t> g_ActiveYieldResumptions{0};
 
+void Yielding::DecActiveResumptions()
+{
+    uint32_t cur = g_ActiveYieldResumptions.load(std::memory_order_acquire);
+    while (cur != 0)
+    {
+        if (g_ActiveYieldResumptions.compare_exchange_weak(cur, cur - 1, std::memory_order_acq_rel,
+                                                          std::memory_order_acquire))
+            return;
+    }
+}
+
+void Yielding::DecActiveResumptionsBy(uint32_t n)
+{
+    uint32_t cur = g_ActiveYieldResumptions.load(std::memory_order_acquire);
+    while (cur != 0)
+    {
+        const uint32_t next = n >= cur ? 0 : cur - n;
+        if (g_ActiveYieldResumptions.compare_exchange_weak(cur, next, std::memory_order_acq_rel,
+                                                          std::memory_order_acquire))
+            return;
+    }
+}
+
 void Yielding::RunYield()
 {
 
@@ -170,17 +193,16 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
         [=]()
         {
             Yielded ResumeFunction = YieldingClosure();
-            if (Generation != Shared::StateGeneration.load(std::memory_order_acquire))
+            if (Generation != Shared::StateGeneration.load(std::memory_order_acquire) ||
+                Shared::ExploitThread != ExpectedOwner)
             {
-
-
-
-                g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
-                return;
-            }
-            if (Shared::ExploitThread != ExpectedOwner)
-            {
-                g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
+                std::lock_guard<std::mutex> lock(Shared::YieldQueueMutex);
+                Shared::YieldQueue.emplace(
+                    [=]() -> void
+                    {
+                        lua_unref(L, YieldedThreadRef);
+                        DecActiveResumptions();
+                    });
                 return;
             }
 
@@ -191,12 +213,14 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
                     {
                         if (Generation != Shared::StateGeneration.load(std::memory_order_acquire))
                         {
-                            g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
+                            lua_unref(L, YieldedThreadRef);
+                            DecActiveResumptions();
                             return;
                         }
                         if (Shared::ExploitThread != ExpectedOwner)
                         {
-                            g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
+                            lua_unref(L, YieldedThreadRef);
+                            DecActiveResumptions();
                             return;
                         }
                         RBX::LiveThreadRef YieldingLuaThreadObject{};
@@ -222,7 +246,7 @@ int Yielding::YieldExecution(lua_State* L, const std::function<Yielded()>& Yield
                                                     &YieldState, &YieldingLuaThread, Results, false, nullptr);
 
                         lua_unref(L, YieldedThreadRef);
-                        g_ActiveYieldResumptions.fetch_sub(1, std::memory_order_acq_rel);
+                        DecActiveResumptions();
                         g_LastUserScriptActivityMs.store(GetTickCount64(), std::memory_order_release);
                     });
             }

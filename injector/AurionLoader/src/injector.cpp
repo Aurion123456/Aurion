@@ -950,6 +950,47 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
     }
     FlushInstructionCache(process, remote, sizeOfImage);
 
+    if (image.TlsRva() != 0 && image.TlsSize() >= 40)
+    {
+        uint8_t tlsDir[40]{};
+        SIZE_T tlsRead = 0;
+        if (!ReadProcessMemory(process, reinterpret_cast<void*>(base + image.TlsRva()), tlsDir, sizeof(tlsDir), &tlsRead) ||
+            tlsRead != sizeof(tlsDir))
+            return fail("manual map TLS directory read failed: " + Win32ErrorText(GetLastError()));
+
+        uint64_t callbacksVa = 0;
+        std::memcpy(&callbacksVa, tlsDir + 24, sizeof(callbacksVa));
+        if (callbacksVa != 0)
+        {
+            const uintptr_t callbacksBase = callbacksVa >= base ? static_cast<uintptr_t>(callbacksVa - base) : 0;
+            if (callbacksBase == 0 || callbacksBase >= sizeOfImage)
+                return fail("manual map TLS callback array out of range");
+
+            for (size_t i = 0; i < 256; ++i)
+            {
+                const uintptr_t slotAddr = base + callbacksBase + i * sizeof(uint64_t);
+                if (callbacksBase + (i + 1) * sizeof(uint64_t) > sizeOfImage)
+                    break;
+                uint64_t callback = 0;
+                SIZE_T cbRead = 0;
+                if (!ReadProcessMemory(process, reinterpret_cast<void*>(slotAddr), &callback, sizeof(callback), &cbRead) ||
+                    cbRead != sizeof(callback))
+                    return fail("manual map TLS callback read failed: " + Win32ErrorText(GetLastError()));
+                if (callback == 0)
+                    break;
+                if (callback < base || callback >= base + sizeOfImage)
+                    return fail("manual map TLS callback out of range");
+
+                const RemoteCallOutcome cbCall =
+                    CallOnExistingThread(process, pid, static_cast<uintptr_t>(callback), base, 2, 0, timeout_ms);
+                if (!cbCall.completed)
+                    return fail("manual map TLS callback did not return: " +
+                                    (cbCall.error.empty() ? std::string("no result") : cbCall.error),
+                                cbCall.lastError);
+            }
+        }
+    }
+
     const RemoteCallOutcome call =
         CallOnExistingThread(process, pid, base + image.EntryRva(), base, 1, 0, timeout_ms);
     if (!call.completed)

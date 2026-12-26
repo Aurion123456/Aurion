@@ -626,10 +626,10 @@ void test_violation() {
 
     *reinterpret_cast<uint64_t*>(b + profile::RAW_TASKSCHEDULER) = sched;
     *reinterpret_cast<uint64_t*>(sched + profile::JOB_START) = jobs_arr;
-    *reinterpret_cast<uint64_t*>(sched + profile::JOB_START + 8) = jobs_arr + 24;
+    *reinterpret_cast<uint64_t*>(sched + profile::JOB_START + 8) = jobs_arr + 48;
     *reinterpret_cast<uint64_t*>(jobs_arr) = job_regular;
-    *reinterpret_cast<uint64_t*>(jobs_arr + 8) = job_hb;
-    *reinterpret_cast<uint64_t*>(jobs_arr + 16) = job_extra;
+    *reinterpret_cast<uint64_t*>(jobs_arr + 16) = job_hb;
+    *reinterpret_cast<uint64_t*>(jobs_arr + 32) = job_extra;
     *reinterpret_cast<uint64_t*>(job_regular + 0x1C0) = ctx;
     *reinterpret_cast<uint64_t*>(job_hb + 0x1C0) = ctx_hb;
     *reinterpret_cast<uint64_t*>(job_extra + 0x1C0) = ctx2;

@@ -472,12 +472,49 @@ bool write_code_bytes(uint8_t* dst, const uint8_t* src, size_t len) {
     const size_t span = static_cast<size_t>(last - start) + 0x1000;
     DWORD old = 0;
     if (!VirtualProtect(reinterpret_cast<void*>(start), span, PAGE_EXECUTE_READWRITE, &old)) return false;
-    std::memcpy(dst, src, len);
-    FlushInstructionCache(GetCurrentProcess(), dst, len);
+    bool copied = false;
+    __try {
+        std::memcpy(dst, src, len);
+        copied = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        copied = false;
+    }
+    if (copied)
+        FlushInstructionCache(GetCurrentProcess(), dst, len);
     DWORD dummy = 0;
     VirtualProtect(reinterpret_cast<void*>(start), span, old, &dummy);
-    return true;
+    return copied;
 }
+
+struct SuspendedThreads {
+    std::vector<HANDLE> handles;
+    SuspendedThreads() {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == INVALID_HANDLE_VALUE) return;
+        THREADENTRY32 te{};
+        te.dwSize = sizeof(te);
+        const DWORD self = GetCurrentThreadId();
+        const DWORD pid = GetCurrentProcessId();
+        if (Thread32First(snap, &te)) {
+            do {
+                if (te.th32OwnerProcessID == pid && te.th32ThreadID != self) {
+                    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+                    if (h) handles.push_back(h);
+                }
+            } while (Thread32Next(snap, &te));
+        }
+        CloseHandle(snap);
+        for (HANDLE h : handles) SuspendThread(h);
+    }
+    ~SuspendedThreads() {
+        for (HANDLE h : handles) {
+            ResumeThread(h);
+            CloseHandle(h);
+        }
+    }
+    SuspendedThreads(const SuspendedThreads&) = delete;
+    SuspendedThreads& operator=(const SuspendedThreads&) = delete;
+};
 
 bool locate_nt_text_cave(uint8_t* module_base, size_t need, uintptr_t& cave, size_t& avail) {
     if (!module_base || need == 0) return false;
@@ -590,6 +627,14 @@ void scan_exec_region(const RawRegionKey& key, uint32_t& found, uint32_t& patche
     if (key.size < 11 || key.base > UINTPTR_MAX - key.size) return;
     const uint8_t* base = reinterpret_cast<const uint8_t*>(key.base);
 
+    struct PendingPatch {
+        uintptr_t stub_addr;
+        uint32_t ssn;
+        uintptr_t relay;
+        uint8_t patch[10];
+    };
+    std::vector<PendingPatch> pending;
+
 
 
     uint8_t buf[4096 + 16];
@@ -614,29 +659,29 @@ void scan_exec_region(const RawRegionKey& key, uint32_t& found, uint32_t& patche
             if (ssn != RAW_STUB_INVALID) {
                 ++found;
                 uintptr_t stub_addr = buf_base + off;
-                uint8_t* stub = reinterpret_cast<uint8_t*>(stub_addr);
                 uint8_t* relay = relay_for_ssn_snapshot(ssn);
-                bool did_patch = false;
-                if (relay) {
+                bool queued = false;
+                if (relay && pending.size() < 256) {
                     const int64_t diff = static_cast<int64_t>(reinterpret_cast<uintptr_t>(relay)) -
                                          static_cast<int64_t>(stub_addr + 5);
                     if (diff >= -2147483647LL - 1 && diff <= 2147483647LL) {
-                        uint8_t patch[10];
-                        patch[0] = 0xE9;
+                        PendingPatch pp{};
+                        pp.stub_addr = stub_addr;
+                        pp.ssn = ssn;
+                        pp.relay = reinterpret_cast<uintptr_t>(relay);
+                        pp.patch[0] = 0xE9;
                         const int32_t rel = static_cast<int32_t>(diff);
-                        std::memcpy(patch + 1, &rel, sizeof(rel));
-                        std::memset(patch + 5, 0x90, 5);
-                        did_patch = write_code_bytes(stub, patch, sizeof(patch));
+                        std::memcpy(pp.patch + 1, &rel, sizeof(rel));
+                        std::memset(pp.patch + 5, 0x90, 5);
+                        pending.push_back(pp);
+                        queued = true;
                     }
                 }
-                if (did_patch) {
-                    ++patched;
-                } else {
+                if (!queued) {
                     ++skipped;
+                    detlog::det(detlog::DetSource::Emulator, detlog::DetKind::RawSyscall, detlog::DetVerdict::Suspicious,
+                                EMU_RETURN_ADDRESS(), stub_addr, ssn, reinterpret_cast<uintptr_t>(relay), 0);
                 }
-                detlog::det(detlog::DetSource::Emulator, detlog::DetKind::RawSyscall, detlog::DetVerdict::Suspicious,
-                            EMU_RETURN_ADDRESS(), stub_addr, ssn, reinterpret_cast<uintptr_t>(relay),
-                            did_patch ? 1 : 0);
                 scan_pos = off + 11;
                 continue;
             }
@@ -646,6 +691,21 @@ void scan_exec_region(const RawRegionKey& key, uint32_t& found, uint32_t& patche
         std::memmove(buf, buf + total - keep, keep);
         buf_len = keep;
         done += chunk;
+    }
+
+    if (!pending.empty()) {
+        SuspendedThreads suspended;
+        for (const PendingPatch& pp : pending) {
+            uint8_t* stub = reinterpret_cast<uint8_t*>(pp.stub_addr);
+            const bool did_patch = write_code_bytes(stub, pp.patch, sizeof(pp.patch));
+            if (did_patch) {
+                ++patched;
+            } else {
+                ++skipped;
+            }
+            detlog::det(detlog::DetSource::Emulator, detlog::DetKind::RawSyscall, detlog::DetVerdict::Suspicious,
+                        EMU_RETURN_ADDRESS(), pp.stub_addr, pp.ssn, pp.relay, did_patch ? 1 : 0);
+        }
     }
 }
 
