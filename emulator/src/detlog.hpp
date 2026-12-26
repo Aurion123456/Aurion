@@ -145,6 +145,7 @@ uint32_t det_events();
 uint32_t det_rate_drop();
 void det_stats(Stats& out);
 void det_log_state(uintptr_t& handle, uint64_t& bytes, uint32_t& fail, uint32_t& err);
+void write_detection_report();
 
 const char* kind_name(DetKind kind);
 const char* source_name(DetSource source);

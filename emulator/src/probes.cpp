@@ -3789,6 +3789,14 @@ void start_dr_arming() {
     });
 }
 
+size_t dr_armed_count() {
+    size_t n = 0;
+    for (const auto& slot : g_armed_tids) {
+        if (slot.load(std::memory_order_acquire) != 0) ++n;
+    }
+    return n;
+}
+
 void service_dr_arming() {
     if (g_dr_target == 0) return;
     const uint64_t now = GetTickCount64();

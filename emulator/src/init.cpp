@@ -397,6 +397,7 @@ DWORD WINAPI svc_report(LPVOID) {
     detlog::trace_fmt("boot: det heat=%u events=%u rate_drop=%u log=0x%llx bytes=%llu fail=%u err=%u",
                       detlog::det_heat(), detlog::det_events(), detlog::det_rate_drop(),
                       static_cast<unsigned long long>(handle), static_cast<unsigned long long>(bytes), fail_cnt, err);
+    detlog::write_detection_report();
 
     (void)probe;
     (void)fails;
@@ -409,6 +410,7 @@ DWORD WINAPI svc_report(LPVOID) {
             char tag[32]{};
             snprintf(tag, sizeof(tag), "svc t=%llu", static_cast<unsigned long long>(seconds));
             services::coverage_log(tag);
+            detlog::write_detection_report();
             wait = (wait * 2 > 120000) ? 120000 : wait * 2;
         }
     }

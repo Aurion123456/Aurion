@@ -2,6 +2,7 @@
 #include "config.hpp"
 #include "hwid.hpp"
 #include "profile.hpp"
+#include "probes.hpp"
 #include "services.hpp"
 #include "state.hpp"
 #include "violation.hpp"
@@ -407,6 +408,63 @@ void det_close() {
 void det_snapshot() {
     if (!g_active.load(std::memory_order_acquire)) return;
     det(DetSource::Emulator, DetKind::PatchApplied, DetVerdict::Observed, 0, 0, 0, 0, 0);
+}
+
+void write_detection_report() {
+    if (!enabled()) return;
+    Stats st{};
+    det_stats(st);
+    const probes::RawSyscallStats rs = probes::raw_syscall_stats();
+    Globals& g = g_sink;
+
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    std::string report;
+    char tmp[512]{};
+    auto addf = [&report, &tmp](const char* fmt, ...) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(tmp, sizeof(tmp), fmt, ap);
+        va_end(ap);
+        report += tmp;
+        report += '\n';
+    };
+
+    addf("=== detection report %04u-%02u-%02u %02u:%02u:%02u pid=%lu t=%llu s ===",
+         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+         static_cast<unsigned long>(GetCurrentProcessId()),
+         static_cast<unsigned long long>(boot_ms() / 1000));
+    addf("module_status: %s", module_status());
+    addf("detlog: events=%u suspicious=%u confirmed=%u self_seen=%u heat=%u rate_drop=%u drop=%u",
+         st.total, st.suspicious, st.confirmed, st.self_seen, det_heat(), det_rate_drop(),
+         g.hdr ? g.hdr->drop : 0);
+    addf("detlog_by_kind: debug_checks=%u mem_scans=%u mod_enums=%u thread_stack=%u timing_probes=%u hwid_reads=%u svc_events=%u",
+         st.debug_checks, st.mem_scans, st.mod_enums, st.thread_stack, st.timing_probes, st.hwid_reads, st.svc_events);
+    addf("detlog_last: source=%s kind=%s verdict=%s rva=0x%llx",
+         source_name(st.last_source), kind_name(st.last_kind), verdict_name(st.last_verdict),
+         static_cast<unsigned long long>(st.last_rva));
+    addf("ring: head=%u rate=%u", g.hdr ? g.hdr->head : 0, g.hdr ? g.hdr->rate : 0);
+    addf("raw_syscall: scans=%u regions=%u stubs_found=%u stubs_patched=%u stubs_skipped=%u",
+         rs.scans, rs.regions_seen, rs.stubs_found, rs.stubs_patched, rs.stubs_skipped);
+    addf("dr_arming: armed_threads=%zu", probes::dr_armed_count());
+    if (st.confirmed > 0) {
+        addf("VERDICT: DETECTED (confirmed=%u suspicious=%u self_seen=%u)", st.confirmed, st.suspicious, st.self_seen);
+    } else if (st.suspicious > 0 || st.self_seen > 0) {
+        addf("VERDICT: SUSPICIOUS ACTIVITY (suspicious=%u self_seen=%u)", st.suspicious, st.self_seen);
+    } else {
+        addf("VERDICT: NO DETECTION EVIDENCE OBSERVED");
+    }
+    report += '\n';
+
+    size_t dlen = 0;
+    const wchar_t* d = state::dir(dlen);
+    if (!d || dlen == 0 || dlen >= MAX_PATH - 24) return;
+    std::wstring path = std::wstring(d, dlen) + L"\\detection.log";
+    HANDLE h = create_append(path.c_str());
+    if (h && h != INVALID_HANDLE_VALUE) {
+        write_all(h, report.data(), report.size());
+        CloseHandle(h);
+    }
 }
 
 void record_stat(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller);

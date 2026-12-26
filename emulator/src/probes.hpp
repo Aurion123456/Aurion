@@ -12,6 +12,7 @@ void start_dr_arming();
 
 
 void service_dr_arming();
+size_t dr_armed_count();
 
 
 bool query_committed_raw(const void* addr);
