@@ -1219,6 +1219,7 @@ struct ClientPatchSet
     size_t count;
     const uint8_t* bytes;
     size_t len;
+    bool require_jcc_rel8;
 };
 
 static const uint32_t kPatchCfg[] = {0x191DA0};
@@ -1256,19 +1257,19 @@ static const uint8_t kBytesNop6[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
 static const uint8_t kBytesJmpShort[] = {0xEB};
 
 static const ClientPatchSet kClientPatches[] = {
-    {kPatchCfg, std::size(kPatchCfg), kBytesCfg, std::size(kBytesCfg)},
-    {kPatchRemap, std::size(kPatchRemap), kBytesJmpFar, std::size(kBytesJmpFar)},
-    {kPatchExternalCheck, std::size(kPatchExternalCheck), kBytesXorEax, std::size(kBytesXorEax)},
-    {kPatchDllIntercept, std::size(kPatchDllIntercept), kBytesRet, std::size(kBytesRet)},
-    {kPatchDllSigCheck, std::size(kPatchDllSigCheck), kBytesSigCheck, std::size(kBytesSigCheck)},
-    {kPatchNtSectionBlock, std::size(kPatchNtSectionBlock), kBytesJmpFar, std::size(kBytesJmpFar)},
-    {kPatchWhitelist, std::size(kPatchWhitelist), kBytesJmpFar, std::size(kBytesJmpFar)},
-    {kPatchConsole, std::size(kPatchConsole), kBytesConsoleCheck, std::size(kBytesConsoleCheck)},
-    {kPatchYara, std::size(kPatchYara), kBytesNop2, std::size(kBytesNop2)},
-    {kPatchProcessScan, std::size(kPatchProcessScan), kBytesNop3, std::size(kBytesNop3)},
-    {kPatchTrampolines, std::size(kPatchTrampolines), kBytesJmpShort, std::size(kBytesJmpShort)},
-    {kPatchNop6, std::size(kPatchNop6), kBytesNop6, std::size(kBytesNop6)},
-    {kPatchJmpShort, std::size(kPatchJmpShort), kBytesJmpShort, std::size(kBytesJmpShort)},
+    {kPatchCfg, std::size(kPatchCfg), kBytesCfg, std::size(kBytesCfg), false},
+    {kPatchRemap, std::size(kPatchRemap), kBytesJmpFar, std::size(kBytesJmpFar), false},
+    {kPatchExternalCheck, std::size(kPatchExternalCheck), kBytesXorEax, std::size(kBytesXorEax), false},
+    {kPatchDllIntercept, std::size(kPatchDllIntercept), kBytesRet, std::size(kBytesRet), false},
+    {kPatchDllSigCheck, std::size(kPatchDllSigCheck), kBytesSigCheck, std::size(kBytesSigCheck), false},
+    {kPatchNtSectionBlock, std::size(kPatchNtSectionBlock), kBytesJmpFar, std::size(kBytesJmpFar), false},
+    {kPatchWhitelist, std::size(kPatchWhitelist), kBytesJmpFar, std::size(kBytesJmpFar), false},
+    {kPatchConsole, std::size(kPatchConsole), kBytesConsoleCheck, std::size(kBytesConsoleCheck), false},
+    {kPatchYara, std::size(kPatchYara), kBytesNop2, std::size(kBytesNop2), false},
+    {kPatchProcessScan, std::size(kPatchProcessScan), kBytesNop3, std::size(kBytesNop3), false},
+    {kPatchTrampolines, std::size(kPatchTrampolines), kBytesJmpShort, std::size(kBytesJmpShort), true},
+    {kPatchNop6, std::size(kPatchNop6), kBytesNop6, std::size(kBytesNop6), false},
+    {kPatchJmpShort, std::size(kPatchJmpShort), kBytesJmpShort, std::size(kBytesJmpShort), true},
 };
 
 static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& progress)
@@ -1287,11 +1288,22 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
         return 0;
     }
 
+    // The Leaf patch RVAs are relative to RobloxPlayerBeta.dll (loaded when
+    // joining a game), not the .exe. Patching the .exe corrupts unrelated
+    // instructions (crash at exe+0xD17219 from the patch at exe+0xD1721E).
     uintptr_t base = 0;
-    std::string lookup_error;
-    if (!FindRemoteModuleBase(pid, L"RobloxPlayerBeta.exe", base, lookup_error) || base == 0)
+    for (int attempt = 0; attempt < 20 && base == 0; ++attempt)
     {
-        report("Client patches skipped: main module not found.");
+        std::string lookup_error;
+        if (!FindRemoteModuleBase(pid, L"RobloxPlayerBeta.dll", base, lookup_error) || base == 0)
+        {
+            base = 0;
+            Sleep(250);
+        }
+    }
+    if (base == 0)
+    {
+        report("Client patches skipped: RobloxPlayerBeta.dll not loaded yet (inject again in-game).");
         return 0;
     }
 
@@ -1310,6 +1322,36 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
                                sizeof(size_of_image), &read) ||
             read != sizeof(size_of_image) || size_of_image == 0)
             return 0;
+    }
+
+    // Suspend the client's threads while patching so no thread executes a
+    // half-written instruction sequence (same ordering as the reference).
+    std::vector<HANDLE> suspended_threads;
+    {
+        HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, pid);
+        if (snapshot != INVALID_HANDLE_VALUE)
+        {
+            THREADENTRY32 entry{};
+            entry.dwSize = sizeof(entry);
+            const DWORD self_tid = GetCurrentThreadId();
+            if (Thread32First(snapshot, &entry))
+            {
+                do
+                {
+                    if (entry.th32OwnerProcessID != pid || entry.th32ThreadID == self_tid)
+                        continue;
+                    HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID);
+                    if (thread != nullptr)
+                    {
+                        if (SuspendThread(thread) != static_cast<DWORD>(-1))
+                            suspended_threads.push_back(thread);
+                        else
+                            CloseHandle(thread);
+                    }
+                } while (Thread32Next(snapshot, &entry));
+            }
+            CloseHandle(snapshot);
+        }
     }
 
     size_t applied = 0;
@@ -1339,6 +1381,14 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
                 ++skipped;
                 continue;
             }
+            if (patch.require_jcc_rel8 && (current[0] < 0x70 || current[0] > 0x7F))
+            {
+                // EB sites must currently be Jcc rel8; anything else means
+                // the RVA does not land on the intended instruction in this
+                // build - writing EB there would corrupt it.
+                ++skipped;
+                continue;
+            }
             DWORD old_protect = 0;
             if (!VirtualProtectEx(process, addr, patch.len, PAGE_EXECUTE_READWRITE, &old_protect))
             {
@@ -1360,10 +1410,16 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
             }
         }
     }
-    char line[96]{};
-    snprintf(line, sizeof(line), "Client patches applied: %zu/%zu", applied, total);
+    for (HANDLE thread : suspended_threads)
+    {
+        ResumeThread(thread);
+        CloseHandle(thread);
+    }
+    suspended_threads.clear();
+
+    char line[160]{};
+    snprintf(line, sizeof(line), "Client patches applied: %zu/%zu on RobloxPlayerBeta.dll (%zu skipped)", applied, total, skipped);
     report(line);
-    (void)skipped;
     return applied;
 }
 
