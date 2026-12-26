@@ -248,6 +248,47 @@ bool allowed(const wchar_t* path) {
     return false;
 }
 
+PinGuard pin_guard(const wchar_t* path) {
+    PinGuard guard;
+    if (!path) return guard;
+    const wchar_t* text = config::module_pins();
+    size_t len = text ? wcslen(text) : 0;
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (!file || file == INVALID_HANDLE_VALUE) {
+        detlog::fatal("module pin open failed");
+        return guard;
+    }
+    if (len == 0) {
+        detlog::trace("module unpinned: load allowed");
+        guard.file = file;
+        return guard;
+    }
+    uint8_t pins[MAX_SLOTS][32]{};
+    size_t count = 0;
+    if (!parse_pins(text, len, pins, MAX_SLOTS, count) || count == 0) {
+        CloseHandle(file);
+        detlog::fatal("module pin list invalid");
+        return guard;
+    }
+    uint8_t digest[32]{};
+    uint64_t size = 0;
+    if (!crypto::sha256_handle(file, digest, &size) || size == 0) {
+        CloseHandle(file);
+        detlog::fatal("module pin hash failed");
+        return guard;
+    }
+    for (size_t i = 0; i < count; ++i) {
+        if (std::memcmp(digest, pins[i], 32) == 0) {
+            detlog::trace("module pin matched");
+            guard.file = file;
+            return guard;
+        }
+    }
+    CloseHandle(file);
+    detlog::fatal("module pin mismatch");
+    return guard;
+}
+
 void watch(void* module, const wchar_t* path) {
     HMODULE mod = static_cast<HMODULE>(module);
     if (!mod || !path) return;

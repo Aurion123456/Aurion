@@ -95,11 +95,11 @@ bool sha256(const uint8_t* data, size_t len, uint8_t out[32]) {
     return finish_hash(alg, handle, out);
 }
 
-bool sha256_file(const wchar_t* path, uint8_t out[32], uint64_t* size_out) {
-    if (!path || !out) return false;
-    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
-                              FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (!file || file == INVALID_HANDLE_VALUE) return false;
+bool sha256_handle(HANDLE file, uint8_t out[32], uint64_t* size_out) {
+    if (!file || file == INVALID_HANDLE_VALUE || !out) return false;
+    LARGE_INTEGER start{};
+    start.QuadPart = 0;
+    if (!SetFilePointerEx(file, start, nullptr, FILE_BEGIN)) return false;
 
     BCRYPT_ALG_HANDLE alg = nullptr;
     BCRYPT_HASH_HANDLE handle = nullptr;
@@ -121,8 +121,6 @@ bool sha256_file(const wchar_t* path, uint8_t out[32], uint64_t* size_out) {
             break;
         }
     }
-    CloseHandle(file);
-
     if (!handle) {
         if (alg) BCryptCloseAlgorithmProvider(alg, 0);
         return false;
@@ -133,6 +131,16 @@ bool sha256_file(const wchar_t* path, uint8_t out[32], uint64_t* size_out) {
         BCryptCloseAlgorithmProvider(alg, 0);
     }
     if (ok && size_out) *size_out = total;
+    return ok;
+}
+
+bool sha256_file(const wchar_t* path, uint8_t out[32], uint64_t* size_out) {
+    if (!path || !out) return false;
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_EXISTING,
+                              FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (!file || file == INVALID_HANDLE_VALUE) return false;
+    const bool ok = sha256_handle(file, out, size_out);
+    CloseHandle(file);
     return ok;
 }
 

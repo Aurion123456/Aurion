@@ -2935,6 +2935,71 @@ uint64_t smooth_timing_step(uint64_t prev_real, uint64_t cur_real, uint64_t prev
     return prev_virt + delta;
 }
 
+bool patch16_suspended(uint8_t* addr, const uint8_t* patch16) {
+    std::vector<HANDLE> handles;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    THREADENTRY32 te{};
+    te.dwSize = sizeof(te);
+    const DWORD self = GetCurrentThreadId();
+    const DWORD pid = GetCurrentProcessId();
+    if (Thread32First(snap, &te)) {
+        do {
+            if (te.th32OwnerProcessID == pid && te.th32ThreadID != self) {
+                HANDLE h = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+                if (h) handles.push_back(h);
+            }
+        } while (Thread32Next(snap, &te));
+    }
+    CloseHandle(snap);
+    for (HANDLE h : handles) SuspendThread(h);
+    DWORD old = 0;
+    bool ok = VirtualProtect(addr, 16, PAGE_EXECUTE_READWRITE, &old) != FALSE;
+    if (ok) {
+        std::memcpy(addr, patch16, 16);
+        FlushInstructionCache(GetCurrentProcess(), addr, 16);
+        DWORD dummy = 0;
+        VirtualProtect(addr, 16, old, &dummy);
+    }
+    for (HANDLE h : handles) {
+        ResumeThread(h);
+        CloseHandle(h);
+    }
+    return ok;
+}
+
+bool apply_nt_patch16(uint8_t* addr, const uint8_t* expect16, const uint8_t* patch16) {
+    if ((reinterpret_cast<uintptr_t>(addr) & 15) != 0)
+        return patch16_suspended(addr, patch16);
+    __try {
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            uint8_t cur[16]{};
+            std::memcpy(cur, addr, 16);
+            if (std::memcmp(cur, patch16, 16) == 0) return true;
+            if (std::memcmp(cur, expect16, 16) != 0) return false;
+            int64_t comparand[2]{};
+            std::memcpy(comparand, cur, 16);
+            int64_t desire_lo = 0;
+            int64_t desire_hi = 0;
+            std::memcpy(&desire_lo, patch16, 8);
+            std::memcpy(&desire_hi, patch16 + 8, 8);
+            DWORD old = 0;
+            if (!VirtualProtect(addr, 16, PAGE_EXECUTE_READWRITE, &old)) return false;
+            unsigned char swapped = _InterlockedCompareExchange128(
+                reinterpret_cast<volatile long long*>(addr), desire_hi, desire_lo, comparand);
+            DWORD dummy = 0;
+            VirtualProtect(addr, 16, old, &dummy);
+            if (swapped) {
+                FlushInstructionCache(GetCurrentProcess(), addr, 16);
+                return true;
+            }
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool install_nt_inline() {
     HMODULE nt = GetModuleHandleW(L"ntdll.dll");
     if (!nt) return false;
@@ -3028,15 +3093,12 @@ bool install_nt_inline() {
         uint8_t* addr = installed[i].addr;
         uint8_t patch[16]{};
         const uintptr_t thunk = cave_ready ? (cave_base + i * CAVE_STRIDE) : 0;
-        const size_t patch_len = nt_patch_plan(patch, addr, reinterpret_cast<uintptr_t>(addr),
+        uint8_t orig16[16]{};
+        std::memcpy(orig16, addr, 16);
+        const size_t patch_len = nt_patch_plan(patch, orig16, reinterpret_cast<uintptr_t>(addr),
                                                reinterpret_cast<uintptr_t>(installed[i].wrap), thunk);
         if (patch_len == 0) continue;
-        DWORD old = 0;
-        if (!VirtualProtect(addr, 16, PAGE_EXECUTE_READWRITE, &old)) continue;
-        std::memcpy(addr, patch, 16);
-        FlushInstructionCache(GetCurrentProcess(), addr, 16);
-        DWORD dummy = 0;
-        VirtualProtect(addr, 16, old, &dummy);
+        if (!apply_nt_patch16(addr, orig16, patch)) continue;
         ++patched;
         if (patch_len == 5) {
             ++compact;

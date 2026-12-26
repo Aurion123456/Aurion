@@ -1,7 +1,10 @@
 #pragma once
 
+#include "win.hpp"
+
 #include <cstddef>
 #include <cstdint>
+#include <utility>
 
 namespace module_trust {
 
@@ -15,6 +18,28 @@ void reset();
 
 
 bool allowed(const wchar_t* path);
+
+struct PinGuard {
+    HANDLE file = nullptr;
+    PinGuard() = default;
+    ~PinGuard() {
+        if (file) CloseHandle(file);
+    }
+    PinGuard(const PinGuard&) = delete;
+    PinGuard& operator=(const PinGuard&) = delete;
+    PinGuard(PinGuard&& other) noexcept : file(other.file) { other.file = nullptr; }
+    PinGuard& operator=(PinGuard&& other) noexcept {
+        if (this != &other) {
+            if (file) CloseHandle(file);
+            file = other.file;
+            other.file = nullptr;
+        }
+        return *this;
+    }
+    explicit operator bool() const { return file != nullptr; }
+};
+
+PinGuard pin_guard(const wchar_t* path);
 
 
 void watch(void* module, const wchar_t* path);

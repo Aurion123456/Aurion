@@ -207,13 +207,17 @@ DWORD WINAPI lod(LPVOID) {
         detlog::write_status("OK", 0, "module slot cap reached");
         return 0;
     }
+    std::vector<module_trust::PinGuard> pinGuards;
+    pinGuards.reserve(existing.size());
     for (const auto& p : existing) {
-        if (!module_trust::allowed(p.c_str())) {
+        module_trust::PinGuard guard = module_trust::pin_guard(p.c_str());
+        if (!guard) {
             detlog::fatal_fmt("LODR FAIL pin rejected %ls", p.c_str());
             detlog::set_module_status("rejected", ERROR_ACCESS_DENIED);
             detlog::write_status("FAILED", ERROR_ACCESS_DENIED, "module pin rejected");
             return 0;
         }
+        pinGuards.push_back(std::move(guard));
     }
 
     Sleep(5000);

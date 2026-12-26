@@ -10,6 +10,7 @@ namespace crypto {
 
 bool sha256(const uint8_t* data, size_t len, uint8_t out[32]);
 bool sha256_file(const wchar_t* path, uint8_t out[32], uint64_t* size_out = nullptr);
+bool sha256_handle(HANDLE file, uint8_t out[32], uint64_t* size_out = nullptr);
 
 bool random_bytes(void* out, size_t len);
 bool hmac_sha256(const uint8_t* key, size_t key_len, const uint8_t* data, size_t len, uint8_t out[32]);
