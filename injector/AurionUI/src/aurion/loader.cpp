@@ -32,7 +32,7 @@
 
 namespace {
 
-constexpr const wchar_t* kLoaderVersion = L"1.1.4";
+constexpr const wchar_t* kLoaderVersion = L"1.1.5";
 constexpr const wchar_t* kUpdateApiUrl = L"https://api.github.com/repos/Aurion123456/Aurion/releases/latest";
 constexpr const wchar_t* kUpdateFallbackPage = L"https://github.com/Aurion123456/Aurion/releases/latest";
 constexpr DWORD kUpdateCheckIntervalMs = 6u * 3600u * 1000u;
