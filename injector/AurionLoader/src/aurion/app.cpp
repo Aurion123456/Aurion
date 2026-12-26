@@ -789,6 +789,26 @@ void App::PersistAccounts() {
 }
 
 void App::RefreshAccountState() {
+    // Auto-import the Roblox username reported by a registered instance
+    // (same source as the Discord RPC account detection), so the manager
+    // reflects the signed-in account without manual entry. Hand-added
+    // local profiles are left untouched.
+    for (const InstanceRecord& inst : instances) {
+        if (inst.username.empty()) continue;
+        const std::wstring uname = WideFromUtf8(inst.username);
+        const bool known = std::any_of(accounts.begin(), accounts.end(),
+                                       [&](const AccountEntry& a) { return a.name == uname; });
+        if (!known && accounts.size() < 64) {
+            AccountEntry entry;
+            entry.name = uname;
+            entry.note = L"Detected account";
+            entry.lastUsed = GetTickCount64();
+            accounts.push_back(entry);
+            if (activeAccount.empty()) activeAccount = uname;
+            PersistAccounts();
+        }
+        break;
+    }
     if (activeAccount.empty() && !accounts.empty()) activeAccount = accounts.front().name;
     const bool activeExists = std::any_of(accounts.begin(), accounts.end(),
                                           [&](const AccountEntry& a) { return a.name == activeAccount; });

@@ -1282,6 +1282,8 @@ void App::PollLoader() {
             }
             if (stateChanged && !detected.empty())
                 shared->log.add(LogLevel::Info, "Discord RPC: Roblox account detected: " + detected);
+            if (!detected.empty())
+                RefreshAccountState();
         }
         nextRefreshTick = now + kRefreshIntervalMs;
     }

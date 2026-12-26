@@ -845,6 +845,10 @@ void App::RenderAccounts(Gfx& g) {
     accListMaxScroll = 0.0f;
     accContentRect = RectF{ 0, 0, 0, 0 };
 
+    // Flat surface for this tab: cover the animated glow/watermark backdrop
+    // so the page reads as a plain account manager, not a splash screen.
+    g.FillRect(R(left, top, winW - left, bottom - top), Col::Bg);
+
 
     float headerH = 64.0f;
     RectF ic = R(x0, top + 15.0f, 34, 34);
@@ -979,19 +983,49 @@ void App::RenderAccounts(Gfx& g) {
         drawEmptyState(L"No accounts added", L"Add a Roblox account to launch separate sessions from one place.", true);
     } else {
 
-        g.Text(R(winW - 16.0f - 130.0f, bodyTop + 8.0f, 130.0f, 20.0f),
-               std::to_wstring(filteredAccounts.size()) + L" of " + std::to_wstring(accounts.size()) + L" shown",
-               10.5f, Hex(0x7C7C7C), 400, false, Align::Far, Align::Center);
+        const float listTop = bodyTop + 92.0f;
+        {
+            struct Stat { Icon icon; const wchar_t* label; std::wstring value; float w; };
+            const Stat stats[3] = {
+                { Icon::UserCircle, L"Total accounts", std::to_wstring(accounts.size()), 180.0f },
+                { Icon::Play, L"Running", std::to_wstring(runningCount), 150.0f },
+                { Icon::Check, L"Active", activeAccount.empty() ? L"None" : activeAccount, 260.0f },
+            };
+            float sx = x0;
+            for (const Stat& st : stats) {
+                RectF tile = R(sx, bodyTop + 8.0f, st.w, 52.0f);
+                g.FillRound(tile, 10.0f, Hex(0x181818));
+                g.StrokeRound(tile, 10.0f, Hex(0x282828), 1.0f);
+                DrawIcon(g, st.icon, R(tile.left + 14.0f, Cy(tile) - 8.0f, 16, 16), Hex(0x8A8A8A), 1.5f);
+                g.Text(R(tile.left + 38.0f, tile.top + 7.0f, st.w - 48.0f, 16), st.label, 10.0f, Hex(0x8A8A8A), 600,
+                       false, Align::Near, Align::Center);
+                g.Text(R(tile.left + 38.0f, tile.top + 24.0f, st.w - 48.0f, 22), st.value, 15.0f, Col::Text, 600,
+                       false, Align::Near, Align::Center, true);
+                sx += st.w + 10.0f;
+            }
+            g.Text(R(winW - 16.0f - 170.0f, bodyTop + 24.0f, 170.0f, 20.0f),
+                   std::to_wstring(filteredAccounts.size()) + L" of " + std::to_wstring(accounts.size()) + L" shown",
+                   10.5f, Hex(0x6E6E6E), 400, false, Align::Far, Align::Center);
+        }
+        g.Text(R(x0 + 66.0f, bodyTop + 68.0f, 200.0f, 16.0f), L"Account", 10.0f, Hex(0x6E6E6E), 600,
+               false, Align::Near, Align::Center);
+        g.Text(R(winW - 16.0f - 330.0f, bodyTop + 68.0f, 198.0f, 16.0f), L"Status", 10.0f, Hex(0x6E6E6E), 600,
+               false, Align::Center, Align::Center);
+        g.Text(R(winW - 16.0f - 132.0f, bodyTop + 68.0f, 116.0f, 16.0f), L"Actions", 10.0f, Hex(0x6E6E6E), 600,
+               false, Align::Center, Align::Center);
         if (filteredAccounts.empty()) {
             const bool searching = !accountsSearch.empty() || accFilter != 0;
             drawEmptyState(searching ? L"No accounts match the current view" : L"No accounts in this view",
                            L"Clear the search or switch the filter to see all local profiles.", false);
         } else {
             const float rowH = 64.0f;
-            const float rowPitch = 72.0f;
-            const float pad = 6.0f;
-            accContentRect = R(x0, bodyTop + 34.0f, winW - x0 - 16.0f, bodyBottom - (bodyTop + 34.0f));
-            accListArea = R(accContentRect.left, accContentRect.top, W(accContentRect) - 14.0f, H(accContentRect));
+            const float rowPitch = 64.0f;
+            const float pad = 4.0f;
+            RectF panelRect = R(x0, listTop, winW - x0 - 16.0f, bodyBottom - listTop);
+            g.FillRound(panelRect, 12.0f, Hex(0x151515));
+            g.StrokeRound(panelRect, 12.0f, Hex(0x262626), 1.0f);
+            accContentRect = panelRect;
+            accListArea = R(panelRect.left + 10.0f, panelRect.top + 10.0f, W(panelRect) - 34.0f, H(panelRect) - 20.0f);
             const float contentH = static_cast<float>(filteredAccounts.size()) * rowPitch + pad;
             accListMaxScroll = std::max(0.0f, contentH - H(accListArea));
             accListScroll = std::clamp(accListScroll, 0.0f, accListMaxScroll);
@@ -1008,8 +1042,10 @@ void App::RenderAccounts(Gfx& g) {
                     const bool hot = InRect(clipped, mx, my);
                     const bool active = acct.name == activeAccount;
                     const bool running = active && !processes.empty();
-                    g.FillRound(rowR, 11.0f, hot ? Hex(0x1F1F1F) : Hex(0x191919));
-                    g.StrokeRound(rowR, 11.0f, active ? Hex(0x3C3C3C) : Hex(0x252525), 1.0f);
+                    if (hot) g.FillRect(rowR, Hex(0x1D1D1D));
+                    else if (active) g.FillRect(rowR, Hex(0x1A1A1A));
+                    if (fi + 1 < filteredAccounts.size())
+                        g.FillRect(R(rowR.left, rowR.bottom - 1.0f, W(rowR), 1.0f), Hex(0x232323));
 
                     g.Circle(rowR.left + 28.0f, Cy(rowR), 17.0f, active ? Hex(0x2C2C2C) : Hex(0x222222));
                     if (running) g.Ring(rowR.left + 28.0f, Cy(rowR), 16.5f, Col::Success, 1.2f);
@@ -1080,7 +1116,7 @@ void App::RenderAccounts(Gfx& g) {
                 const float thumbH = std::max(28.0f, trackH * std::clamp(H(accListArea) / contentH, 0.12f, 1.0f));
                 const float frac = accListScroll / accListMaxScroll;
                 const float ty = accListArea.top + 4.0f + (trackH - thumbH) * frac;
-                g.FillRound(R(accContentRect.right - 4.0f, ty, 3.5f, thumbH), 1.75f, Color{ 0.0f, 0.0f, 0.0f, 0.16f });
+                g.FillRound(R(accContentRect.right - 16.0f, ty, 3.5f, thumbH), 1.75f, Color{ 0.0f, 0.0f, 0.0f, 0.16f });
             }
         }
     }
