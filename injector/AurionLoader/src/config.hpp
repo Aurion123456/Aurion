@@ -19,7 +19,6 @@ struct LoaderConfig
     std::wstring themeName = L"Aurion V1";
     std::wstring accounts;
     std::wstring activeAccount;
-    bool multiInstance = false;
     int language = 0;
     bool langAuto = false;
 

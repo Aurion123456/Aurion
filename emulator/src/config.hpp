@@ -21,7 +21,6 @@ inline constexpr bool ROTATE_HWID = false;
 inline constexpr bool TLS_ENABLE = true;
 inline constexpr bool VIOLATION_ENABLE = true;
 inline constexpr bool STATUS_FILE = false;
-inline constexpr bool MULTI_INSTANCE = true;
 inline constexpr bool IAT_CLEAN = true;
 
 
@@ -53,7 +52,6 @@ bool stealth();
 
 
 bool status_file();
-bool multi_instance();
 bool iat_clean();
 bool win_crash_dialog();
 const wchar_t* module_dll();

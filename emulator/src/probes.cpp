@@ -1037,7 +1037,7 @@ BOOL WINAPI proc32_first_w(HANDLE snap_h, LPPROCESSENTRY32W pe) {
     auto first_fn = reinterpret_cast<Proc32WFn>(g_proc32fw.load(std::memory_order_acquire));
     auto next_fn = reinterpret_cast<Proc32WFn>(g_proc32nw.load(std::memory_order_acquire));
     BOOL r = first_fn ? first_fn(snap_h, pe) : FALSE;
-    if (config::multi_instance()) {
+    {
         while (r && hidden_proc32_w(pe)) {
             r = next_fn ? next_fn(snap_h, pe) : Process32NextW(snap_h, pe);
         }
@@ -1048,7 +1048,7 @@ BOOL WINAPI proc32_first_w(HANDLE snap_h, LPPROCESSENTRY32W pe) {
 BOOL WINAPI proc32_next_w(HANDLE snap_h, LPPROCESSENTRY32W pe) {
     auto next_fn = reinterpret_cast<Proc32WFn>(g_proc32nw.load(std::memory_order_acquire));
     BOOL r = next_fn ? next_fn(snap_h, pe) : FALSE;
-    if (config::multi_instance()) {
+    {
         while (r && hidden_proc32_w(pe)) {
             r = next_fn(snap_h, pe);
         }
@@ -1060,7 +1060,7 @@ BOOL WINAPI proc32_first_a(HANDLE snap_h, LPPROCESSENTRY32 pe) {
     auto first_fn = reinterpret_cast<Proc32AFn>(g_proc32fa.load(std::memory_order_acquire));
     auto next_fn = reinterpret_cast<Proc32AFn>(g_proc32na.load(std::memory_order_acquire));
     BOOL r = first_fn ? first_fn(snap_h, pe) : FALSE;
-    if (config::multi_instance()) {
+    {
         while (r && hidden_proc32_a(pe)) {
             r = next_fn ? next_fn(snap_h, pe) : Process32Next(snap_h, pe);
         }
@@ -1071,7 +1071,7 @@ BOOL WINAPI proc32_first_a(HANDLE snap_h, LPPROCESSENTRY32 pe) {
 BOOL WINAPI proc32_next_a(HANDLE snap_h, LPPROCESSENTRY32 pe) {
     auto next_fn = reinterpret_cast<Proc32AFn>(g_proc32na.load(std::memory_order_acquire));
     BOOL r = next_fn ? next_fn(snap_h, pe) : FALSE;
-    if (config::multi_instance()) {
+    {
         while (r && hidden_proc32_a(pe)) {
             r = next_fn(snap_h, pe);
         }
@@ -1261,7 +1261,7 @@ bool is_singleton_name_w(const wchar_t* name) {
 
 
 const char* isolate_name_a(const char* name, char (&buf)[MAX_PATH]) {
-    if (config::multi_instance() && is_singleton_name_a(name)) {
+    if (is_singleton_name_a(name)) {
         int n = std::snprintf(buf, sizeof(buf), "%s_%lu", name, GetCurrentProcessId());
         if (n > 0 && static_cast<size_t>(n) < sizeof(buf)) return buf;
     }
@@ -1269,7 +1269,7 @@ const char* isolate_name_a(const char* name, char (&buf)[MAX_PATH]) {
 }
 
 const wchar_t* isolate_name_w(const wchar_t* name, wchar_t (&buf)[MAX_PATH]) {
-    if (config::multi_instance() && is_singleton_name_w(name)) {
+    if (is_singleton_name_w(name)) {
         int n = _snwprintf_s(buf, MAX_PATH, _TRUNCATE, L"%s_%lu", name, GetCurrentProcessId());
         if (n > 0) return buf;
     }
@@ -1388,7 +1388,7 @@ bool is_other_roblox_window(HWND hwnd) {
 HWND WINAPI find_win_w(LPCWSTR cls, LPCWSTR title) {
     auto fn = reinterpret_cast<FindWinWFn>(g_find_win_w.load(std::memory_order_acquire));
     HWND r = fn ? fn(cls, title) : nullptr;
-    if (config::multi_instance() && is_other_roblox_window(r)) {
+    if (is_other_roblox_window(r)) {
         SetLastError(ERROR_FILE_NOT_FOUND);
         return nullptr;
     }
@@ -1398,7 +1398,7 @@ HWND WINAPI find_win_w(LPCWSTR cls, LPCWSTR title) {
 HWND WINAPI find_win_exw(HWND parent, HWND child, LPCWSTR cls, LPCWSTR title) {
     auto fn = reinterpret_cast<FindWinExWFn>(g_find_win_exw.load(std::memory_order_acquire));
     HWND r = fn ? fn(parent, child, cls, title) : nullptr;
-    if (config::multi_instance()) {
+    {
         while (r && is_other_roblox_window(r)) {
             r = fn(parent, r, cls, title);
         }
@@ -1409,7 +1409,7 @@ HWND WINAPI find_win_exw(HWND parent, HWND child, LPCWSTR cls, LPCWSTR title) {
 HWND WINAPI find_win_a(LPCSTR cls, LPCSTR title) {
     auto fn = reinterpret_cast<FindWinAFn>(g_find_win_a.load(std::memory_order_acquire));
     HWND r = fn ? fn(cls, title) : nullptr;
-    if (config::multi_instance() && is_other_roblox_window(r)) {
+    if (is_other_roblox_window(r)) {
         SetLastError(ERROR_FILE_NOT_FOUND);
         return nullptr;
     }
@@ -1419,7 +1419,7 @@ HWND WINAPI find_win_a(LPCSTR cls, LPCSTR title) {
 HWND WINAPI find_win_exa(HWND parent, HWND child, LPCSTR cls, LPCSTR title) {
     auto fn = reinterpret_cast<FindWinExAFn>(g_find_win_exa.load(std::memory_order_acquire));
     HWND r = fn ? fn(parent, child, cls, title) : nullptr;
-    if (config::multi_instance()) {
+    {
         while (r && is_other_roblox_window(r)) {
             r = fn(parent, r, cls, title);
         }
@@ -1428,7 +1428,7 @@ HWND WINAPI find_win_exa(HWND parent, HWND child, LPCSTR cls, LPCSTR title) {
 }
 
 bool hide_window(HWND hwnd) {
-    return config::multi_instance() && is_other_roblox_window(hwnd);
+    return is_other_roblox_window(hwnd);
 }
 
 int WINAPI get_wintxt_w(HWND hwnd, LPWSTR buf, int cap) {
@@ -1550,7 +1550,7 @@ HWND WINAPI get_window(HWND hwnd, UINT cmd) {
     auto fn = reinterpret_cast<GetWindowFn>(g_get_window.load(std::memory_order_acquire));
     if (!fn) return nullptr;
     HWND r = fn(hwnd, cmd);
-    if (config::multi_instance() && (cmd == GW_HWNDNEXT || cmd == GW_HWNDPREV)) {
+    if ((cmd == GW_HWNDNEXT || cmd == GW_HWNDPREV)) {
         while (r && is_other_roblox_window(r)) {
             r = fn(r, cmd);
         }
@@ -1563,7 +1563,7 @@ HWND WINAPI get_top_window(HWND hwnd) {
     if (!fn) return nullptr;
     auto next_fn = reinterpret_cast<GetWindowFn>(g_get_window.load(std::memory_order_acquire));
     HWND r = fn(hwnd);
-    if (config::multi_instance() && next_fn) {
+    if (next_fn) {
         while (r && is_other_roblox_window(r)) {
             r = next_fn(r, GW_HWNDNEXT);
         }
@@ -1574,14 +1574,14 @@ HWND WINAPI get_top_window(HWND hwnd) {
 HWND WINAPI get_foreground_window() {
     auto fn = reinterpret_cast<GetForegroundFn>(g_get_foreground.load(std::memory_order_acquire));
     HWND r = fn ? fn() : nullptr;
-    if (config::multi_instance() && is_other_roblox_window(r)) return nullptr;
+    if (is_other_roblox_window(r)) return nullptr;
     return r;
 }
 
 HWND WINAPI get_shell_window() {
     auto fn = reinterpret_cast<GetShellWinFn>(g_get_shell_win.load(std::memory_order_acquire));
     HWND r = fn ? fn() : nullptr;
-    if (config::multi_instance() && is_other_roblox_window(r)) return nullptr;
+    if (is_other_roblox_window(r)) return nullptr;
     return r;
 }
 
@@ -2148,7 +2148,7 @@ NTSTATUS WINAPI nt_open_process(PHANDLE out, ACCESS_MASK access, PVOID oa, Clien
     auto fn = reinterpret_cast<NtOpenProcessFn>(g_nt_openprocess.load(std::memory_order_acquire));
     if (!fn) return STATUS_INVALID_PARAMETER_VAL;
     NTSTATUS st = fn(out, access, oa, cid);
-    if (st >= 0 && config::stealth() && config::multi_instance() && cid && out && *out) {
+    if (st >= 0 && config::stealth() && cid && out && *out) {
         uintptr_t pid = reinterpret_cast<uintptr_t>(cid->UniqueProcess);
         if (pid != GetCurrentProcessId()) {
             wchar_t path[MAX_PATH]{};

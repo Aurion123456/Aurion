@@ -876,15 +876,6 @@ void App::RenderAccounts(Gfx& g) {
     DrawIcon(g, Icon::Refresh, R(Cx(refR) - 7, Cy(refR) - 7, 14, 14), refHot ? Col::Text : Hex(0x9A9A9A), 1.6f);
     AddHit(ActAccRefresh, 0, refR);
 
-    float miW = 138.0f, miH = 32.0f;
-    RectF miR = R(refR.left - 10.0f - miW, top + 16.0f, miW, miH);
-    bool miHot = Hover(miR);
-    g.FillRound(miR, 9.0f, Color{ 0.07f, 0.07f, 0.07f, 0.6f });
-    g.StrokeRound(miR, 9.0f, miHot ? Hex(0x3A3A3A) : Hex(0x262626), 1.0f);
-    g.Text(R(miR.left + 12, miR.top, 92, miH), L"Multi-instance", 12.0f, Hex(0xBDBDBD), 400, false, Align::Near, Align::Center);
-    DrawToggle(g, R(miR.right - 42, Cy(miR) - 9, 32, 18), multiInstance);
-    AddHit(ActAccMulti, 0, miR);
-
     g.FillRect(R(left, top + headerH, winW - left, 1.0f), Col::Line);
 
 
@@ -964,13 +955,12 @@ void App::RenderAccounts(Gfx& g) {
 
             g.FillRect(R(card.left + 28.0f, card.top + 224.0f, cardW - 56.0f, 1.0f), Col::Line);
             struct Feat { Icon icon; const wchar_t* label; };
-            const Feat feats[3] = {
+            const Feat feats[2] = {
                 { Icon::UserCircle, L"Separate session per account" },
                 { Icon::Shield, L"Stored only on this PC" },
-                { Icon::Bolt, L"Side-by-side with Multi-instance" },
             };
-            const float colW = (cardW - 56.0f) / 3.0f;
-            for (int i = 0; i < 3; ++i) {
+            const float colW = (cardW - 56.0f) / 2.0f;
+            for (int i = 0; i < 2; ++i) {
                 const float fx = card.left + 28.0f + colW * static_cast<float>(i);
                 DrawIcon(g, feats[i].icon, R(fx + colW * 0.5f - 7.0f, card.top + 236.0f, 14, 14), Hex(0x8A8A8A), 1.5f);
                 g.Text(R(fx + 4.0f, card.top + 254.0f, colW - 8.0f, 24.0f), feats[i].label, 10.5f, Hex(0x8F8F8F), 400,

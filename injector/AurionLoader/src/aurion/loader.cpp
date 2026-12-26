@@ -1043,16 +1043,12 @@ void App::LoaderInit(HWND h) {
     numbers[L"mcpPort"] = config.mcpPort;
     toggles[L"mcpReadOnly"] = config.mcpReadOnly;
     numbers[L"mcpBind"] = config.mcpBind;
-    multiInstance = config.multiInstance;
-    toggles[L"multiInstance"] = multiInstance;
     LoadPersistedSettings();
     ApplyLanguageConfig();
     config.mcpEnabled = IsOn(L"mcpEnable");
     config.mcpPort = Num(L"mcpPort");
     config.mcpReadOnly = IsOn(L"mcpReadOnly");
     config.mcpBind = Num(L"mcpBind");
-    config.multiInstance = IsOn(L"multiInstance");
-    multiInstance = config.multiInstance;
     SetMcpMarker(config.mcpEnabled);
     ParseAccounts(config.accounts);
     activeAccount = config.activeAccount;
@@ -1143,8 +1139,6 @@ void App::LoaderShutdown() {
     config.themeName = selectedTheme;
     config.accounts = SerializeAccounts();
     config.activeAccount = activeAccount;
-    config.multiInstance = IsOn(L"multiInstance");
-    multiInstance = config.multiInstance;
     SetMcpMarker(config.mcpEnabled);
     SaveTabSession();
     PersistSettings();

@@ -8544,7 +8544,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     float ry = top + 4.0f * scale;
 
                                     if (toggle_row("##set_3d_render", "Disable 3D rendering (AFK mode)",
-                                                   "Drops GPU/CPU usage when farming or running multi-instance",
+                                                   "Drops GPU/CPU usage while farming in the background",
                                                    &disable_3d_render, ry, false))
                                     {
                                         const std::string lua =

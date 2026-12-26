@@ -41,7 +41,7 @@ enum Act {
     ActThemeCard, ActAppearanceTab, ActAppearanceFilter, ActThemeSearch, ActThemeAction,
     ActHubSource, ActHubFilter, ActHubSort, ActHubFeaturedToggle, ActHubPlay, ActHubCopy, ActHubSearch, ActHubRefresh,
     ActVerTab, ActVerFilter, ActVerCheck, ActVerRefresh, ActVerKill, ActVerInput, ActVerDownload, ActVerPreset, ActVerSearch, ActVerGetIt,
-    ActAccMulti, ActAccRefresh, ActAccAdd, ActAccSearch, ActAccFilter, ActAccSort, ActAccUse, ActAccRemove,
+    ActAccRefresh, ActAccAdd, ActAccSearch, ActAccFilter, ActAccSort, ActAccUse, ActAccRemove,
     ActPopupItem, ActAbout, ActDiscord,
 
     ActLoaderProcess, ActLoaderInstance, ActLoaderRefresh,
@@ -308,7 +308,6 @@ struct App {
 
     int accFilter = 0;
     int accSort = 0;
-    bool multiInstance = false;
     std::vector<AccountEntry> accounts;
     std::wstring activeAccount;
     int accNextNumber = 1;

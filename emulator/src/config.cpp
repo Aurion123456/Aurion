@@ -28,7 +28,6 @@ constexpr uint32_t BIT_LOAD_MODULE = 1u << 7;
 constexpr uint32_t BIT_STEALTH = 1u << 8;
 constexpr uint32_t BIT_STATUS_FILE = 1u << 9;
 constexpr uint32_t BIT_DEBUG_CONSOLE = 1u << 10;
-constexpr uint32_t BIT_MULTI_INSTANCE = 1u << 11;
 constexpr uint32_t BIT_IAT_CLEAN = 1u << 12;
 constexpr uint32_t BIT_WIN_CRASH_DIALOG = 1u << 13;
 
@@ -37,7 +36,7 @@ constexpr uint32_t DEFAULT_BITS =
     (TLS_ENABLE ? BIT_TLS : 0u) | (MUX_WRITE ? BIT_MUX : 0u) | (VIOLATION_ENABLE ? BIT_VIOLATION : 0u) |
     (RAND_HWID ? BIT_RAND_HWID : 0u) | (RAND_ID ? BIT_RAND_ID : 0u) | (LOAD_MODULE ? BIT_LOAD_MODULE : 0u) |
     (STEALTH ? BIT_STEALTH : 0u) | (STATUS_FILE ? BIT_STATUS_FILE : 0u) |
-    (MULTI_INSTANCE ? BIT_MULTI_INSTANCE : 0u) | (IAT_CLEAN ? BIT_IAT_CLEAN : 0u) |
+    (IAT_CLEAN ? BIT_IAT_CLEAN : 0u) |
     (WIN_CRASH_DIALOG ? BIT_WIN_CRASH_DIALOG : 0u);
 
 std::atomic<uint32_t> g_bits{DEFAULT_BITS};
@@ -67,7 +66,6 @@ constexpr aurion::emu_api::FlagInfo FLAGS[] = {
     {"mux_write", BIT_MUX, aurion::emu_api::Effect::NextAttach, "multiplex write path"},
     {"violation_enable", BIT_VIOLATION, aurion::emu_api::Effect::NextAttach, "violation monitor"},
     {"stealth", BIT_STEALTH, aurion::emu_api::Effect::NextAttach, "hide from PEB and wipe headers"},
-    {"multi_instance", BIT_MULTI_INSTANCE, aurion::emu_api::Effect::NextAttach, "isolate ROBLOX_singleton"},
     {"iat_clean", BIT_IAT_CLEAN, aurion::emu_api::Effect::NextAttach, "keep sensitive IAT slots original"},
     {"load_module", BIT_LOAD_MODULE, aurion::emu_api::Effect::NextAttach, "load Module.dll at boot"},
     {"win_crash_dialog", BIT_WIN_CRASH_DIALOG, aurion::emu_api::Effect::NextAttach, "let Windows show its crash dialog"},
@@ -311,7 +309,6 @@ BOOL CALLBACK init_once_cb(PINIT_ONCE, PVOID, PVOID*) {
         {L"LoadModule", L"EMU_LOAD_MODULE", BIT_LOAD_MODULE},
         {L"Stealth", L"EMU_STEALTH", BIT_STEALTH},
         {L"StatusFile", L"EMU_STATUS_FILE", BIT_STATUS_FILE},
-        {L"MultiInstance", L"EMU_MULTI_INSTANCE", BIT_MULTI_INSTANCE},
         {L"IatClean", L"EMU_IAT_CLEAN", BIT_IAT_CLEAN},
         {L"WinCrashDialog", L"EMU_WIN_CRASH_DIALOG", BIT_WIN_CRASH_DIALOG},
     };
@@ -532,9 +529,6 @@ bool stealth() {
 }
 bool status_file() {
     return is_on(BIT_STATUS_FILE) && !is_on(BIT_STEALTH);
-}
-bool multi_instance() {
-    return is_on(BIT_MULTI_INSTANCE);
 }
 bool iat_clean() {
     return is_on(BIT_IAT_CLEAN);

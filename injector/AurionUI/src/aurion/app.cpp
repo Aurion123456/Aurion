@@ -255,7 +255,6 @@ void App::Init(HWND h) {
     });
 
     AddCategory(*this, L"Client", L"Roblox client attachment and execution behavior.", Icon::Plug, {
-        Tog(L"multiInstance", L"Multi-instance", L"Allow multiple Roblox clients to run side by side.", false),
         Tog(L"autoAttach", L"Auto-attach on launch", L"Inject Aurion V1 as soon as a Roblox client starts.", true),
         Tog(L"executeOnJoin", L"Execute on join", L"Run the primary script after a place finishes loading.", false),
         Tog(L"blockUpdates", L"Block Roblox updates", L"Keep the installed Roblox build from updating.", false),
@@ -653,7 +652,6 @@ void App::PersistSettings() {
     config.mcpPort = Num(L"mcpPort");
     config.mcpReadOnly = IsOn(L"mcpReadOnly");
     config.mcpBind = Num(L"mcpBind");
-    config.multiInstance = IsOn(L"multiInstance");
     config.themeName = selectedTheme;
     config.language = L10n::Language();
     config.langAuto = IsOn(L"langAuto");
@@ -1453,13 +1451,11 @@ void App::Do(int action, int arg) {
         }
         selectedTheme = L"Aurion V1";
         if (!themes.empty()) ApplyThemePalette(themes.front());
-        multiInstance = IsOn(L"multiInstance");
         config.mcpEnabled = IsOn(L"mcpEnable");
         config.mcpPort = Num(L"mcpPort");
         config.mcpReadOnly = IsOn(L"mcpReadOnly");
         config.mcpBind = Num(L"mcpBind");
         config.themeName = selectedTheme;
-        config.multiInstance = multiInstance;
         config.language = L10n::kEnglish;
         config.langAuto = false;
         L10n::SetLanguage(config.language);
@@ -1493,9 +1489,6 @@ void App::Do(int action, int arg) {
                 SetWindowDisplayAffinity(hwnd, on ? WDA_EXCLUDEFROMCAPTURE : WDA_NONE);
             } else if (row.id == L"showAccountChip") {
 
-            } else if (row.id == L"multiInstance") {
-                multiInstance = on;
-                config.multiInstance = on;
             } else if (row.id == L"langAuto") {
                 config.langAuto = on;
                 if (on) {
@@ -1763,12 +1756,6 @@ void App::Do(int action, int arg) {
         }
         break;
     }
-    case ActAccMulti:
-        multiInstance = !multiInstance;
-        toggles[L"multiInstance"] = multiInstance;
-        config.multiInstance = multiInstance;
-        SaveConfig(config);
-        break;
     case ActAccRefresh:
         RefreshAccountState();
         accListScroll = 0;

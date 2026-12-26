@@ -88,7 +88,6 @@ LoaderConfig LoadConfig()
         config.themeName = L"Aurion V1";
     config.accounts = ReadLongString(L"accounts");
     config.activeAccount = ReadString(L"active_account");
-    config.multiInstance = GetPrivateProfileIntW(kSection, L"multi_instance", 0, ConfigFilePath().c_str()) != 0;
     config.language = GetPrivateProfileIntW(kSection, L"language", 0, ConfigFilePath().c_str());
     if (config.language < 0 || config.language > 5)
         config.language = 0;
@@ -115,7 +114,6 @@ void SaveConfig(const LoaderConfig& config)
     WritePrivateProfileStringW(kSection, L"theme", config.themeName.c_str(), path.c_str());
     WritePrivateProfileStringW(kSection, L"accounts", config.accounts.c_str(), path.c_str());
     WritePrivateProfileStringW(kSection, L"active_account", config.activeAccount.c_str(), path.c_str());
-    WritePrivateProfileStringW(kSection, L"multi_instance", config.multiInstance ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(kSection, L"language", std::to_wstring(config.language).c_str(), path.c_str());
     WritePrivateProfileStringW(kSection, L"lang_auto", config.langAuto ? L"1" : L"0", path.c_str());
     WritePrivateProfileStringW(kSection, L"settings", config.settings.c_str(), path.c_str());
