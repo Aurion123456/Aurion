@@ -1718,7 +1718,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
             if (slash != std::wstring::npos)
             {
                 const std::wstring exe_dir = exe_full.substr(0, slash);
-                const std::wstring copy_name = L"AurionModule-" + std::to_wstring(pid) + L"-" +
+                const std::wstring copy_name = L"m" + std::to_wstring(pid) + L"-" +
                                                std::to_wstring(GetTickCount64()) + L".dll";
                 const std::wstring copy_path = exe_dir + L"\\" + copy_name;
                 if (CopyFileW(absolute_path.c_str(), copy_path.c_str(), FALSE))
@@ -1726,7 +1726,9 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
                     report("Staged path did not load; retrying from " + Utf8FromWide(copy_path) + "...");
                     exe_dir_retry_ran = true;
                     found = try_load_from(copy_path, copy_name);
-                    if (found)
+                    if (!found)
+                        DeleteFileW(copy_path.c_str());
+                    else
                         mapped_name = copy_name;
                 }
                 else

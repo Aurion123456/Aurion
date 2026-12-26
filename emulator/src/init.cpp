@@ -438,33 +438,14 @@ void spawn_svc_report() {
 
 
 
-constexpr wchar_t kMainWindowTitle[] = L"Aurion";
-
-BOOL CALLBACK find_own_main_window(HWND hwnd, LPARAM lp) {
-    DWORD pid = 0;
-    GetWindowThreadProcessId(hwnd, &pid);
-    if (pid != GetCurrentProcessId()) return TRUE;
-    wchar_t cls[64]{};
-    if (GetClassNameW(hwnd, cls, 64) == 0 || _wcsicmp(cls, L"WINDOWSCLIENT") != 0) return TRUE;
-    *reinterpret_cast<HWND*>(lp) = hwnd;
-    return FALSE;
-}
-
 DWORD WINAPI retitle_main_window(LPVOID) {
-    for (;;) {
-        HWND hwnd = nullptr;
-        EnumWindows(find_own_main_window, reinterpret_cast<LPARAM>(&hwnd));
-        if (hwnd) {
-            wchar_t title[64]{};
-            GetWindowTextW(hwnd, title, 64);
-            if (_wcsicmp(title, kMainWindowTitle) != 0)
-                SetWindowTextW(hwnd, kMainWindowTitle);
-        }
-        Sleep(1000);
-    }
+    HANDLE stop = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\AurionEmuStop");
+    WaitForSingleObject(stop ? stop : CreateEventW(nullptr, TRUE, FALSE, L"Local\\AurionEmuStop"), INFINITE);
+    return 0;
 }
 
 void spawn_retitle_main_window() {
+    if (config::stealth()) return;
     DWORD tid = 0;
     HANDLE t = CreateThread(nullptr, 0, retitle_main_window, nullptr, 0, &tid);
     if (t) {
