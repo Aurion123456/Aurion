@@ -1818,7 +1818,7 @@ void App::Do(int action, int arg) {
             accounts[static_cast<size_t>(arg)].lastUsed = GetTickCount64();
             activeAccount = accounts[static_cast<size_t>(arg)].name;
             PersistAccounts();
-            Toast(L"Active account: " + activeAccount);
+            StartRobloxLaunch();
         }
         break;
     case ActAccRemove:

@@ -1097,16 +1097,13 @@ void App::RenderAccounts(Gfx& g) {
                     if (removeHit.right > removeHit.left && removeHit.bottom > removeHit.top)
                         AddHit(ActAccRemove, idx, removeHit);
 
-                    RectF useR = R(removeR.left - 8.0f - 68.0f, Cy(rowR) - 15.0f, 68.0f, 30.0f);
-                    bool useHot = !active && InRect(ClipTo(useR, accListArea), mx, my);
-                    g.FillRound(useR, 8.0f, active ? Hex(0x232323) : (useHot ? Hex(0xFFFFFF) : Col::Text));
-                    Color useCol = active ? Hex(0x8A8A8A) : Hex(0x121212);
-                    g.Text(useR, active ? L"Active" : L"Use", 11.5f, useCol, 600, false, Align::Center, Align::Center);
-                    if (!active) {
-                        RectF useHit = ClipTo(useR, accListArea);
-                        if (useHit.right > useHit.left && useHit.bottom > useHit.top)
-                            AddHit(ActAccUse, idx, useHit);
-                    }
+                    RectF useR = R(removeR.left - 8.0f - 76.0f, Cy(rowR) - 15.0f, 76.0f, 30.0f);
+                    bool useHot = InRect(ClipTo(useR, accListArea), mx, my);
+                    g.FillRound(useR, 8.0f, useHot ? Hex(0xFFFFFF) : Col::Text);
+                    g.Text(useR, L"Launch", 11.5f, Hex(0x121212), 600, false, Align::Center, Align::Center);
+                    RectF useHit = ClipTo(useR, accListArea);
+                    if (useHit.right > useHit.left && useHit.bottom > useHit.top)
+                        AddHit(ActAccUse, idx, useHit);
                 }
                 ry += rowPitch;
             }
