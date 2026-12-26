@@ -1213,6 +1213,160 @@ static void ReportMissingDependencies(const PeImage& image, const std::wstring& 
     }
 }
 
+struct ClientPatchSet
+{
+    const uint32_t* rvas;
+    size_t count;
+    const uint8_t* bytes;
+    size_t len;
+};
+
+static const uint32_t kPatchCfg[] = {0x191DA0};
+static const uint32_t kPatchRemap[] = {0x2EB53C};
+static const uint32_t kPatchExternalCheck[] = {0x293388, 0xDD33C3};
+static const uint32_t kPatchDllIntercept[] = {0xA969C0};
+static const uint32_t kPatchDllSigCheck[] = {0xBC6308};
+static const uint32_t kPatchNtSectionBlock[] = {0x637D77};
+static const uint32_t kPatchWhitelist[] = {0x4389D0};
+static const uint32_t kPatchConsole[] = {0x2631C1};
+static const uint32_t kPatchYara[] = {0x31D6A7};
+static const uint32_t kPatchProcessScan[] = {0x391254};
+static const uint32_t kPatchTrampolines[] = {0x413A6A};
+static const uint32_t kPatchNop6[] = {0x33E47B, 0x34DD37, 0x35C143, 0x361573, 0x3665FA, 0x36B357, 0x3811C0, 0x389740,
+                                     0x390E69, 0x39546E, 0x471F53, 0x49107B};
+static const uint32_t kPatchJmpShort[] = {
+    0x1003B5, 0x145475, 0x146FF3, 0x1622E9, 0x164039, 0x186E12, 0x1E7BB8, 0x229613, 0x2347F5, 0x2AFD4C,
+    0x2F7C07, 0x3242D7, 0x330B62, 0x332992, 0x33320E, 0x333CBD, 0x33451D, 0x3352E8, 0x335F13, 0x3371AD,
+    0x3381A8, 0x338F31, 0x33A156, 0x33A8CD, 0x33BCA9, 0x33CFBA, 0x33D90C, 0x360189, 0x369C2C, 0x3A9830,
+    0x3B1901, 0x3C05D7, 0x3C6EF1, 0x41336C, 0x442ABF, 0x4716B9, 0x4806FC, 0x540A01, 0x5AD6A8, 0x5D01EB,
+    0x5DEE64, 0x6159E7, 0x641A0A, 0x6500F0, 0x996495, 0x9AD7E9, 0x9EC245, 0xB53E74, 0xBC61DD,
+    0xCA21A1, 0xCDD43A, 0xD1721E, 0xD3D6E0, 0xD92C85, 0xDA33BB, 0xDB3CEF, 0xDB48E1, 0xDBB1FC,
+    0xDD1412, 0xDD7E18, 0xE60B84, 0xE61F52, 0xE6272E, 0xEB98FC,
+};
+
+static const uint8_t kBytesCfg[] = {0xFF, 0xE0, 0xC3};
+static const uint8_t kBytesJmpFar[] = {0x90, 0xE9};
+static const uint8_t kBytesXorEax[] = {0x31, 0xC0};
+static const uint8_t kBytesRet[] = {0xC3};
+static const uint8_t kBytesSigCheck[] = {0x41, 0xB3, 0x01, 0x90, 0x90, 0x90, 0x90, 0x90};
+static const uint8_t kBytesConsoleCheck[] = {0x38, 0xC9, 0x90, 0x90, 0x90};
+static const uint8_t kBytesNop2[] = {0x90, 0x90};
+static const uint8_t kBytesNop3[] = {0x90, 0x90, 0x90};
+static const uint8_t kBytesNop6[] = {0x90, 0x90, 0x90, 0x90, 0x90, 0x90};
+static const uint8_t kBytesJmpShort[] = {0xEB};
+
+static const ClientPatchSet kClientPatches[] = {
+    {kPatchCfg, std::size(kPatchCfg), kBytesCfg, std::size(kBytesCfg)},
+    {kPatchRemap, std::size(kPatchRemap), kBytesJmpFar, std::size(kBytesJmpFar)},
+    {kPatchExternalCheck, std::size(kPatchExternalCheck), kBytesXorEax, std::size(kBytesXorEax)},
+    {kPatchDllIntercept, std::size(kPatchDllIntercept), kBytesRet, std::size(kBytesRet)},
+    {kPatchDllSigCheck, std::size(kPatchDllSigCheck), kBytesSigCheck, std::size(kBytesSigCheck)},
+    {kPatchNtSectionBlock, std::size(kPatchNtSectionBlock), kBytesJmpFar, std::size(kBytesJmpFar)},
+    {kPatchWhitelist, std::size(kPatchWhitelist), kBytesJmpFar, std::size(kBytesJmpFar)},
+    {kPatchConsole, std::size(kPatchConsole), kBytesConsoleCheck, std::size(kBytesConsoleCheck)},
+    {kPatchYara, std::size(kPatchYara), kBytesNop2, std::size(kBytesNop2)},
+    {kPatchProcessScan, std::size(kPatchProcessScan), kBytesNop3, std::size(kBytesNop3)},
+    {kPatchTrampolines, std::size(kPatchTrampolines), kBytesJmpShort, std::size(kBytesJmpShort)},
+    {kPatchNop6, std::size(kPatchNop6), kBytesNop6, std::size(kBytesNop6)},
+    {kPatchJmpShort, std::size(kPatchJmpShort), kBytesJmpShort, std::size(kBytesJmpShort)},
+};
+
+static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& progress)
+{
+    auto report = [&progress](const std::string& line) {
+        if (progress)
+            progress(line);
+    };
+
+    wchar_t exe_path[MAX_PATH * 2]{};
+    DWORD exe_path_size = static_cast<DWORD>(std::size(exe_path));
+    if (!QueryFullProcessImageNameW(process, 0, exe_path, &exe_path_size) ||
+        wcsstr(exe_path, L"version-52ce6b53b208434f") == nullptr)
+    {
+        report("Client patches skipped: unsupported client build.");
+        return 0;
+    }
+
+    uintptr_t base = 0;
+    std::string lookup_error;
+    if (!FindRemoteModuleBase(pid, L"RobloxPlayerBeta.exe", base, lookup_error) || base == 0)
+    {
+        report("Client patches skipped: main module not found.");
+        return 0;
+    }
+
+    uint32_t size_of_image = 0;
+    {
+        uint32_t e_lfanew = 0;
+        SIZE_T read = 0;
+        if (!ReadProcessMemory(process, reinterpret_cast<const void*>(base + 0x3C), &e_lfanew, sizeof(e_lfanew), &read) ||
+            read != sizeof(e_lfanew) || e_lfanew == 0 || e_lfanew >= 0x1000)
+            return 0;
+        uint32_t signature = 0;
+        if (!ReadProcessMemory(process, reinterpret_cast<const void*>(base + e_lfanew), &signature, sizeof(signature), &read) ||
+            read != sizeof(signature) || signature != 0x4550)
+            return 0;
+        if (!ReadProcessMemory(process, reinterpret_cast<const void*>(base + e_lfanew + 24 + 56), &size_of_image,
+                               sizeof(size_of_image), &read) ||
+            read != sizeof(size_of_image) || size_of_image == 0)
+            return 0;
+    }
+
+    size_t applied = 0;
+    size_t skipped = 0;
+    size_t total = 0;
+    for (const ClientPatchSet& patch : kClientPatches)
+    {
+        total += patch.count;
+        for (size_t i = 0; i < patch.count; ++i)
+        {
+            const uint32_t rva = patch.rvas[i];
+            if (static_cast<uint64_t>(rva) + patch.len > size_of_image)
+            {
+                ++skipped;
+                continue;
+            }
+            void* addr = reinterpret_cast<void*>(base + rva);
+            uint8_t current[16]{};
+            SIZE_T read = 0;
+            if (!ReadProcessMemory(process, addr, current, patch.len, &read) || read != patch.len)
+            {
+                ++skipped;
+                continue;
+            }
+            if (std::memcmp(current, patch.bytes, patch.len) == 0)
+            {
+                ++skipped;
+                continue;
+            }
+            DWORD old_protect = 0;
+            if (!VirtualProtectEx(process, addr, patch.len, PAGE_EXECUTE_READWRITE, &old_protect))
+            {
+                ++skipped;
+                continue;
+            }
+            SIZE_T written = 0;
+            const bool ok = WriteProcessMemory(process, addr, patch.bytes, patch.len, &written) && written == patch.len;
+            DWORD tmp = 0;
+            VirtualProtectEx(process, addr, patch.len, old_protect, &tmp);
+            if (ok)
+            {
+                FlushInstructionCache(process, addr, patch.len);
+                ++applied;
+            }
+            else
+            {
+                ++skipped;
+            }
+        }
+    }
+    char line[96]{};
+    snprintf(line, sizeof(line), "Client patches applied: %zu/%zu", applied, total);
+    report(line);
+    (void)skipped;
+    return applied;
+}
+
 InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const ProgressFn& progress)
 {
     InjectResult result;
@@ -1316,6 +1470,8 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         return result;
     }
     report("Process handle opened for PID " + std::to_string(pid));
+
+    ApplyClientPatches(process, pid, progress);
 
     const HMODULE kernel = GetModuleHandleW(L"kernel32.dll");
     const FARPROC load_library = kernel ? GetProcAddress(kernel, "LoadLibraryW") : nullptr;
@@ -1449,17 +1605,15 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         }
     }
 
-    const bool force_manual_map = ForceManualMap();
     bool found = false;
-    if (!force_manual_map)
-        found = try_load_from(absolute_path, module_file_name);
+    found = try_load_from(absolute_path, module_file_name);
 
 
 
 
 
     bool exe_dir_retry_ran = false;
-    if (!found && !load_timed_out && !force_manual_map)
+    if (!found && !load_timed_out)
     {
         wchar_t exe_path[MAX_PATH * 2]{};
         DWORD exe_path_size = static_cast<DWORD>(std::size(exe_path));
@@ -1491,24 +1645,6 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
     }
 
 
-
-    if (!found && !load_timed_out)
-    {
-        report("LoadLibraryW paths failed; manual-mapping Module.dll...");
-        const ManualMapOutcome mapped =
-            ManualMapModule(process, pid, pe_image, kLoadLibraryTimeoutMs, report);
-        if (mapped.mapped)
-        {
-            found = true;
-            module_base = mapped.base;
-            mapped_name = module_file_name;
-            result.loadThreadExit = 0;
-        }
-        else
-        {
-            report(mapped.error);
-        }
-    }
 
     if (load_timed_out)
     {
