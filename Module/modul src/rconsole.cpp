@@ -67,7 +67,7 @@ bool EnsureConsole()
     ConsoleHandle = GetStdHandle(STD_OUTPUT_HANDLE);
     ConsoleInputHandle = GetStdHandle(STD_INPUT_HANDLE);
 
-    SetConsoleTitleA("justafatguy67");
+    SetConsoleTitleA("Log");
     SetConsoleOutputCP(CP_UTF8);
 
 
