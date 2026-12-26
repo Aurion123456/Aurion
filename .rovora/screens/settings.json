@@ -1,0 +1,1038 @@
+{
+  "schemaVersion": 1,
+  "screenId": "settings",
+  "title": "Settings",
+  "revision": 1,
+  "styleProfile": "midnight-arcade",
+  "target": "StarterGui",
+  "root": {
+    "id": "settings",
+    "type": "ScreenGui",
+    "props": {
+      "ScreenInsets": "CoreUISafeInsets"
+    },
+    "children": [
+      {
+        "id": "settings-open",
+        "type": "TextButton",
+        "props": {
+          "AnchorPoint": [
+            0.0,
+            0.5
+          ],
+          "BackgroundColor3": "$color.primary",
+          "Font": "$font.heading",
+          "Position": [
+            0.0,
+            16.0,
+            0.42,
+            0.0
+          ],
+          "Size": [
+            0.0,
+            132.0,
+            0.0,
+            48.0
+          ],
+          "Text": "Settings",
+          "TextColor3": "$color.primaryText",
+          "TextSize": "$text.body"
+        },
+        "states": {
+          "disabled": {
+            "BackgroundTransparency": 0.6,
+            "TextTransparency": 0.4
+          },
+          "hover": {
+            "BackgroundTransparency": 0.12
+          },
+          "pressed": {
+            "BackgroundTransparency": 0.3
+          }
+        },
+        "children": [
+          {
+            "id": "settings-open-corner",
+            "type": "UICorner",
+            "name": "Corner",
+            "props": {
+              "CornerRadius": [
+                0,
+                "$radius.md"
+              ]
+            }
+          },
+          {
+            "id": "settings-open-stroke",
+            "type": "UIStroke",
+            "name": "Stroke",
+            "props": {
+              "ApplyStrokeMode": "Border",
+              "Color": "$color.outline",
+              "Thickness": "$stroke.thick"
+            }
+          }
+        ]
+      },
+      {
+        "id": "settings-panel",
+        "type": "Frame",
+        "props": {
+          "Active": true,
+          "AnchorPoint": [
+            0.5,
+            0.5
+          ],
+          "BackgroundColor3": "$color.background",
+          "Position": [
+            0.5,
+            0.0,
+            0.5,
+            0.0
+          ],
+          "Size": [
+            0.92,
+            0.0,
+            0.92,
+            0.0
+          ],
+          "Visible": false
+        },
+        "children": [
+          {
+            "id": "settings-panel-corner",
+            "type": "UICorner",
+            "name": "Corner",
+            "props": {
+              "CornerRadius": [
+                0,
+                "$radius.lg"
+              ]
+            }
+          },
+          {
+            "id": "settings-panel-stroke",
+            "type": "UIStroke",
+            "name": "Stroke",
+            "props": {
+              "ApplyStrokeMode": "Border",
+              "Color": "$color.outline",
+              "Thickness": "$stroke.thick"
+            }
+          },
+          {
+            "id": "settings-panel-limits",
+            "type": "UISizeConstraint",
+            "name": "Limits",
+            "props": {
+              "MaxSize": [
+                520,
+                330
+              ],
+              "MinSize": [
+                280,
+                220
+              ]
+            }
+          },
+          {
+            "id": "settings-header",
+            "type": "Frame",
+            "name": "Header",
+            "props": {
+              "BackgroundTransparency": 1,
+              "Size": [
+                1.0,
+                0.0,
+                0.0,
+                60.0
+              ]
+            },
+            "children": [
+              {
+                "id": "settings-title",
+                "type": "TextLabel",
+                "name": "Title",
+                "props": {
+                  "AnchorPoint": [
+                    0.0,
+                    0.0
+                  ],
+                  "BackgroundTransparency": 1,
+                  "Font": "$font.heading",
+                  "Position": [
+                    0.0,
+                    22.0,
+                    0.0,
+                    0.0
+                  ],
+                  "Size": [
+                    1.0,
+                    -92.0,
+                    1.0,
+                    0.0
+                  ],
+                  "Text": "Settings",
+                  "TextColor3": "$color.text",
+                  "TextSize": "$text.title",
+                  "TextTruncate": "AtEnd",
+                  "TextXAlignment": "Left"
+                }
+              },
+              {
+                "id": "settings-close",
+                "type": "TextButton",
+                "name": "Close",
+                "props": {
+                  "AnchorPoint": [
+                    1.0,
+                    0.5
+                  ],
+                  "BackgroundColor3": "$color.raised",
+                  "Font": "$font.heading",
+                  "Position": [
+                    1.0,
+                    -10.0,
+                    0.5,
+                    0.0
+                  ],
+                  "Size": [
+                    0.0,
+                    44.0,
+                    0.0,
+                    44.0
+                  ],
+                  "Text": "X",
+                  "TextColor3": "$color.text",
+                  "TextSize": "$text.body"
+                },
+                "states": {
+                  "disabled": {
+                    "BackgroundTransparency": 0.6,
+                    "TextTransparency": 0.4
+                  },
+                  "hover": {
+                    "BackgroundTransparency": 0.12
+                  },
+                  "pressed": {
+                    "BackgroundTransparency": 0.3
+                  }
+                },
+                "children": [
+                  {
+                    "id": "settings-close-corner",
+                    "type": "UICorner",
+                    "name": "Corner",
+                    "props": {
+                      "CornerRadius": [
+                        0,
+                        "$radius.md"
+                      ]
+                    }
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "id": "settings-body",
+            "type": "ScrollingFrame",
+            "name": "Body",
+            "props": {
+              "AnchorPoint": [
+                0.0,
+                0.0
+              ],
+              "AutomaticCanvasSize": "Y",
+              "BackgroundTransparency": 1,
+              "CanvasSize": [
+                0,
+                0,
+                0,
+                0
+              ],
+              "Position": [
+                0.0,
+                0.0,
+                0.0,
+                60.0
+              ],
+              "ScrollBarImageColor3": "$color.muted",
+              "ScrollBarThickness": 6,
+              "ScrollingDirection": "Y",
+              "Size": [
+                1.0,
+                0.0,
+                1.0,
+                -60.0
+              ]
+            },
+            "children": [
+              {
+                "id": "settings-body-padding",
+                "type": "UIPadding",
+                "name": "Padding",
+                "props": {
+                  "PaddingBottom": [
+                    0,
+                    "$space.sm"
+                  ],
+                  "PaddingLeft": [
+                    0,
+                    "$space.md"
+                  ],
+                  "PaddingRight": [
+                    0,
+                    "$space.md"
+                  ],
+                  "PaddingTop": [
+                    0,
+                    "$space.sm"
+                  ]
+                }
+              },
+              {
+                "id": "settings-body-list",
+                "type": "UIListLayout",
+                "name": "List",
+                "props": {
+                  "FillDirection": "Vertical",
+                  "Padding": [
+                    0,
+                    "$space.sm"
+                  ]
+                }
+              },
+              {
+                "id": "music-row",
+                "type": "Frame",
+                "props": {
+                  "BackgroundColor3": "$color.surface",
+                  "Size": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    68.0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "music-row-corner",
+                    "type": "UICorner",
+                    "name": "Corner",
+                    "props": {
+                      "CornerRadius": [
+                        0,
+                        "$radius.md"
+                      ]
+                    }
+                  },
+                  {
+                    "id": "music-label",
+                    "type": "TextLabel",
+                    "name": "Label",
+                    "props": {
+                      "AnchorPoint": [
+                        0.0,
+                        0.0
+                      ],
+                      "BackgroundTransparency": 1,
+                      "Font": "$font.heading",
+                      "Position": [
+                        0.0,
+                        16.0,
+                        0.0,
+                        11.0
+                      ],
+                      "Size": [
+                        1.0,
+                        -120.0,
+                        0.0,
+                        24.0
+                      ],
+                      "Text": "Music",
+                      "TextColor3": "$color.text",
+                      "TextSize": "$text.body",
+                      "TextTruncate": "AtEnd",
+                      "TextXAlignment": "Left"
+                    }
+                  },
+                  {
+                    "id": "music-hint",
+                    "type": "TextLabel",
+                    "name": "Hint",
+                    "props": {
+                      "AnchorPoint": [
+                        0.0,
+                        0.0
+                      ],
+                      "BackgroundTransparency": 1,
+                      "Font": "$font.body",
+                      "Position": [
+                        0.0,
+                        16.0,
+                        0.0,
+                        36.0
+                      ],
+                      "Size": [
+                        1.0,
+                        -120.0,
+                        0.0,
+                        20.0
+                      ],
+                      "Text": "Background tracks",
+                      "TextColor3": "$color.muted",
+                      "TextSize": "$text.caption",
+                      "TextTruncate": "AtEnd",
+                      "TextXAlignment": "Left"
+                    }
+                  },
+                  {
+                    "id": "music-switch",
+                    "type": "TextButton",
+                    "name": "Switch",
+                    "props": {
+                      "AnchorPoint": [
+                        1.0,
+                        0.5
+                      ],
+                      "BackgroundColor3": "$color.raised",
+                      "Position": [
+                        1.0,
+                        -14.0,
+                        0.5,
+                        0.0
+                      ],
+                      "Size": [
+                        0.0,
+                        78.0,
+                        0.0,
+                        44.0
+                      ],
+                      "Text": ""
+                    },
+                    "states": {
+                      "hover": {
+                        "BackgroundTransparency": 0.1
+                      },
+                      "pressed": {
+                        "BackgroundTransparency": 0.25
+                      }
+                    },
+                    "children": [
+                      {
+                        "id": "music-switch-corner",
+                        "type": "UICorner",
+                        "name": "Corner",
+                        "props": {
+                          "CornerRadius": [
+                            0,
+                            "$radius.pill"
+                          ]
+                        }
+                      },
+                      {
+                        "id": "music-switch-stroke",
+                        "type": "UIStroke",
+                        "name": "Stroke",
+                        "props": {
+                          "ApplyStrokeMode": "Border",
+                          "Color": "$color.outline",
+                          "Thickness": "$stroke.thin"
+                        }
+                      },
+                      {
+                        "id": "music-knob",
+                        "type": "Frame",
+                        "name": "Knob",
+                        "props": {
+                          "AnchorPoint": [
+                            0.0,
+                            0.5
+                          ],
+                          "BackgroundColor3": "$color.text",
+                          "Position": [
+                            0.0,
+                            6.0,
+                            0.5,
+                            0.0
+                          ],
+                          "Size": [
+                            0.0,
+                            32.0,
+                            0.0,
+                            32.0
+                          ]
+                        },
+                        "children": [
+                          {
+                            "id": "music-knob-corner",
+                            "type": "UICorner",
+                            "name": "Corner",
+                            "props": {
+                              "CornerRadius": [
+                                0,
+                                "$radius.pill"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "effects-row",
+                "type": "Frame",
+                "props": {
+                  "BackgroundColor3": "$color.surface",
+                  "Size": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    68.0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "effects-row-corner",
+                    "type": "UICorner",
+                    "name": "Corner",
+                    "props": {
+                      "CornerRadius": [
+                        0,
+                        "$radius.md"
+                      ]
+                    }
+                  },
+                  {
+                    "id": "effects-label",
+                    "type": "TextLabel",
+                    "name": "Label",
+                    "props": {
+                      "AnchorPoint": [
+                        0.0,
+                        0.0
+                      ],
+                      "BackgroundTransparency": 1,
+                      "Font": "$font.heading",
+                      "Position": [
+                        0.0,
+                        16.0,
+                        0.0,
+                        11.0
+                      ],
+                      "Size": [
+                        1.0,
+                        -120.0,
+                        0.0,
+                        24.0
+                      ],
+                      "Text": "Sound effects",
+                      "TextColor3": "$color.text",
+                      "TextSize": "$text.body",
+                      "TextTruncate": "AtEnd",
+                      "TextXAlignment": "Left"
+                    }
+                  },
+                  {
+                    "id": "effects-hint",
+                    "type": "TextLabel",
+                    "name": "Hint",
+                    "props": {
+                      "AnchorPoint": [
+                        0.0,
+                        0.0
+                      ],
+                      "BackgroundTransparency": 1,
+                      "Font": "$font.body",
+                      "Position": [
+                        0.0,
+                        16.0,
+                        0.0,
+                        36.0
+                      ],
+                      "Size": [
+                        1.0,
+                        -120.0,
+                        0.0,
+                        20.0
+                      ],
+                      "Text": "Hits, coins and clicks",
+                      "TextColor3": "$color.muted",
+                      "TextSize": "$text.caption",
+                      "TextTruncate": "AtEnd",
+                      "TextXAlignment": "Left"
+                    }
+                  },
+                  {
+                    "id": "effects-switch",
+                    "type": "TextButton",
+                    "name": "Switch",
+                    "props": {
+                      "AnchorPoint": [
+                        1.0,
+                        0.5
+                      ],
+                      "BackgroundColor3": "$color.raised",
+                      "Position": [
+                        1.0,
+                        -14.0,
+                        0.5,
+                        0.0
+                      ],
+                      "Size": [
+                        0.0,
+                        78.0,
+                        0.0,
+                        44.0
+                      ],
+                      "Text": ""
+                    },
+                    "states": {
+                      "hover": {
+                        "BackgroundTransparency": 0.1
+                      },
+                      "pressed": {
+                        "BackgroundTransparency": 0.25
+                      }
+                    },
+                    "children": [
+                      {
+                        "id": "effects-switch-corner",
+                        "type": "UICorner",
+                        "name": "Corner",
+                        "props": {
+                          "CornerRadius": [
+                            0,
+                            "$radius.pill"
+                          ]
+                        }
+                      },
+                      {
+                        "id": "effects-switch-stroke",
+                        "type": "UIStroke",
+                        "name": "Stroke",
+                        "props": {
+                          "ApplyStrokeMode": "Border",
+                          "Color": "$color.outline",
+                          "Thickness": "$stroke.thin"
+                        }
+                      },
+                      {
+                        "id": "effects-knob",
+                        "type": "Frame",
+                        "name": "Knob",
+                        "props": {
+                          "AnchorPoint": [
+                            0.0,
+                            0.5
+                          ],
+                          "BackgroundColor3": "$color.text",
+                          "Position": [
+                            0.0,
+                            6.0,
+                            0.5,
+                            0.0
+                          ],
+                          "Size": [
+                            0.0,
+                            32.0,
+                            0.0,
+                            32.0
+                          ]
+                        },
+                        "children": [
+                          {
+                            "id": "effects-knob-corner",
+                            "type": "UICorner",
+                            "name": "Corner",
+                            "props": {
+                              "CornerRadius": [
+                                0,
+                                "$radius.pill"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              },
+              {
+                "id": "shake-row",
+                "type": "Frame",
+                "props": {
+                  "BackgroundColor3": "$color.surface",
+                  "Size": [
+                    1.0,
+                    0.0,
+                    0.0,
+                    68.0
+                  ]
+                },
+                "children": [
+                  {
+                    "id": "shake-row-corner",
+                    "type": "UICorner",
+                    "name": "Corner",
+                    "props": {
+                      "CornerRadius": [
+                        0,
+                        "$radius.md"
+                      ]
+                    }
+                  },
+                  {
+                    "id": "shake-label",
+                    "type": "TextLabel",
+                    "name": "Label",
+                    "props": {
+                      "AnchorPoint": [
+                        0.0,
+                        0.0
+                      ],
+                      "BackgroundTransparency": 1,
+                      "Font": "$font.heading",
+                      "Position": [
+                        0.0,
+                        16.0,
+                        0.0,
+                        11.0
+                      ],
+                      "Size": [
+                        1.0,
+                        -120.0,
+                        0.0,
+                        24.0
+                      ],
+                      "Text": "Camera shake",
+                      "TextColor3": "$color.text",
+                      "TextSize": "$text.body",
+                      "TextTruncate": "AtEnd",
+                      "TextXAlignment": "Left"
+                    }
+                  },
+                  {
+                    "id": "shake-hint",
+                    "type": "TextLabel",
+                    "name": "Hint",
+                    "props": {
+                      "AnchorPoint": [
+                        0.0,
+                        0.0
+                      ],
+                      "BackgroundTransparency": 1,
+                      "Font": "$font.body",
+                      "Position": [
+                        0.0,
+                        16.0,
+                        0.0,
+                        36.0
+                      ],
+                      "Size": [
+                        1.0,
+                        -120.0,
+                        0.0,
+                        20.0
+                      ],
+                      "Text": "Turn off if it feels uncomfortable",
+                      "TextColor3": "$color.muted",
+                      "TextSize": "$text.caption",
+                      "TextTruncate": "AtEnd",
+                      "TextXAlignment": "Left"
+                    }
+                  },
+                  {
+                    "id": "shake-switch",
+                    "type": "TextButton",
+                    "name": "Switch",
+                    "props": {
+                      "AnchorPoint": [
+                        1.0,
+                        0.5
+                      ],
+                      "BackgroundColor3": "$color.raised",
+                      "Position": [
+                        1.0,
+                        -14.0,
+                        0.5,
+                        0.0
+                      ],
+                      "Size": [
+                        0.0,
+                        78.0,
+                        0.0,
+                        44.0
+                      ],
+                      "Text": ""
+                    },
+                    "states": {
+                      "hover": {
+                        "BackgroundTransparency": 0.1
+                      },
+                      "pressed": {
+                        "BackgroundTransparency": 0.25
+                      }
+                    },
+                    "children": [
+                      {
+                        "id": "shake-switch-corner",
+                        "type": "UICorner",
+                        "name": "Corner",
+                        "props": {
+                          "CornerRadius": [
+                            0,
+                            "$radius.pill"
+                          ]
+                        }
+                      },
+                      {
+                        "id": "shake-switch-stroke",
+                        "type": "UIStroke",
+                        "name": "Stroke",
+                        "props": {
+                          "ApplyStrokeMode": "Border",
+                          "Color": "$color.outline",
+                          "Thickness": "$stroke.thin"
+                        }
+                      },
+                      {
+                        "id": "shake-knob",
+                        "type": "Frame",
+                        "name": "Knob",
+                        "props": {
+                          "AnchorPoint": [
+                            0.0,
+                            0.5
+                          ],
+                          "BackgroundColor3": "$color.text",
+                          "Position": [
+                            0.0,
+                            6.0,
+                            0.5,
+                            0.0
+                          ],
+                          "Size": [
+                            0.0,
+                            32.0,
+                            0.0,
+                            32.0
+                          ]
+                        },
+                        "children": [
+                          {
+                            "id": "shake-knob-corner",
+                            "type": "UICorner",
+                            "name": "Corner",
+                            "props": {
+                              "CornerRadius": [
+                                0,
+                                "$radius.pill"
+                              ]
+                            }
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "bindings": [
+    {
+      "name": "ToggleSettings",
+      "node": "settings-open",
+      "action": {
+        "kind": "toggleVisible",
+        "target": "settings-panel"
+      }
+    },
+    {
+      "name": "CloseSettings",
+      "node": "settings-close",
+      "action": {
+        "kind": "hide",
+        "target": "settings-panel"
+      }
+    },
+    {
+      "name": "ToggleMusic",
+      "node": "music-switch",
+      "action": {
+        "kind": "toggleValue",
+        "key": "MusicEnabled",
+        "default": true,
+        "on": [
+          {
+            "node": "music-switch",
+            "props": {
+              "BackgroundColor3": "$color.primary"
+            }
+          },
+          {
+            "node": "music-knob",
+            "props": {
+              "AnchorPoint": [
+                1.0,
+                0.5
+              ],
+              "BackgroundColor3": "$color.primaryText",
+              "Position": [
+                1.0,
+                -6.0,
+                0.5,
+                0.0
+              ]
+            }
+          }
+        ],
+        "off": [
+          {
+            "node": "music-switch",
+            "props": {
+              "BackgroundColor3": "$color.raised"
+            }
+          },
+          {
+            "node": "music-knob",
+            "props": {
+              "AnchorPoint": [
+                0.0,
+                0.5
+              ],
+              "BackgroundColor3": "$color.muted",
+              "Position": [
+                0.0,
+                6.0,
+                0.5,
+                0.0
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ToggleSoundEffects",
+      "node": "effects-switch",
+      "action": {
+        "kind": "toggleValue",
+        "key": "SoundEffectsEnabled",
+        "default": true,
+        "on": [
+          {
+            "node": "effects-switch",
+            "props": {
+              "BackgroundColor3": "$color.primary"
+            }
+          },
+          {
+            "node": "effects-knob",
+            "props": {
+              "AnchorPoint": [
+                1.0,
+                0.5
+              ],
+              "BackgroundColor3": "$color.primaryText",
+              "Position": [
+                1.0,
+                -6.0,
+                0.5,
+                0.0
+              ]
+            }
+          }
+        ],
+        "off": [
+          {
+            "node": "effects-switch",
+            "props": {
+              "BackgroundColor3": "$color.raised"
+            }
+          },
+          {
+            "node": "effects-knob",
+            "props": {
+              "AnchorPoint": [
+                0.0,
+                0.5
+              ],
+              "BackgroundColor3": "$color.muted",
+              "Position": [
+                0.0,
+                6.0,
+                0.5,
+                0.0
+              ]
+            }
+          }
+        ]
+      }
+    },
+    {
+      "name": "ToggleCameraShake",
+      "node": "shake-switch",
+      "action": {
+        "kind": "toggleValue",
+        "key": "CameraShakeEnabled",
+        "default": false,
+        "on": [
+          {
+            "node": "shake-switch",
+            "props": {
+              "BackgroundColor3": "$color.primary"
+            }
+          },
+          {
+            "node": "shake-knob",
+            "props": {
+              "AnchorPoint": [
+                1.0,
+                0.5
+              ],
+              "BackgroundColor3": "$color.primaryText",
+              "Position": [
+                1.0,
+                -6.0,
+                0.5,
+                0.0
+              ]
+            }
+          }
+        ],
+        "off": [
+          {
+            "node": "shake-switch",
+            "props": {
+              "BackgroundColor3": "$color.raised"
+            }
+          },
+          {
+            "node": "shake-knob",
+            "props": {
+              "AnchorPoint": [
+                0.0,
+                0.5
+              ],
+              "BackgroundColor3": "$color.muted",
+              "Position": [
+                0.0,
+                6.0,
+                0.5,
+                0.0
+              ]
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -505,6 +505,10 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
     {
         if (attempts >= kHijackMaxThreads)
             break;
+
+
+
+
         if (outcome.completed && (!retry_on_zero_return || outcome.returnValue != 0))
             break;
         if (candidate.score <= -1000)

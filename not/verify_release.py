@@ -39,7 +39,7 @@ from cryptography.hazmat.primitives.asymmetric import ec
 
 def embedded_pubkey_pem(root: Path) -> bytes:
 
-    header = root / "Module" / "core" / "trust" / "aurion_pubkey.hpp"
+    header = root / "Module" / "modul src" / "aurion_pubkey.hpp"
 
     text = header.read_text(encoding="utf-8", errors="replace")
 
