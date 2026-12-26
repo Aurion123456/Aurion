@@ -1739,11 +1739,6 @@ NTSTATUS WINAPI nt_qvm(HANDLE process, PVOID base_addr, ULONG cls, PVOID buf, SI
 }
 
 BOOL WINAPI crdp(HANDLE process, PBOOL present) {
-    if (config::stealth()) {
-        (void)process;
-        if (present) *present = FALSE;
-        return TRUE;
-    }
     auto fn = reinterpret_cast<CrdpFn>(g_crdp.load(std::memory_order_acquire));
     return fn ? fn(process, present) : FALSE;
 }

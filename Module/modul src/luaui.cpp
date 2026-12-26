@@ -1380,7 +1380,10 @@ int imgui_pushstylecolor(lua_State* L)
 {
     WindowUD* w = current_window();
     ui_instruction_t inst = base(w, ui_instruction_t::PUSH_STYLE_COLOR);
-    inst.style_index = (int)luaL_checkinteger(L, 1);
+    const long long idx = luaL_checkinteger(L, 1);
+    if (idx < 0 || idx >= ImGuiCol_COUNT)
+        luaL_error(L, "PushStyleColor index out of range");
+    inst.style_index = (int)idx;
     if (lua_istable(L, 2))
     {
         read_color4(L, 2, inst.style_color);

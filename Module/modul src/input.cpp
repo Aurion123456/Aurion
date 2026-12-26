@@ -139,10 +139,6 @@ void PostKey(UINT message, WPARAM key, LPARAM extra = 0)
     in.ki.wScan = static_cast<WORD>(MapVirtualKeyW(static_cast<UINT>(key), MAPVK_VK_TO_VSC));
     in.ki.dwFlags = up ? KEYEVENTF_KEYUP : 0;
     SendInput(1, &in, sizeof(INPUT));
-
-
-    const UINT scan = MapVirtualKeyW(static_cast<UINT>(key), MAPVK_VK_TO_VSC) << 16;
-    PostMessageA(hwnd, message, key, scan | extra);
 }
 
 

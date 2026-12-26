@@ -127,14 +127,14 @@ int getgenv(lua_State* L)
 }
 int identifyexecutor(lua_State* L)
 {
-    lua_pushstring(L, ModuleInfo::ExecutorName);
+    lua_pushstring(L, ModuleInfo::IdentifyExecutorName);
     const std::string version = BuildIdentity::VersionWithBuild();
     lua_pushlstring(L, version.data(), version.size());
     return 2;
 }
 int getexecutorname(lua_State* L)
 {
-    lua_pushstring(L, ModuleInfo::ExecutorName);
+    lua_pushstring(L, ModuleInfo::IdentifyExecutorName);
     return 1;
 }
 int GetObjects(lua_State* L)

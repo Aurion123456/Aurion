@@ -76,13 +76,7 @@ bool env_observe() {
 }
 
 bool observe_armed() {
-
-
-    if (config::stealth()) return false;
-    HANDLE h = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\RobloxObserve");
-    if (!h) return false;
-    CloseHandle(h);
-    return true;
+    return false;
 }
 
 bool observe() {
@@ -327,7 +321,7 @@ void det_init() {
 
 
     const bool want_log = enabled() && !config::stealth();
-    const bool want = enabled() || observe() || config::debug_console();
+    const bool want = !config::stealth() && (enabled() || observe() || config::debug_console());
     g_active.store(want, std::memory_order_release);
     if (!want) return;
 

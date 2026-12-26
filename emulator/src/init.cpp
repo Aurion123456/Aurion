@@ -335,7 +335,7 @@ namespace {
 
 
 void suppress_crash_dialog() {
-    if (config::win_crash_dialog()) return;
+    if (config::win_crash_dialog() || config::stealth()) return;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 }
 
@@ -438,20 +438,7 @@ void spawn_svc_report() {
 
 
 
-DWORD WINAPI retitle_main_window(LPVOID) {
-    HANDLE stop = OpenEventW(SYNCHRONIZE, FALSE, L"Local\\AurionEmuStop");
-    WaitForSingleObject(stop ? stop : CreateEventW(nullptr, TRUE, FALSE, L"Local\\AurionEmuStop"), INFINITE);
-    return 0;
-}
-
 void spawn_retitle_main_window() {
-    if (config::stealth()) return;
-    DWORD tid = 0;
-    HANDLE t = CreateThread(nullptr, 0, retitle_main_window, nullptr, 0, &tid);
-    if (t) {
-        state::add_hidden_tid(tid);
-        CloseHandle(t);
-    }
 }
 
 bool ep_with_base(uint8_t* base) {

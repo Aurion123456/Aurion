@@ -1088,7 +1088,7 @@ bool winhttp_get_bytes(const std::string& url, std::string& out, size_t max_byte
     const std::string path = path_start == std::string::npos ? "/" : url.substr(path_start);
     const std::wstring whost(host.begin(), host.end());
     const std::wstring wpath(path.begin(), path.end());
-    HINTERNET session = WinHttpOpen(L"AurionExecutor/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+    HINTERNET session = WinHttpOpen(L"Executor/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                                     WINHTTP_NO_PROXY_BYPASS, 0);
     if (!session)
         return false;
@@ -2199,8 +2199,9 @@ static void render_instruction(module::core::graphics::ui::ui_instruction_t* ins
     }
     case module::core::graphics::ui::ui_instruction_t::PUSH_STYLE_COLOR:
     {
-        PushStyleColor(inst->style_index,
-                       ImVec4(inst->style_color[0], inst->style_color[1], inst->style_color[2], inst->style_color[3]));
+        if (inst->style_index >= 0 && inst->style_index < ImGuiCol_COUNT)
+            PushStyleColor(inst->style_index,
+                           ImVec4(inst->style_color[0], inst->style_color[1], inst->style_color[2], inst->style_color[3]));
         break;
     }
     case module::core::graphics::ui::ui_instruction_t::POP_STYLE_COLOR:

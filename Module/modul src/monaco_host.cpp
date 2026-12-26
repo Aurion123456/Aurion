@@ -85,7 +85,7 @@ State& S()
     return state;
 }
 
-const wchar_t* kHostClass = L"AurionMonacoHost";
+const wchar_t* kHostClass = L"MHost";
 
 constexpr int kHostOffscreenX = -32000;
 constexpr int kHostOffscreenY = -32000;
@@ -697,7 +697,7 @@ bool map_local_monaco(ICoreWebView2* webview, std::wstring& folder)
     ICoreWebView2_3* webview3 = nullptr;
     if (FAILED(webview->QueryInterface(IID_PPV_ARGS(&webview3))) || !webview3)
         return false;
-    const HRESULT hr = webview3->SetVirtualHostNameToFolderMapping(L"orion.local", folder.c_str(),
+    const HRESULT hr = webview3->SetVirtualHostNameToFolderMapping(L"localhost", folder.c_str(),
                                                                    COREWEBVIEW2_HOST_RESOURCE_ACCESS_KIND_ALLOW);
     LOGF("Monaco", "virtual host mapping hr=0x%08X folder=%ls", static_cast<unsigned>(hr), folder.c_str());
     webview3->Release();
@@ -1196,7 +1196,7 @@ void host_thread()
                             if (map_local_monaco(webview, monaco_dir))
                             {
                                 LOGF("Monaco", "loading local Monaco bundle from %ls", monaco_dir.c_str());
-                                const HRESULT nav = webview->Navigate(L"https://orion.local/editor.html");
+                                const HRESULT nav = webview->Navigate(L"https://localhost/editor.html");
                                 LOGF("Monaco", "Navigate hr=0x%08X", static_cast<unsigned>(nav));
                             }
                             else
