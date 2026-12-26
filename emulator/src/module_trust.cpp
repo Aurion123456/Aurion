@@ -126,6 +126,15 @@ DWORD WINAPI watcher(LPVOID param) {
 
 }
 
+bool try_copy_bytes(void* dst, const void* src, size_t len) {
+    __try {
+        std::memcpy(dst, src, len);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
 bool hash_module_memory(uintptr_t base, size_t size, uint8_t out[32]) {
     if (base == 0 || size == 0 || !out || size > (1ull << 30)) return false;
     if (base > UINTPTR_MAX - size) return false;
@@ -145,7 +154,8 @@ bool hash_module_memory(uintptr_t base, size_t size, uint8_t out[32]) {
             readable_protect(mbi.Protect)) {
             const size_t old = bytes.size();
             bytes.resize(old + take);
-            std::memcpy(bytes.data() + old, reinterpret_cast<const void*>(cur), take);
+            if (!try_copy_bytes(bytes.data() + old, reinterpret_cast<const void*>(cur), take))
+                return false;
         }
         cur = next;
     }

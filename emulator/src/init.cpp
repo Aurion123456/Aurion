@@ -666,9 +666,18 @@ bool init() {
 }
 
 bool prep() {
-    int expected = 0;
-    if (!g_prep_once.compare_exchange_strong(expected, 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
-        return true;
+    for (;;) {
+        int state = g_prep_once.load(std::memory_order_acquire);
+        if (state == 2) {
+            return true;
+        }
+        if (state == 1) {
+            Sleep(10);
+            continue;
+        }
+        if (g_prep_once.compare_exchange_strong(state, 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
+            break;
+        }
     }
 
     probes::prepare_dr_watch();
@@ -736,6 +745,7 @@ bool prep() {
         detlog::set_module_status("disabled", 0);
     }
     detlog::write_status("OK", 0, "prepared");
+    g_prep_once.store(2, std::memory_order_release);
     return true;
 }
 

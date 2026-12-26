@@ -173,7 +173,11 @@ size_t mem_read_available(uintptr_t addr, void* out, size_t want) {
         const uintptr_t end = start + mbi.RegionSize;
         if (here < start || here >= end) break;
         const size_t take = std::min<size_t>(end - here, want - done);
-        std::memcpy(dst + done, reinterpret_cast<const void*>(here), take);
+        __try {
+            std::memcpy(dst + done, reinterpret_cast<const void*>(here), take);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            break;
+        }
         done += take;
     }
     return done;

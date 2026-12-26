@@ -513,6 +513,7 @@ bool decode_compressed_block(const uint8_t* src, size_t src_len, std::vector<uin
             if (6ULL + s1 + s2 + s3 > stream_len) return false;
             size_t s4 = stream_len - 6 - s1 - s2 - s3;
             size_t q = (regen_size + 3) / 4;
+            if (3 * q > regen_size) return false;
             size_t len4 = regen_size - 3 * q;
             const uint8_t* p1 = stream_ptr + 6;
             const uint8_t* p2 = p1 + s1;

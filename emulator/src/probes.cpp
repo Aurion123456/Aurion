@@ -1890,6 +1890,7 @@ LSTATUS WINAPI reg_query_a(HKEY key, LPCSTR sub, LPCSTR name, LPDWORD type, LPBY
             while (n < sizeof(tmp) && tmp[n] != '\0') ++n;
             if (n + 1 <= cap) {
                 std::memcpy(data, tmp, n + 1);
+                if (type) *type = REG_SZ;
                 *size = static_cast<DWORD>(n + 1);
                 return ERROR_SUCCESS;
             }
@@ -1912,6 +1913,7 @@ LSTATUS WINAPI reg_query_w(HKEY key, LPCWSTR sub, LPCWSTR name, LPDWORD type, LP
                 for (size_t i = 0; i <= n; ++i) {
                     out[i] = static_cast<wchar_t>(tmp[i]);
                 }
+                if (type) *type = REG_SZ;
                 *size = static_cast<DWORD>((n + 1) * sizeof(wchar_t));
                 return ERROR_SUCCESS;
             }
@@ -2168,7 +2170,7 @@ bool hidden_file_w(const wchar_t* path) {
 DWORD WINAPI final_path_w(HANDLE file, LPWSTR out, DWORD cch, DWORD flags) {
     auto fn = reinterpret_cast<FinalPathWFn>(g_final_path_w.load(std::memory_order_acquire));
     DWORD r = fn ? fn(file, out, cch, flags) : 0;
-    if (r > 0 && out && cch > 0 && hidden_file_w(out)) {
+    if (r > 0 && r < cch && out && hidden_file_w(out)) {
         out[0] = L'\0';
         SetLastError(ERROR_FILE_NOT_FOUND);
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HandleQuery, detlog::DetVerdict::Observed,
@@ -2181,7 +2183,7 @@ DWORD WINAPI final_path_w(HANDLE file, LPWSTR out, DWORD cch, DWORD flags) {
 DWORD WINAPI final_path_a(HANDLE file, LPSTR out, DWORD cch, DWORD flags) {
     auto fn = reinterpret_cast<FinalPathAFn>(g_final_path_a.load(std::memory_order_acquire));
     DWORD r = fn ? fn(file, out, cch, flags) : 0;
-    if (r > 0 && out && cch > 0 && config::stealth() && self_name_a(out)) {
+    if (r > 0 && r < cch && out && config::stealth() && self_name_a(out)) {
         out[0] = '\0';
         SetLastError(ERROR_FILE_NOT_FOUND);
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HandleQuery, detlog::DetVerdict::Observed,
@@ -3190,8 +3192,9 @@ size_t install_raw_syscall_guard(uint8_t* base) {
             intptr_t diff = reinterpret_cast<intptr_t>(relay_slot) - reinterpret_cast<intptr_t>(stub + 5);
             if (diff < INT32_MIN || diff > INT32_MAX) continue;
             uintptr_t page = reinterpret_cast<uintptr_t>(stub) & ~uintptr_t(0xFFF);
+            const size_t span = (reinterpret_cast<uintptr_t>(stub) - page) + 10 > 0x1000 ? 0x2000 : 0x1000;
             DWORD old = 0;
-            if (!VirtualProtect(reinterpret_cast<void*>(page), 0x1000, PAGE_EXECUTE_READWRITE, &old)) continue;
+            if (!VirtualProtect(reinterpret_cast<void*>(page), span, PAGE_EXECUTE_READWRITE, &old)) continue;
             uint8_t patch[10];
             patch[0] = 0xE9;
             int32_t rel32 = static_cast<int32_t>(diff);
@@ -3199,7 +3202,7 @@ size_t install_raw_syscall_guard(uint8_t* base) {
             std::memset(patch + 5, 0x90, 5);
             std::memcpy(stub, patch, sizeof(patch));
             DWORD dummy = 0;
-            VirtualProtect(reinterpret_cast<void*>(page), 0x1000, old, &dummy);
+            VirtualProtect(reinterpret_cast<void*>(page), span, old, &dummy);
             FlushInstructionCache(GetCurrentProcess(), stub, sizeof(patch));
             ++patched;
             off += 9;
@@ -3689,11 +3692,9 @@ constexpr uint64_t DR_SWEEP_INTERVAL_MS = 250;
 
 bool already_armed(DWORD tid) {
     for (const auto& slot : g_armed_tids) {
-        DWORD v = slot.load(std::memory_order_acquire);
-        if (v == tid) return true;
-        if (v == 0) return false;
+        if (slot.load(std::memory_order_acquire) == tid) return true;
     }
-    return true;
+    return false;
 }
 
 void remember_armed(DWORD tid) {

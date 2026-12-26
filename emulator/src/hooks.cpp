@@ -140,8 +140,12 @@ void tramp_free(std::atomic<void*>& out) {
 
 bool sv_eq(const Sv* s, const char* want, size_t want_len) {
     if (!s) return false;
-    return reinterpret_cast<uintptr_t>(s->ptr) > 0xFFFF && s->len == want_len &&
-           std::memcmp(s->ptr, want, want_len) == 0;
+    __try {
+        return reinterpret_cast<uintptr_t>(s->ptr) > 0xFFFF && s->len == want_len &&
+               std::memcmp(s->ptr, want, want_len) == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 uint8_t ascii_lower(uint8_t c) {
@@ -150,11 +154,15 @@ uint8_t ascii_lower(uint8_t c) {
 
 bool sv_ends_with_ci(const Sv* s, const char* suffix, size_t suffix_len) {
     if (!s || reinterpret_cast<uintptr_t>(s->ptr) <= 0xFFFF || s->len < suffix_len || suffix_len == 0) return false;
-    const uint8_t* tail = s->ptr + (s->len - suffix_len);
-    for (size_t i = 0; i < suffix_len; ++i) {
-        if (ascii_lower(tail[i]) != ascii_lower(static_cast<uint8_t>(suffix[i]))) return false;
+    __try {
+        const uint8_t* tail = s->ptr + (s->len - suffix_len);
+        for (size_t i = 0; i < suffix_len; ++i) {
+            if (ascii_lower(tail[i]) != ascii_lower(static_cast<uint8_t>(suffix[i]))) return false;
+        }
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
     }
-    return true;
 }
 
 size_t WINAPI id_detour(void* object, const Sv* key, const Sv* value, uint8_t flags) {
@@ -168,10 +176,16 @@ size_t WINAPI id_detour(void* object, const Sv* key, const Sv* value, uint8_t fl
         return call_orig(value);
     }
     uint8_t buf[512]{};
+    __try {
+        std::memcpy(buf, value->ptr, value->len);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return call_orig(value);
+    }
+    const uint8_t orig_first = buf[0];
     uint32_t s =
         state::seed() ^ (kind == 1 ? 0x6C8E9CF5u : 0xA37F41D9u) ^ (static_cast<uint32_t>(value->len) * 0x9E3779B9u);
     for (size_t i = 0; i < value->len; ++i) {
-        uint8_t c = value->ptr[i];
+        uint8_t c = buf[i];
         s ^= static_cast<uint32_t>(c) + static_cast<uint32_t>(i) * 0x045D9F3Bu;
         uint32_t r = util::xors(s);
         if (c >= '0' && c <= '9')
@@ -187,7 +201,7 @@ size_t WINAPI id_detour(void* object, const Sv* key, const Sv* value, uint8_t fl
         else
             buf[i] = c;
     }
-    if (value->ptr[0] >= '1' && value->ptr[0] <= '9' && buf[0] == '0') {
+    if (orig_first >= '1' && orig_first <= '9' && buf[0] == '0') {
         buf[0] = static_cast<uint8_t>('1' + (util::xors(s) % 9));
     }
     Sv spoof{buf, value->len};

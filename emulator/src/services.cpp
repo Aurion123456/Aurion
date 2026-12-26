@@ -289,10 +289,16 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
     uint64_t base = reinterpret_cast<uintptr_t>(state::base());
     uint64_t lo = base + layout.text_rva;
     uint64_t hi = base + layout.text_map;
-    if (ret < lo || ret + sizeof(FAULT_PROLOG) > hi) {
+    if (ret < lo || ret > hi - sizeof(FAULT_PROLOG)) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
-    if (std::memcmp(reinterpret_cast<const void*>(ret), FAULT_PROLOG, sizeof(FAULT_PROLOG)) != 0) {
+    bool prolog_match = false;
+    __try {
+        prolog_match = std::memcmp(reinterpret_cast<const void*>(ret), FAULT_PROLOG, sizeof(FAULT_PROLOG)) == 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return EXCEPTION_CONTINUE_SEARCH;
+    }
+    if (!prolog_match) {
         return EXCEPTION_CONTINUE_SEARCH;
     }
 

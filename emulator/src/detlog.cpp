@@ -384,6 +384,7 @@ void det_init() {
 
 void det_close() {
     stop_debug_console();
+    g_active.store(false, std::memory_order_release);
     Globals& g = g_sink;
     if (g.cs_ok.load(std::memory_order_acquire)) EnterCriticalSection(&g.cs);
     if (g.log && g.log != INVALID_HANDLE_VALUE) {
@@ -402,7 +403,6 @@ void det_close() {
     }
     if (g.cs_ok.load(std::memory_order_acquire))
         LeaveCriticalSection(&g.cs);
-    g_active.store(false, std::memory_order_release);
 }
 
 void det_snapshot() {
@@ -416,6 +416,16 @@ void write_detection_report() {
     det_stats(st);
     const probes::RawSyscallStats rs = probes::raw_syscall_stats();
     Globals& g = g_sink;
+    uint32_t ringHead = 0, ringDrop = 0, ringRate = 0;
+    if (g.cs_ok.load(std::memory_order_acquire)) {
+        EnterCriticalSection(&g.cs);
+        if (g.hdr) {
+            ringHead = g.hdr->head;
+            ringDrop = g.hdr->drop;
+            ringRate = g.hdr->rate;
+        }
+        LeaveCriticalSection(&g.cs);
+    }
 
     SYSTEMTIME now{};
     GetLocalTime(&now);
@@ -436,14 +446,13 @@ void write_detection_report() {
          static_cast<unsigned long long>(boot_ms() / 1000));
     addf("module_status: %s", module_status());
     addf("detlog: events=%u suspicious=%u confirmed=%u self_seen=%u heat=%u rate_drop=%u drop=%u",
-         st.total, st.suspicious, st.confirmed, st.self_seen, det_heat(), det_rate_drop(),
-         g.hdr ? g.hdr->drop : 0);
+         st.total, st.suspicious, st.confirmed, st.self_seen, det_heat(), det_rate_drop(), ringDrop);
     addf("detlog_by_kind: debug_checks=%u mem_scans=%u mod_enums=%u thread_stack=%u timing_probes=%u hwid_reads=%u svc_events=%u",
          st.debug_checks, st.mem_scans, st.mod_enums, st.thread_stack, st.timing_probes, st.hwid_reads, st.svc_events);
     addf("detlog_last: source=%s kind=%s verdict=%s rva=0x%llx",
          source_name(st.last_source), kind_name(st.last_kind), verdict_name(st.last_verdict),
          static_cast<unsigned long long>(st.last_rva));
-    addf("ring: head=%u rate=%u", g.hdr ? g.hdr->head : 0, g.hdr ? g.hdr->rate : 0);
+    addf("ring: head=%u rate=%u", ringHead, ringRate);
     addf("raw_syscall: scans=%u regions=%u stubs_found=%u stubs_patched=%u stubs_skipped=%u",
          rs.scans, rs.regions_seen, rs.stubs_found, rs.stubs_patched, rs.stubs_skipped);
     addf("dr_arming: armed_threads=%zu", probes::dr_armed_count());
@@ -492,7 +501,8 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
     if (g.cs_ok.load(std::memory_order_acquire)) {
 
         if (!TryEnterCriticalSection(&g.cs)) {
-            if (g.hdr) _InterlockedIncrement(reinterpret_cast<volatile long*>(&g.hdr->drop));
+            if (g.hdr && g_active.load(std::memory_order_acquire))
+                _InterlockedIncrement(reinterpret_cast<volatile long*>(&g.hdr->drop));
             return;
         }
         guard.locked = true;

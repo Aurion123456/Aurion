@@ -57,7 +57,11 @@ bool committed(uintptr_t addr, size_t size) {
 
 bool read_bytes(uintptr_t addr, void* out, size_t size) {
     if (!out || size == 0 || !committed(addr, size)) return false;
-    std::memcpy(out, reinterpret_cast<const void*>(addr), size);
+    __try {
+        std::memcpy(out, reinterpret_cast<const void*>(addr), size);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
     return true;
 }
 
@@ -161,10 +165,6 @@ void collect_contexts(const std::vector<uintptr_t>& jobs, const resolver::Struct
         LuauProbe cand;
         if (probe_context(ctx, cfg, cand)) {
             out.push_back(cand);
-        } else {
-
-
-            fix_state_mode(ctx, cfg);
         }
     }
 }

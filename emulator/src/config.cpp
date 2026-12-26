@@ -149,6 +149,7 @@ bool reg_bool(const wchar_t* value, bool& out) {
 }
 
 bool reg_str(const wchar_t* value, wchar_t* out, size_t cap, size_t& out_len) {
+    if (!out || cap == 0) return false;
     HKEY key = nullptr;
     if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_PATH, 0, KEY_READ, &key) != ERROR_SUCCESS) {
         return false;
@@ -158,6 +159,7 @@ bool reg_str(const wchar_t* value, wchar_t* out, size_t cap, size_t& out_len) {
     RegCloseKey(key);
     if (ok != ERROR_SUCCESS || bytes < sizeof(wchar_t)) return false;
     out_len = bytes / sizeof(wchar_t);
+    if (out_len >= cap) out_len = cap - 1;
     if (out_len > 0 && out[out_len - 1] == L'\0') --out_len;
     out[out_len] = L'\0';
     return out_len > 0;
@@ -194,18 +196,20 @@ void set_module_pins_w(ConfigValues& out, const wchar_t* val, size_t len) {
     out.module_sha256[len] = L'\0';
 }
 
-void apply_seed_w(ConfigValues& out, const wchar_t* val, size_t len) {
+bool apply_seed_w(ConfigValues& out, const wchar_t* val, size_t len) {
     trim_wide(val, len);
     if (len == 0 || w_ieq(val, len, L"auto") || w_ieq(val, len, L"random")) {
         out.has_hwid_seed = false;
         out.hwid_seed = 0;
-        return;
+        return true;
     }
     uint32_t parsed = 0;
     if (parse_seed_str(val, len, parsed)) {
         out.has_hwid_seed = true;
         out.hwid_seed = parsed;
+        return true;
     }
+    return false;
 }
 
 void apply_ini_kv(ConfigValues& out, const char* key, size_t klen, const char* val, size_t vlen) {
@@ -604,7 +608,7 @@ int seed_set(const char* profile) {
     if (wlen <= 1 || wlen > 256) return -1;
 
     ConfigValues v{};
-    apply_seed_w(v, wbuf, static_cast<size_t>(wlen - 1));
+    if (!apply_seed_w(v, wbuf, static_cast<size_t>(wlen - 1))) return 0;
     g_has_seed.store(v.has_hwid_seed, std::memory_order_release);
     g_hwid_seed.store(v.hwid_seed, std::memory_order_release);
     if (v.has_hwid_seed) {
