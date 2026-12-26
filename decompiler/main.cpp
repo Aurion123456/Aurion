@@ -16,7 +16,9 @@
 #include "tovek.hpp"
 
 #include <cstdio>
+#include <fcntl.h>
 #include <filesystem>
+#include <io.h>
 #include <fstream>
 #include <iostream>
 #include <string>
@@ -28,15 +30,17 @@ namespace
 
 std::string WideToUtf8(const std::wstring& wide)
 {
-    if (wide.empty())
+    if (wide.empty() || wide.size() > 0x3FFFFFFF)
         return {};
     const int size = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), nullptr, 0,
                                          nullptr, nullptr);
     if (size <= 0)
         return {};
     std::string out(static_cast<size_t>(size), '\0');
-    WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(), size, nullptr,
-                        nullptr);
+    const int written = WideCharToMultiByte(CP_UTF8, 0, wide.data(), static_cast<int>(wide.size()), out.data(),
+                                            size, nullptr, nullptr);
+    if (written != size)
+        return {};
     return out;
 }
 
@@ -61,11 +65,12 @@ bool ReadAll(const std::filesystem::path& path, std::string& out)
     if (!file)
         return false;
     out.assign(std::istreambuf_iterator<char>(file), std::istreambuf_iterator<char>());
-    return true;
+    return !file.bad() && out.size() <= kMaxInputBytes;
 }
 
 bool ReadStdin(std::string& out)
 {
+    _setmode(_fileno(stdin), _O_BINARY);
     out.clear();
     char buf[65536];
     while (std::cin)
@@ -77,7 +82,7 @@ bool ReadStdin(std::string& out)
         if (out.size() > kMaxInputBytes)
             return false;
     }
-    return !out.empty();
+    return !out.empty() && !std::cin.bad();
 }
 
 }
@@ -91,6 +96,10 @@ int wmain(int argc, wchar_t* argv[])
     std::string scriptName;
     std::string flags;
     bool dontReuseVar = false;
+    bool haveInput = false;
+    bool haveOutput = false;
+    bool haveName = false;
+    bool haveFlags = false;
 
     for (int i = 1; i < argc; ++i)
     {
@@ -108,11 +117,13 @@ int wmain(int argc, wchar_t* argv[])
         {
             if (!takeValue(scriptName))
                 return 2;
+            haveName = true;
         }
         else if (arg == L"--flags")
         {
             if (!takeValue(flags))
                 return 2;
+            haveFlags = true;
         }
         else if (arg == L"--dont-reuse-var")
         {
@@ -129,13 +140,15 @@ int wmain(int argc, wchar_t* argv[])
             PrintUsage();
             return 2;
         }
-        else if (inputPath.empty())
+        else if (!haveInput)
         {
+            haveInput = true;
             inputPath = WideToUtf8(arg);
             inputFsPath = std::filesystem::path(arg);
         }
-        else if (outputPath.empty())
+        else if (!haveOutput)
         {
+            haveOutput = true;
             outputPath = WideToUtf8(arg);
             outputFsPath = std::filesystem::path(arg);
         }
@@ -169,7 +182,7 @@ int wmain(int argc, wchar_t* argv[])
         return 3;
     }
 
-    if (scriptName.empty() && !fromStdin)
+    if (!haveName && !fromStdin)
         scriptName = WideToUtf8(inputFsPath.stem().wstring());
 
     std::unordered_map<std::string, std::string> headers;
@@ -205,5 +218,8 @@ int wmain(int argc, wchar_t* argv[])
     if (result.empty() || result.back() != '\n')
         out << '\n';
     out.flush();
-    return out.good() ? 0 : 3;
+    if (!out.good())
+        return 3;
+    out.close();
+    return out.fail() ? 3 : 0;
 }

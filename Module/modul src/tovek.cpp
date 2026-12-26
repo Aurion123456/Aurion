@@ -66,7 +66,7 @@ std::string CallTovek(const std::string& payload, const std::string& scriptName,
     if (outLen > 0)
         output.assign(reinterpret_cast<const char*>(result), outLen);
     orion_tovek_free(result, outLen);
-    if (outLen == 0 && outStatus == 200)
+    if (outLen == 0)
     {
         status = -1;
         return "decompiler returned empty output";

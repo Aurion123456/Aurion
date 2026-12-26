@@ -484,8 +484,17 @@ int poll(lua_State* L)
     const bool done = state->closed.load() && taken.empty();
     if (done)
     {
-        std::lock_guard<std::mutex> guard(g_lock);
-        g_sockets.erase(id);
+        {
+            std::lock_guard<std::mutex> guard(g_lock);
+            g_sockets.erase(id);
+        }
+        if (state->reader.joinable())
+        {
+            if (state->reader.get_id() == std::this_thread::get_id())
+                state->reader.detach();
+            else
+                state->reader.join();
+        }
     }
 
     lua_pushboolean(L, done);

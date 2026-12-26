@@ -5,11 +5,13 @@ use std::sync::Once;
 static INIT: Once = Once::new();
 
 fn ensure_init() {
-    INIT.call_once(|| {
-        luau_lifter::install_quiet_panic_hook();
-        if let Err(error) = luau_lifter::configure_thread_pool(2) {
-            eprintln!("tovek: thread pool configure failed: {error}");
-        }
+    let _ = catch_unwind(|| {
+        INIT.call_once(|| {
+            luau_lifter::install_quiet_panic_hook();
+            if let Err(error) = luau_lifter::configure_thread_pool(2) {
+                eprintln!("tovek: thread pool configure failed: {error}");
+            }
+        });
     });
 }
 

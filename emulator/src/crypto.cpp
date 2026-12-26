@@ -181,7 +181,7 @@ bool aes_gcm_encrypt(const uint8_t* key, size_t key_len, const uint8_t* nonce, s
 bool aes_gcm_decrypt(const uint8_t* key, size_t key_len, const uint8_t* nonce, size_t nonce_len,
                      const uint8_t* aad, size_t aad_len, const uint8_t* input, size_t input_len,
                      const uint8_t tag[16], uint8_t* output) {
-    if (!output) return false;
+    if (!output || !tag) return false;
     uint8_t tag_copy[16];
     std::memcpy(tag_copy, tag, 16);
     return gcm_crypt(key, key_len, nonce, nonce_len, aad, aad_len, input, input_len, tag_copy, output, false);

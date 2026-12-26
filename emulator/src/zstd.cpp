@@ -319,6 +319,7 @@ struct HuffTable {
         if (!br.init(src, src_len)) return false;
         for (size_t i = 0; i < regen_size; ++i) {
             br.reload();
+            if (br.bits_consumed >= 64) return false;
             uint32_t idx = br.peek_bits(max_bits);
             uint8_t len = lens[idx];
             if (br.bits_consumed + len > 64) return false;

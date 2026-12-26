@@ -582,17 +582,21 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
             SIZE_T written_bytes = 0;
             DWORD old_protect = 0;
             if (WriteProcessMemory(process, remote_stub, code.data(), code.size(), &written_bytes) &&
+                written_bytes == code.size() &&
                 WriteProcessMemory(process, reinterpret_cast<void*>(flag_address), &zero, sizeof(zero),
                                    &written_bytes) &&
+                written_bytes == sizeof(zero) &&
                 WriteProcessMemory(process, reinterpret_cast<void*>(error_address), &zero, sizeof(zero),
                                    &written_bytes) &&
+                written_bytes == sizeof(zero) &&
                 VirtualProtectEx(process, remote_stub, kHijackStubBytes, PAGE_EXECUTE_READ, &old_protect))
             {
                 const uintptr_t stack_top = stack_base + kHijackStackBytes - 0x100;
                 const uintptr_t entry_rsp = stack_top - 8;
                 const uintptr_t return_address = stub_base;
                 if (WriteProcessMemory(process, reinterpret_cast<void*>(entry_rsp), &return_address,
-                                       sizeof(return_address), &written_bytes))
+                                       sizeof(return_address), &written_bytes) &&
+                    written_bytes == sizeof(return_address))
                 {
                     CONTEXT hijack = saved;
                     hijack.Rip = start_address;
@@ -1178,6 +1182,8 @@ static void ReportMissingDependencies(const PeImage& image, const std::wstring& 
 
     wchar_t systemDir[MAX_PATH]{};
     const UINT sysLen = GetSystemDirectoryW(systemDir, static_cast<UINT>(std::size(systemDir)));
+    if (sysLen == 0 || sysLen >= std::size(systemDir))
+        return;
     const std::wstring systemPath(systemDir, sysLen);
 
     const size_t slash = dllPath.find_last_of(L"\\/");
@@ -1329,32 +1335,36 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
 
     // Suspend the client's threads while patching so no thread executes a
     // half-written instruction sequence (same ordering as the reference).
+    // Fail closed when the snapshot cannot be taken: patching unsuspended
+    // threads risks torn instruction execution.
     std::vector<HANDLE> suspended_threads;
     {
         HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, pid);
-        if (snapshot != INVALID_HANDLE_VALUE)
+        if (snapshot == INVALID_HANDLE_VALUE)
         {
-            THREADENTRY32 entry{};
-            entry.dwSize = sizeof(entry);
-            const DWORD self_tid = GetCurrentThreadId();
-            if (Thread32First(snapshot, &entry))
-            {
-                do
-                {
-                    if (entry.th32OwnerProcessID != pid || entry.th32ThreadID == self_tid)
-                        continue;
-                    HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID);
-                    if (thread != nullptr)
-                    {
-                        if (SuspendThread(thread) != static_cast<DWORD>(-1))
-                            suspended_threads.push_back(thread);
-                        else
-                            CloseHandle(thread);
-                    }
-                } while (Thread32Next(snapshot, &entry));
-            }
-            CloseHandle(snapshot);
+            report("Client patches skipped: thread snapshot failed.");
+            return 0;
         }
+        THREADENTRY32 entry{};
+        entry.dwSize = sizeof(entry);
+        const DWORD self_tid = GetCurrentThreadId();
+        if (Thread32First(snapshot, &entry))
+        {
+            do
+            {
+                if (entry.th32OwnerProcessID != pid || entry.th32ThreadID == self_tid)
+                    continue;
+                HANDLE thread = OpenThread(THREAD_SUSPEND_RESUME, FALSE, entry.th32ThreadID);
+                if (thread != nullptr)
+                {
+                    if (SuspendThread(thread) != static_cast<DWORD>(-1))
+                        suspended_threads.push_back(thread);
+                    else
+                        CloseHandle(thread);
+                }
+            } while (Thread32Next(snapshot, &entry));
+        }
+        CloseHandle(snapshot);
     }
 
     size_t applied = 0;
@@ -1399,9 +1409,10 @@ static size_t ApplyClientPatches(HANDLE process, DWORD pid, const ProgressFn& pr
                 continue;
             }
             SIZE_T written = 0;
-            const bool ok = WriteProcessMemory(process, addr, patch.bytes, patch.len, &written) && written == patch.len;
+            bool ok = WriteProcessMemory(process, addr, patch.bytes, patch.len, &written) && written == patch.len;
             DWORD tmp = 0;
-            VirtualProtectEx(process, addr, patch.len, old_protect, &tmp);
+            if (!VirtualProtectEx(process, addr, patch.len, old_protect, &tmp))
+                ok = false;
             if (ok)
             {
                 FlushInstructionCache(process, addr, patch.len);
@@ -1528,6 +1539,17 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
                        ". Run the loader elevated and use a Roblox build the module supports.";
         return result;
     }
+    {
+        wchar_t image_path[MAX_PATH * 2]{};
+        DWORD image_size = static_cast<DWORD>(std::size(image_path));
+        if (!QueryFullProcessImageNameW(process, 0, image_path, &image_size) ||
+            wcsstr(image_path, L"RobloxPlayerBeta.exe") == nullptr)
+        {
+            result.error = "PID " + std::to_string(pid) + " is not a RobloxPlayerBeta.exe process.";
+            CloseHandle(process);
+            return result;
+        }
+    }
     report("Process handle opened for PID " + std::to_string(pid));
 
     ApplyClientPatches(process, pid, progress);
@@ -1577,6 +1599,13 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
                                                                ThreadStartFromAddress(load_library_address),
                                                                remote_path, 0, nullptr);
         bool thread_finished = force_hijack;
+        bool remote_thread_failed = false;
+        if (!force_hijack && !load_thread)
+        {
+            report("CreateRemoteThread failed: " + Win32ErrorText(GetLastError()) +
+                   "; calling it on an existing thread...");
+            remote_thread_failed = true;
+        }
         if (load_thread)
         {
             const DWORD load_wait = WaitForSingleObject(load_thread, kLoadLibraryTimeoutMs);
@@ -1610,12 +1639,15 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
 
 
-        if (!found && thread_finished)
+        if (!found && (thread_finished || remote_thread_failed))
         {
-            char code[32]{};
-            snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(load_exit));
-            report("LoadLibraryW did not map " + Utf8FromWide(lookup_name) +
-                   " (remote thread exit " + code + "); calling it on an existing thread...");
+            if (!remote_thread_failed)
+            {
+                char code[32]{};
+                snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(load_exit));
+                report("LoadLibraryW did not map " + Utf8FromWide(lookup_name) +
+                       " (remote thread exit " + code + "); calling it on an existing thread...");
+            }
             const RemoteCallOutcome outcome = CallOnExistingThread(
                 process, pid, load_library_address, reinterpret_cast<uint64_t>(remote_path), 0, 0,
                 kLoadLibraryTimeoutMs, true);
@@ -1635,12 +1667,13 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
             }
         }
 
-        if (!thread_finished)
+        if (!thread_finished && !remote_thread_failed)
         {
 
 
 
             load_timed_out = true;
+            VirtualFreeEx(process, remote_path, 0, MEM_RELEASE);
             return false;
         }
         VirtualFreeEx(process, remote_path, 0, MEM_RELEASE);

@@ -1891,6 +1891,7 @@ bool is_guid_key_a(const char* name) {
 }
 
 bool is_guid_key_w(const wchar_t* name) {
+    if (!name) return false;
     return wstr_eq_ignore_case(name, "MachineGuid") || wstr_eq_ignore_case(name, "HwProfileGuid");
 }
 
