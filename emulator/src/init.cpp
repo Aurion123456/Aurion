@@ -178,7 +178,7 @@ DWORD WINAPI lod(LPVOID) {
     if (paths.empty()) {
         detlog::fatal("LODR FAIL no module path");
         detlog::set_module_status("bad_path", ERROR_BAD_PATHNAME);
-        detlog::write_status("OK", 0, "module path invalid");
+        detlog::write_status("FAILED", ERROR_BAD_PATHNAME, "module path invalid");
         return 0;
     }
 
@@ -197,14 +197,14 @@ DWORD WINAPI lod(LPVOID) {
 
     if (existing.empty()) {
         detlog::set_module_status("missing", last_err);
-        detlog::write_status("OK", 0, "module dll missing");
+        detlog::write_status("FAILED", last_err, "module dll missing");
         return 0;
     }
 
     if (!module_trust::try_claim(static_cast<uint32_t>(existing.size()))) {
         detlog::fatal("LODR FAIL slot cap");
         detlog::set_module_status("slot_full", ERROR_TOO_MANY_MODULES);
-        detlog::write_status("OK", 0, "module slot cap reached");
+        detlog::write_status("FAILED", ERROR_TOO_MANY_MODULES, "module slot cap reached");
         return 0;
     }
     std::vector<module_trust::PinGuard> pinGuards;
@@ -261,7 +261,7 @@ DWORD WINAPI lod(LPVOID) {
 
     if (loaded_cnt == 0) {
         detlog::set_module_status("load_failed", last_err);
-        detlog::write_status("OK", 0, "module load failed");
+        detlog::write_status("FAILED", last_err, "module load failed");
     } else if (paths.size() == 1 && loaded_cnt == 1) {
         detlog::set_module_status("loaded", 0);
         detlog::write_status("OK", 0, "module loaded");

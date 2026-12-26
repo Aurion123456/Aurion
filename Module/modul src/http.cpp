@@ -186,45 +186,123 @@ module::core::environment::parsed_url_t module::core::environment::c_http::parse
     std::transform(p.scheme.begin(), p.scheme.end(), p.scheme.begin(), ::tolower);
 
     size_t host_start = scheme_end + 3;
-    size_t path_start = url.find('/', host_start);
-    std::string host_port;
-
-    if (path_start == std::string::npos)
+    size_t auth_end = url.find_first_of("/?#", host_start);
+    std::string authority = url.substr(host_start, auth_end == std::string::npos ? std::string::npos
+                                                                                  : auth_end - host_start);
+    if (auth_end == std::string::npos)
     {
-        host_port = url.substr(host_start);
         p.path = ("/");
     }
+    else if (url[auth_end] == '/')
+    {
+        p.path = url.substr(auth_end);
+    }
     else
     {
-        host_port = url.substr(host_start, path_start - host_start);
-        p.path = url.substr(path_start);
+        p.path = ("/") + url.substr(auth_end);
     }
 
-    size_t colon = host_port.find(':');
-    if (colon != std::string::npos)
-    {
-        const std::string portText = host_port.substr(colon + 1);
-        if (portText.empty() || portText.size() > 5 || portText.find_first_not_of("0123456789") != std::string::npos)
-        {
-            p.host.clear();
-            return p;
-        }
+    const size_t at = authority.rfind('@');
+    if (at != std::string::npos)
+        authority = authority.substr(at + 1);
+    if (authority.empty())
+        return p;
+
+    auto parse_port = [&](const std::string& portText, int& portOut) -> bool {
+        if (portText.empty() || portText.size() > 5 ||
+            portText.find_first_not_of("0123456789") != std::string::npos)
+            return false;
         const int port = std::atoi(portText.c_str());
         if (port <= 0 || port > 65535)
+            return false;
+        portOut = port;
+        return true;
+    };
+
+    if (authority[0] == '[')
+    {
+        const size_t close = authority.find(']');
+        if (close == std::string::npos)
         {
             p.host.clear();
             return p;
         }
-        p.host = host_port.substr(0, colon);
-        p.port = port;
+        p.host = authority.substr(0, close + 1);
+        if (close + 1 == authority.size())
+        {
+            p.port = (p.scheme == ("https")) ? 443 : 80;
+            return p;
+        }
+        if (authority[close + 1] != ':')
+        {
+            p.host.clear();
+            return p;
+        }
+        if (!parse_port(authority.substr(close + 2), p.port))
+        {
+            p.host.clear();
+            return p;
+        }
+        return p;
+    }
+
+    size_t colon = authority.find(':');
+    if (colon != std::string::npos)
+    {
+        if (!parse_port(authority.substr(colon + 1), p.port))
+        {
+            p.host.clear();
+            return p;
+        }
+        p.host = authority.substr(0, colon);
     }
     else
     {
-        p.host = host_port;
+        p.host = authority;
         p.port = (p.scheme == ("https")) ? 443 : 80;
     }
+    if (p.host.empty())
+        p.port = 0;
 
     return p;
+}
+
+static std::string NormalizeDotSegments(const std::string& path)
+{
+    std::vector<std::string> parts;
+    size_t i = 0;
+    while (i <= path.size())
+    {
+        size_t j = path.find('/', i);
+        if (j == std::string::npos)
+            j = path.size();
+        const std::string seg = path.substr(i, j - i);
+        if (seg == (".."))
+        {
+            if (!parts.empty())
+                parts.pop_back();
+        }
+        else if (!seg.empty() && seg != ("."))
+        {
+            parts.push_back(seg);
+        }
+        if (j == path.size())
+            break;
+        i = j + 1;
+    }
+    std::string out = ("/");
+    for (size_t k = 0; k < parts.size(); ++k)
+    {
+        if (k > 0)
+            out += "/";
+        out += parts[k];
+    }
+    const bool trailing = !path.empty() && path.back() == '/';
+    const bool dot_end = path.size() >= 2 && path.compare(path.size() - 2, 2, ("/.")) == 0;
+    const bool dotdot_end = path.size() >= 3 && path.compare(path.size() - 3, 3, ("/..")) == 0;
+    if ((trailing || dot_end || dotdot_end) && out.back() != '/')
+        out += "/";
+    return out;
 }
 
 module::core::environment::http_result_t module::core::environment::c_http::do_request(request_method_t method,
@@ -334,15 +412,35 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
             return result;
         }
         std::string nextUrl;
-        if (location.rfind(("http://"), 0) == 0 || location.rfind(("https://"), 0) == 0)
+        if (_strnicmp(location.c_str(), ("http://"), 7) == 0 || _strnicmp(location.c_str(), ("https://"), 8) == 0)
             nextUrl = location;
+        else if (location.rfind(("//"), 0) == 0)
+            nextUrl = p.scheme + (":") + location;
+        else if (!location.empty() && location[0] == '#')
+            break;
+        else if (!location.empty() && location[0] == '?')
+        {
+            const std::string basePath = p.path.substr(0, p.path.find_first_of("?#"));
+            nextUrl = p.scheme + ("://") + p.host + (":") + std::to_string(p.port) + basePath + location;
+        }
         else if (!location.empty() && location[0] == '/')
-            nextUrl = p.scheme + ("://") + p.host + (":") + std::to_string(p.port) + location;
+        {
+            const size_t suffixPos = location.find_first_of("?#");
+            const std::string locPath = suffixPos == std::string::npos ? location : location.substr(0, suffixPos);
+            const std::string suffix = suffixPos == std::string::npos ? std::string() : location.substr(suffixPos);
+            nextUrl = p.scheme + ("://") + p.host + (":") + std::to_string(p.port) +
+                      NormalizeDotSegments(locPath) + suffix;
+        }
         else
         {
-            const size_t slash = p.path.rfind('/');
-            const std::string dir = slash == std::string::npos ? ("/") : p.path.substr(0, slash + 1);
-            nextUrl = p.scheme + ("://") + p.host + (":") + std::to_string(p.port) + dir + location;
+            const std::string pathNoQuery = p.path.substr(0, p.path.find_first_of("?#"));
+            const size_t slash = pathNoQuery.rfind('/');
+            const std::string dir = slash == std::string::npos ? ("/") : pathNoQuery.substr(0, slash + 1);
+            const size_t suffixPos = location.find_first_of("?#");
+            const std::string locPath = suffixPos == std::string::npos ? location : location.substr(0, suffixPos);
+            const std::string suffix = suffixPos == std::string::npos ? std::string() : location.substr(suffixPos);
+            nextUrl = p.scheme + ("://") + p.host + (":") + std::to_string(p.port) +
+                      NormalizeDotSegments(dir + locPath) + suffix;
         }
         if (is_url_blocked(nextUrl))
         {

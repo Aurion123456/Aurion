@@ -97,22 +97,26 @@ address parse(const std::string& rawUrl)
         return out;
     }
 
-    const std::size_t slash = rest.find('/');
-    std::string authority = slash == std::string::npos ? rest : rest.substr(0, slash);
-    const std::string path = slash == std::string::npos ? "/" : rest.substr(slash);
+    const std::size_t authEnd = rest.find_first_of("/?#");
+    std::string authority = authEnd == std::string::npos ? rest : rest.substr(0, authEnd);
+    std::string path;
+    if (authEnd == std::string::npos)
+        path = "/";
+    else if (rest[authEnd] == '/')
+        path = rest.substr(authEnd);
+    else
+        path = "/" + rest.substr(authEnd);
+
+    const std::size_t atPos = authority.rfind('@');
+    if (atPos != std::string::npos)
+        authority = authority.substr(atPos + 1);
 
     if (authority.empty())
         return out;
 
-    const std::size_t colon = authority.find(':');
-    if (colon != std::string::npos)
-    {
-        const std::string digits = authority.substr(colon + 1);
-        authority.resize(colon);
-
+    auto parse_port = [&](const std::string& digits) -> bool {
         if (digits.empty() || digits.size() > 5 || digits.find_first_not_of("0123456789") != std::string::npos)
-            return out;
-
+            return false;
         unsigned long parsedPort = 0;
         try
         {
@@ -120,11 +124,37 @@ address parse(const std::string& rawUrl)
         }
         catch (...)
         {
-            return out;
+            return false;
         }
         if (parsedPort == 0 || parsedPort > 65535)
-            return out;
+            return false;
         out.port = static_cast<INTERNET_PORT>(parsedPort);
+        return true;
+    };
+
+    if (authority[0] == '[')
+    {
+        const std::size_t close = authority.find(']');
+        if (close == std::string::npos)
+            return out;
+        out.host = widen(authority.substr(1, close - 1));
+        if (close + 1 < authority.size())
+        {
+            if (authority[close + 1] != ':' || !parse_port(authority.substr(close + 2)))
+                return out;
+        }
+        out.path = widen(path);
+        out.valid = !out.host.empty();
+        return out;
+    }
+
+    const std::size_t colon = authority.find(':');
+    if (colon != std::string::npos)
+    {
+        const std::string digits = authority.substr(colon + 1);
+        authority.resize(colon);
+        if (!parse_port(digits))
+            return out;
     }
 
     out.host = widen(authority);
@@ -537,9 +567,8 @@ int close(lua_State* L)
 
 
         state = it->second;
+        g_sockets.erase(it);
     }
-
-
 
     release(state);
 

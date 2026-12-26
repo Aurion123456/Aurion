@@ -202,10 +202,13 @@ bool TokenMatches(const std::string& expected, const char* received)
 
 bool RecvExact(SOCKET socket, void* buffer, size_t size)
 {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     size_t total = 0;
     char* out = static_cast<char*>(buffer);
     while (total < size)
     {
+        if (std::chrono::steady_clock::now() > deadline)
+            return false;
         const int received = recv(socket, out + total, static_cast<int>(size - total), 0);
         if (received <= 0)
             return false;
@@ -216,10 +219,13 @@ bool RecvExact(SOCKET socket, void* buffer, size_t size)
 
 bool SendExact(SOCKET socket, const void* buffer, size_t size)
 {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     size_t total = 0;
     const char* in = static_cast<const char*>(buffer);
     while (total < size)
     {
+        if (std::chrono::steady_clock::now() > deadline)
+            return false;
         const int sent = send(socket, in + total, static_cast<int>(size - total), 0);
         if (sent <= 0)
             return false;

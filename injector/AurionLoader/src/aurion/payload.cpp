@@ -32,8 +32,8 @@ namespace
 
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.4/Module.dll";
-constexpr uint64_t kModuleSize = 25498112;
-constexpr char kModuleSha256[] = "f6d9ca3457f9d2d0f25e0e87da6f592874b89196305b9c01c89fdde4ad533bc5";
+constexpr uint64_t kModuleSize = 25508352;
+constexpr char kModuleSha256[] = "f86312dc0eadb664f74ae61db084fbfc8059d9dbfd4d2747c6a7fc169b1d5f1a7";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.4/decompiler.exe";
@@ -1178,6 +1178,32 @@ bool RuntimeDirectoryExpired(const std::wstring& directory)
 
 
 
+bool RemoveTreeNoReparse(const std::filesystem::path& path, std::error_code& ec)
+{
+    ec.clear();
+    std::error_code statusEc;
+    const auto status = std::filesystem::symlink_status(path, statusEc);
+    if (statusEc) {
+        ec = statusEc;
+        return false;
+    }
+    if (status.type() == std::filesystem::file_type::symlink || !std::filesystem::is_directory(status)) {
+        const bool removed = std::filesystem::remove(path, ec);
+        return removed && !ec;
+    }
+    bool ok = true;
+    for (std::filesystem::directory_iterator it(path, ec), end; !ec && it != end; it.increment(ec)) {
+        if (!RemoveTreeNoReparse(it->path(), ec))
+            ok = false;
+    }
+    std::error_code removeEc;
+    if (!std::filesystem::remove(path, removeEc)) {
+        ec = removeEc;
+        ok = false;
+    }
+    return ok;
+}
+
 void SweepOrphanedRuntimeDirectories()
 {
     std::error_code ec;
@@ -1209,7 +1235,7 @@ void SweepOrphanedRuntimeDirectories()
             continue;
         }
         std::error_code removeEc;
-        std::filesystem::remove_all(it->path(), removeEc);
+        RemoveTreeNoReparse(it->path(), removeEc);
     }
 }
 
@@ -1590,7 +1616,7 @@ std::vector<Removal> RemoveAll(const RuntimePayloads& payloads)
     {
         RemoveRuntimeOwnerMarker(payloads.runtimeDirectory);
         std::error_code ec;
-        std::filesystem::remove_all(payloads.runtimeDirectory, ec);
+        RemoveTreeNoReparse(payloads.runtimeDirectory, ec);
         if (ec)
             RemoveDirectoryW(payloads.runtimeDirectory.c_str());
     }
@@ -1606,7 +1632,7 @@ void SweepRuntimeDirectory(const RuntimePayloads& payloads)
     {
         RemoveRuntimeOwnerMarker(payloads.runtimeDirectory);
         ec.clear();
-        std::filesystem::remove_all(payloads.runtimeDirectory, ec);
+        RemoveTreeNoReparse(payloads.runtimeDirectory, ec);
         if (!ec || !std::filesystem::exists(payloads.runtimeDirectory, ec))
             return;
         Sleep(200);
@@ -1632,7 +1658,7 @@ bool PurgePayloadCache(const ProgressFn& progress)
         for (int attempt = 0; attempt < 10; ++attempt)
         {
             ec.clear();
-            std::filesystem::remove_all(directory, ec);
+            RemoveTreeNoReparse(directory, ec);
             if (!ec && !std::filesystem::exists(directory, ec))
             {
                 Report(progress, "Removed payload cache: " + Utf8FromWide(directory));
@@ -1649,7 +1675,7 @@ bool PurgePayloadCache(const ProgressFn& progress)
             DeleteFileW(file.c_str());
         }
         ec.clear();
-        std::filesystem::remove_all(directory, ec);
+        RemoveTreeNoReparse(directory, ec);
     }
     ec.clear();
     if (!std::filesystem::exists(directory, ec))

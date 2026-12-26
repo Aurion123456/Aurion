@@ -176,6 +176,7 @@ void handle_timing(CONTEXT* cx) {
 
 bool handle_callbacks(CONTEXT* cx) {
     if (!cx || cx->Rcx == 0 || cx->Rdx < 0x18) return false;
+    if (!range_writable(reinterpret_cast<const void*>(cx->Rcx), 0x18)) return false;
     write_u32(cx->Rcx, 2);
     write_u64(cx->Rcx + 0x08, reinterpret_cast<uintptr_t>(&cb_a));
     write_u64(cx->Rcx + 0x10, reinterpret_cast<uintptr_t>(&cb_b));
@@ -192,6 +193,7 @@ bool handle_records(CONTEXT* cx) {
     if (!cx || cx->Rdx == 0 || cx->R8 != 0x120) return false;
     uint64_t len_slot = read_u64(cx->Rsp + 0x30);
     if (len_slot == 0) return false;
+    if (!range_writable(reinterpret_cast<const void*>(len_slot), 4)) return false;
     write_u32(len_slot, 0);
     return true;
 }

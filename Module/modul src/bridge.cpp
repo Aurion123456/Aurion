@@ -1224,6 +1224,19 @@ json Dispatch(const std::string& method, const json& params, bool& ok, std::stri
     }
 }
 
+bool ConstantTimeEquals(const std::string& a, const std::string& b)
+{
+    const size_t n = a.size() > b.size() ? a.size() : b.size();
+    unsigned char diff = a.size() != b.size() ? 1 : 0;
+    for (size_t i = 0; i < n; ++i)
+    {
+        const unsigned char x = i < a.size() ? static_cast<unsigned char>(a[i]) : 0;
+        const unsigned char y = i < b.size() ? static_cast<unsigned char>(b[i]) : 0;
+        diff = static_cast<unsigned char>(diff | (x ^ y));
+    }
+    return diff == 0;
+}
+
 void HandlePost(const httplib::Request& req, httplib::Response& res)
 {
     res.set_header("Content-Type", "application/json");
@@ -1234,7 +1247,7 @@ void HandlePost(const httplib::Request& req, httplib::Response& res)
         token = g_token;
     }
     const std::string auth = req.get_header_value("Authorization");
-    if (auth != "Bearer " + token)
+    if (!ConstantTimeEquals(auth, "Bearer " + token))
     {
         res.status = 401;
         res.set_content(json{{"ok", false}, {"error", "Unauthorized"}}.dump(), "application/json");
@@ -1271,7 +1284,7 @@ void ServerThread()
 
     auto server = std::make_unique<httplib::Server>();
     server->new_task_queue = [] { return new httplib::ThreadPool(8); };
-    server->set_payload_max_length(112 * 1024 * 1024);
+    server->set_payload_max_length(64 * 1024 * 1024);
     server->set_read_timeout(30, 0);
     server->set_write_timeout(30, 0);
     server->Post("/bridge", HandlePost);

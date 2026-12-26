@@ -8,6 +8,7 @@
 #include "scheduler.hpp"
 
 #include <atomic>
+#include <chrono>
 #include <cstdio>
 #include <filesystem>
 #include <random>
@@ -61,10 +62,13 @@ bool TokenMatches(const char* received, const std::string& expected)
 
 bool ReadExactSocket(SOCKET Socket, void* Buffer, size_t Size)
 {
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(30);
     size_t Total = 0;
     char* Out = static_cast<char*>(Buffer);
     while (Total < Size)
     {
+        if (std::chrono::steady_clock::now() > deadline)
+            return false;
         int Received = recv(Socket, Out + Total, static_cast<int>(Size - Total), 0);
         if (Received <= 0)
             return false;

@@ -297,7 +297,8 @@ bool FileIO(const wchar_t* path, char** data, size_t* len, const char* writeData
         return false;
 
     LARGE_INTEGER sz;
-    if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0 || sz.QuadPart > SIZE_MAX)
+    if (!GetFileSizeEx(h, &sz) || sz.QuadPart < 0 || sz.QuadPart > SIZE_MAX ||
+        sz.QuadPart > static_cast<LONGLONG>(kMaxReadFileSize))
     {
         CloseHandle(h);
         return false;

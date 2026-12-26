@@ -562,9 +562,16 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
 
 void trace(const char* text) {
     if (!enabled() || config::stealth() || !text) return;
+    Globals& g = g_sink;
+    bool locked = false;
+    if (g.cs_ok.load(std::memory_order_acquire)) {
+        if (!TryEnterCriticalSection(&g.cs)) return;
+        locked = true;
+    }
     size_t len = 0;
     const wchar_t* d = state::dir(len);
     write_trace_impl(d, len, text);
+    if (locked) LeaveCriticalSection(&g.cs);
 }
 
 void trace_fmt(const char* fmt, ...) {
@@ -582,8 +589,15 @@ void fatal(const char* text) {
 
 
     if (config::stealth()) return;
-    if (g_sink.log && g_sink.log != INVALID_HANDLE_VALUE) {
-        FlushFileBuffers(g_sink.log);
+    {
+        Globals& g = g_sink;
+        bool locked = false;
+        if (g.cs_ok.load(std::memory_order_acquire))
+            locked = TryEnterCriticalSection(&g.cs) != FALSE;
+        if (g_sink.log && g_sink.log != INVALID_HANDLE_VALUE) {
+            FlushFileBuffers(g_sink.log);
+        }
+        if (locked) LeaveCriticalSection(&g.cs);
     }
     size_t len = 0;
     const wchar_t* d = state::dir(len);

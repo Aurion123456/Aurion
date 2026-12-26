@@ -53,7 +53,7 @@ const wchar_t* base_part_w(const wchar_t* s, size_t& out_len) {
     size_t n = 0;
     size_t start = 0;
     while (s[n] != L'\0') {
-        if (n >= 260) {
+        if (n >= 4096) {
             out_len = 0;
             return nullptr;
         }
@@ -174,7 +174,7 @@ bool register_image(const wchar_t* path_or_region) {
     if (span == 0) return false;
 
     add_hidden_region(base, span);
-    return true;
+    return is_hidden_base(base);
 }
 
 bool is_hidden_base(uintptr_t base) {
@@ -314,7 +314,7 @@ bool is_hidden_name_a(const char* path_or_name) {
     size_t start = 0;
     while (path_or_name[n] != '\0') {
         if (path_or_name[n] == '\\' || path_or_name[n] == '/') start = n + 1;
-        if (++n > 260) return false;
+        if (++n > 4096) return false;
     }
     const char* q = path_or_name + start;
     size_t qlen = n - start;

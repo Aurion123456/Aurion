@@ -2843,9 +2843,11 @@ size_t scan_raw_syscall_surveillance() {
         return 0;
     }
     uint32_t found = 0, patched = 0, skipped = 0;
+    const bool rescan_known = (g_raw_scans.load(std::memory_order_relaxed) % 16 == 0);
     for (const auto& r : current) {
-        if (raw_region_known(r)) continue;
-        raw_region_remember(r);
+        const bool known = raw_region_known(r);
+        if (known && !rescan_known) continue;
+        if (!known) raw_region_remember(r);
         scan_exec_region(r, found, patched, skipped);
     }
     g_raw_regions.store(static_cast<uint32_t>(g_raw_seen.size()), std::memory_order_release);
@@ -3686,6 +3688,7 @@ uint64_t dr_watch_target() {
 
 constexpr size_t ARMED_SLOTS = 512;
 std::atomic<DWORD> g_armed_tids[ARMED_SLOTS]{};
+std::atomic<DWORD> g_dr_blocked_tids[ARMED_SLOTS]{};
 std::mutex g_dr_sweep_mu;
 std::atomic<uint64_t> g_dr_last_sweep{0};
 constexpr uint64_t DR_SWEEP_INTERVAL_MS = 250;
@@ -3695,6 +3698,28 @@ bool already_armed(DWORD tid) {
         if (slot.load(std::memory_order_acquire) == tid) return true;
     }
     return false;
+}
+
+bool is_dr_blocked(DWORD tid) {
+    for (const auto& slot : g_dr_blocked_tids) {
+        if (slot.load(std::memory_order_acquire) == tid) return true;
+    }
+    return false;
+}
+
+void remember_blocked(DWORD tid) {
+    for (auto& slot : g_dr_blocked_tids) {
+        DWORD v = slot.load(std::memory_order_acquire);
+        if (v == tid) return;
+        if (v == 0) {
+            DWORD expected = 0;
+            if (slot.compare_exchange_strong(expected, tid, std::memory_order_acq_rel,
+                                            std::memory_order_acquire) ||
+                expected == tid) {
+                return;
+            }
+        }
+    }
 }
 
 void remember_armed(DWORD tid) {
@@ -3721,11 +3746,17 @@ void prune_armed(const std::vector<DWORD>& live) {
             slot.store(0, std::memory_order_release);
         }
     }
+    for (auto& slot : g_dr_blocked_tids) {
+        DWORD v = slot.load(std::memory_order_acquire);
+        if (v != 0 && std::find(live.begin(), live.end(), v) == live.end()) {
+            slot.store(0, std::memory_order_release);
+        }
+    }
 }
 
-bool arm_thread_handle(HANDLE h, uint64_t target) {
-    if (!h || !target) return false;
-    bool armed = false;
+int arm_thread_handle(HANDLE h, uint64_t target) {
+    if (!h || !target) return -1;
+    int result = -1;
     if (SuspendThread(h) != static_cast<DWORD>(-1)) {
         CONTEXT ctx{};
         ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
@@ -3733,21 +3764,23 @@ bool arm_thread_handle(HANDLE h, uint64_t target) {
             if (ctx.Dr0 == 0) {
                 ctx.Dr0 = target;
                 ctx.Dr7 = (ctx.Dr7 & ~0xD0001ULL) | 0xD0001ULL;
-                armed = SetThreadContext(h, &ctx) != FALSE;
+                result = SetThreadContext(h, &ctx) != FALSE ? 1 : -1;
+            } else {
+                result = 0;
             }
         }
         ResumeThread(h);
     }
-    return armed;
+    return result;
 }
 
 bool arm_thread_dr(DWORD tid, uint64_t target) {
     if (!tid || !target) return false;
     HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, tid);
     if (!h) return false;
-    const bool armed = arm_thread_handle(h, target);
+    const int result = arm_thread_handle(h, target);
     CloseHandle(h);
-    return armed;
+    return result == 1;
 }
 
 void sweep_client_threads(bool skip_self) {
@@ -3767,13 +3800,14 @@ void sweep_client_threads(bool skip_self) {
             if (te.th32OwnerProcessID != pid) continue;
             const DWORD tid = te.th32ThreadID;
             live.push_back(tid);
-            if (tid == self || already_armed(tid)) continue;
+            if (tid == self || already_armed(tid) || is_dr_blocked(tid)) continue;
 
             HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, tid);
             if (!th) continue;
-            const bool armed = arm_thread_handle(th, g_dr_target);
+            const int arm_result = arm_thread_handle(th, g_dr_target);
             CloseHandle(th);
-            if (armed) remember_armed(tid);
+            if (arm_result == 1) remember_armed(tid);
+            else if (arm_result == 0) remember_blocked(tid);
         } while (Thread32Next(snap, &te));
     }
     CloseHandle(snap);

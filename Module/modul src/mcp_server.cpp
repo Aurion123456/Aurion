@@ -946,9 +946,24 @@ void HandlePost(const httplib::Request& req, httplib::Response& res)
 
     if (body.is_array())
     {
+        if (body.size() > 64)
+        {
+            res.status = 400;
+            res.set_content(RpcError(nullptr, -32600, "batch too large").dump(), "application/json");
+            RecordAudit("http", "-", "batch_too_large", 400, ElapsedMs(started));
+            return;
+        }
         json replies = json::array();
         for (const auto& m : body)
         {
+            if (!AllowRequest())
+            {
+                res.status = 429;
+                res.set_header("Retry-After", "1");
+                res.set_content("{\"error\":\"rate limit exceeded\"}", "application/json");
+                RecordAudit("http", "-", "rate_limited", 429, ElapsedMs(started));
+                return;
+            }
             const auto msgStarted = std::chrono::steady_clock::now();
             json r = HandleMessage(m);
             AuditMessage(m, r, msgStarted);
