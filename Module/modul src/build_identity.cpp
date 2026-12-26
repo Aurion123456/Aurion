@@ -25,20 +25,20 @@ uint32_t ComputePartsChecksum()
     for (int i = 0; i < 8; ++i)
     {
         checksum =
-            ((checksum ^ OrionWatermark::Parts[i]) * 16777619u + static_cast<uint32_t>(i) * 0x45D9F3Bu) & 0xFFFFFFFFu;
+            ((checksum ^ AurionWatermark::Parts[i]) * 16777619u + static_cast<uint32_t>(i) * 0x45D9F3Bu) & 0xFFFFFFFFu;
     }
     return checksum;
 }
 
 bool VerifyInvariant()
 {
-    if (OrionWatermark::BrandTag != 0x4F52494Fu)
+    if (AurionWatermark::BrandTag != 0x41555249u)
         return false;
-    if (OrionWatermark::BuildId[0] == '\0')
+    if (AurionWatermark::BuildId[0] == '\0')
         return false;
-    if (OrionWatermark::Commit[0] == '\0')
+    if (AurionWatermark::Commit[0] == '\0')
         return false;
-    if (ComputePartsChecksum() != OrionWatermark::PartsChecksum)
+    if (ComputePartsChecksum() != AurionWatermark::PartsChecksum)
         return false;
     for (int i = 0; i < 6; ++i)
     {
@@ -47,8 +47,8 @@ bool VerifyInvariant()
     }
 
 
-    const uint64_t fold = (static_cast<uint64_t>(OrionWatermark::Parts[0]) << 32) ^
-                          (static_cast<uint64_t>(OrionWatermark::Parts[7]) ^ OrionWatermark::PartsChecksum);
+    const uint64_t fold = (static_cast<uint64_t>(AurionWatermark::Parts[0]) << 32) ^
+                          (static_cast<uint64_t>(AurionWatermark::Parts[7]) ^ AurionWatermark::PartsChecksum);
     return fold != 0;
 }
 }
@@ -73,9 +73,9 @@ void Initialize()
 {
     std::lock_guard<std::mutex> lock(g_Mutex);
     g_Initialized.store(true, std::memory_order_release);
-    g_BuildId = OrionWatermark::BuildId;
-    g_Commit = OrionWatermark::Commit;
-    g_BrandId = OrionWatermark::BrandId;
+    g_BuildId = AurionWatermark::BuildId;
+    g_Commit = AurionWatermark::Commit;
+    g_BrandId = AurionWatermark::BrandId;
     const bool intact = VerifyInvariant();
     g_Intact.store(intact, std::memory_order_release);
 
@@ -157,7 +157,7 @@ std::string VersionWithBuild()
 
 uint32_t ProtocolSalt()
 {
-    return (OrionWatermark::Parts[4] ^ (OrionWatermark::Parts[5] << 1) ^ OrionWatermark::BrandTag) & 0xFFFFFFFFu;
+    return (AurionWatermark::Parts[4] ^ (AurionWatermark::Parts[5] << 1) ^ AurionWatermark::BrandTag) & 0xFFFFFFFFu;
 }
 
 std::string Details()

@@ -2339,7 +2339,7 @@ static int debug_info_wrapper(lua_State* L)
                 else
                 {
                     const int nargs = lua_gettop(L);
-                    lua_rawgetfield(L, LUA_REGISTRYINDEX, ("__orion_orig_dbg_info"));
+                    lua_rawgetfield(L, LUA_REGISTRYINDEX, ("__aurion_orig_dbg_info"));
                     lua_insert(L, 1);
                     lua_call(L, nargs, LUA_MULTRET);
                     results = lua_gettop(L);
@@ -2470,7 +2470,7 @@ static int debug_info_wrapper(lua_State* L)
     else
     {
         const int nargs = top;
-        lua_rawgetfield(L, LUA_REGISTRYINDEX, ("__orion_orig_dbg_info"));
+        lua_rawgetfield(L, LUA_REGISTRYINDEX, ("__aurion_orig_dbg_info"));
         lua_insert(L, 1);
         lua_call(L, nargs, LUA_MULTRET);
         results = lua_gettop(L);
@@ -2588,7 +2588,7 @@ static int debug_traceback_wrapper(lua_State* L)
     else
     {
         const int nargs = lua_gettop(L);
-        lua_rawgetfield(L, LUA_REGISTRYINDEX, ("__orion_orig_dbg_traceback"));
+        lua_rawgetfield(L, LUA_REGISTRYINDEX, ("__aurion_orig_dbg_traceback"));
         lua_insert(L, 1);
         lua_call(L, nargs, LUA_MULTRET);
         results = lua_gettop(L);

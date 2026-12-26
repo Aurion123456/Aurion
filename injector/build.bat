@@ -10,10 +10,10 @@ if not defined VSINSTALL (
 )
 set "MSBUILD=%VSINSTALL%\MSBuild\Current\Bin\MSBuild.exe"
 rem Toolset: v143 par defaut (projet, comme Module). Si absent (VS 2026 seul),
-rem rejeu automatique en v145. Surcharge explicite: set ORIONUI_TOOLSET=v145
+rem rejeu automatique en v145. Surcharge explicite: set AURIONUI_TOOLSET=v145
 echo [AurionUI] MSBuild: %MSBUILD%
-if defined ORIONUI_TOOLSET (
-  "%MSBUILD%" injector\AurionUI\AurionUI.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=%ORIONUI_TOOLSET% /m /v:minimal
+if defined AURIONUI_TOOLSET (
+  "%MSBUILD%" injector\AurionUI\AurionUI.vcxproj /p:Configuration=Release /p:Platform=x64 /p:PlatformToolset=%AURIONUI_TOOLSET% /m /v:minimal
   if errorlevel 1 exit /b %errorlevel%
 ) else (
   "%MSBUILD%" injector\AurionUI\AurionUI.vcxproj /p:Configuration=Release /p:Platform=x64 /m /v:minimal

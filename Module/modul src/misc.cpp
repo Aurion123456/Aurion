@@ -2970,7 +2970,7 @@ void register_lib(lua_State* L)
     Environment->make_global(L, ("getfpscap"), getfpscap, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getperf"), Execution::LuaGetPerf, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getperf_history"), Execution::LuaGetPerfHistory, Miscellaneous::funcnameinc++);
-    Environment->make_global(L, ("__orion_api_meta"), api_meta, Miscellaneous::funcnameinc++);
+    Environment->make_global(L, ("__aurion_api_meta"), api_meta, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("setfflag"), setfflag, Miscellaneous::funcnameinc++);
     Environment->make_global(L, ("getfflag"), getfflag, Miscellaneous::funcnameinc++);
     Environment->make_aliases(L, getfflagtype, Miscellaneous::funcnameinc, {("getfflagtype"), ("getfastflagtype")});

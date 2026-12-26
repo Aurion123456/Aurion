@@ -2,21 +2,20 @@
 
 #include "build_watermark.generated.hpp"
 
-#pragma section(".orion", read)
-extern "C" __declspec(allocate(".orion")) const char kOrionSectionMarker[] =
-    "ORION|brand=" ORION_BRAND_ID_STR "|build=" ORION_BUILD_ID_STR "|commit=" ORION_COMMIT_STR
-    "|src=" ORION_SOURCE_HASH_STR;
+#pragma section(".aurion", read)
+extern "C" __declspec(allocate(".aurion")) const char kAurionSectionMarker[] =
+    "\x01\x02\x03\x04";
 
 namespace PeMarker
 {
 void Touch()
 {
-    volatile char sink = kOrionSectionMarker[0];
+    volatile char sink = kAurionSectionMarker[0];
     (void)sink;
 }
 
 const char* MarkerData()
 {
-    return kOrionSectionMarker;
+    return kAurionSectionMarker;
 }
 }

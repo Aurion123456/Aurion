@@ -745,8 +745,8 @@ void RegisterLua(lua_State* L)
         lua_pushboolean(LS, blocked ? 1 : 0);
         return 1;
     };
-    lua_pushcclosure(L, incoming, "__orion_remote_spy_incoming", 0);
-    lua_setglobal(L, "__orion_remote_spy_incoming");
+    lua_pushcclosure(L, incoming, "__aurion_remote_spy_incoming", 0);
+    lua_setglobal(L, "__aurion_remote_spy_incoming");
     auto snapshot = [](lua_State* LS) -> int
     {
         std::vector<RemoteInfo> remotes;
@@ -803,8 +803,8 @@ void RegisterLua(lua_State* L)
         lua_setfield(LS, -2, "Calls");
         return 1;
     };
-    lua_pushcclosure(L, snapshot, "__orion_remote_spy_snapshot", 0);
-    lua_setglobal(L, "__orion_remote_spy_snapshot");
+    lua_pushcclosure(L, snapshot, "__aurion_remote_spy_snapshot", 0);
+    lua_setglobal(L, "__aurion_remote_spy_snapshot");
 }
 
 bool HandleOutgoingCall(lua_State* L, int targetIdx, std::string_view method, int argStart, int argEnd)

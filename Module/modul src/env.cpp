@@ -772,10 +772,10 @@ void EnvironmentAPI::initalizeEnvironment(lua_State* L)
     lua_setglobal(L, ("_G"));
     lua_newtable(L);
     lua_setglobal(L, ("shared"));
-    lua_pushcclosure(L, SetSharedGlobal, ("__orion_set_shared"), 0);
-    lua_setglobal(L, ("__orion_set_shared"));
-    lua_pushcclosure(L, SetRequireBypass, ("__orion_require_bypass"), 0);
-    lua_setglobal(L, ("__orion_require_bypass"));
+    lua_pushcclosure(L, SetSharedGlobal, ("__aurion_set_shared"), 0);
+    lua_setglobal(L, ("__aurion_set_shared"));
+    lua_pushcclosure(L, SetRequireBypass, ("__aurion_require_bypass"), 0);
+    lua_setglobal(L, ("__aurion_require_bypass"));
 
 
 

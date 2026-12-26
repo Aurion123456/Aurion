@@ -505,10 +505,6 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
     {
         if (attempts >= kHijackMaxThreads)
             break;
-
-
-
-
         if (outcome.completed && (!retry_on_zero_return || outcome.returnValue != 0))
             break;
         if (candidate.score <= -1000)
@@ -1500,7 +1496,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
     uint32_t export_rva = 0;
     std::string export_error;
     if (!ParseExportRva(pe_image, "Aurion_emu_attach", export_rva, export_error) &&
-        !ParseExportRva(pe_image, "orion_emu_attach", export_rva, export_error))
+        !ParseExportRva(pe_image, "aurion_emu_attach", export_rva, export_error))
     {
         result.error = "Module.dll cannot be attached: " + export_error;
         return result;
@@ -1686,7 +1682,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         wchar_t localAppData[MAX_PATH]{};
         if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0 && localAppData[0])
         {
-            for (const wchar_t* suffix : {L"\\Aurion", L"\\Orion"})
+            for (const wchar_t* suffix : {L"\\Aurion"})
             {
                 const std::wstring flagDir = std::wstring(localAppData) + suffix;
                 CreateDirectoryW(flagDir.c_str(), nullptr);

@@ -1,16 +1,16 @@
-if rawget(getgenv(), "__orion_remote_spy_watcher") == 1 then
+if rawget(getgenv(), "__aurion_remote_spy_watcher") == 1 then
     return
 end
-getgenv().__orion_remote_spy_watcher = 1
+getgenv().__aurion_remote_spy_watcher = 1
 local callbacks_seen = {}
 local attached = {}
-getgenv().__orion_remote_spy_callbacks = callbacks_seen
+getgenv().__aurion_remote_spy_callbacks = callbacks_seen
 local function attach_event(inst, signalName, method)
     local ok, sig = pcall(function() return inst[signalName] end)
     if not ok or sig == nil then return end
     pcall(function()
         sig:Connect(function(...)
-            pcall(__orion_remote_spy_incoming, inst, method, ...)
+            pcall(__aurion_remote_spy_incoming, inst, method, ...)
         end)
     end)
 end
@@ -23,7 +23,7 @@ local function attach_callback(inst, method)
     local wrapped = function(...)
         local blocked = false
         pcall(function()
-            blocked = __orion_remote_spy_incoming(inst, method, ...)
+            blocked = __aurion_remote_spy_incoming(inst, method, ...)
         end)
         if blocked then
             return nil

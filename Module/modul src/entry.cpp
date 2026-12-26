@@ -152,24 +152,24 @@ void MainThread(HMODULE hModule)
 
 
 
-    std::filesystem::path orionRoot;
+    std::filesystem::path aurionRoot;
     wchar_t modulePath[MAX_PATH] = {};
     if (GetModuleFileNameW(hModule, modulePath, MAX_PATH) > 0)
     {
         const std::filesystem::path moduleDir = std::filesystem::path(modulePath).parent_path();
         if (!moduleDir.empty() && !moduleDir.parent_path().empty())
-            orionRoot = moduleDir.parent_path() / ModuleInfo::ExecutorName;
+            aurionRoot = moduleDir.parent_path() / ModuleInfo::ExecutorName;
     }
-    if (orionRoot.empty())
+    if (aurionRoot.empty())
     {
         char localAppData[MAX_PATH] = {};
         if (GetEnvironmentVariableA(("LOCALAPPDATA"), localAppData, MAX_PATH) && localAppData[0] != '\0')
-            orionRoot = std::filesystem::path(localAppData) / "Roblox" / "Versions" / ModuleInfo::ExecutorName;
+            aurionRoot = std::filesystem::path(localAppData) / "Roblox" / "Versions" / ModuleInfo::ExecutorName;
         else
-            orionRoot = std::filesystem::path(ModuleInfo::ExecutorName);
+            aurionRoot = std::filesystem::path(ModuleInfo::ExecutorName);
     }
-    Shared::workspace_folder = orionRoot / "Workspace";
-    Shared::scripts_folder = orionRoot / "Scripts";
+    Shared::workspace_folder = aurionRoot / "Workspace";
+    Shared::scripts_folder = aurionRoot / "Scripts";
 
     {
         std::error_code ec;

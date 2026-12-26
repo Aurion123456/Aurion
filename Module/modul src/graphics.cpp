@@ -1244,7 +1244,7 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
 
 
             const char* owner = list->_OwnerName ? list->_OwnerName : "";
-            if (std::strcmp(owner, "##orion_root") != 0)
+            if (std::strcmp(owner, "##aurion_root") != 0)
                 continue;
             for (int v = 0; v < list->VtxBuffer.Size; ++v)
             {

@@ -4,7 +4,7 @@
 #include "log.hpp"
 #include "module_info.hpp"
 #include "build_identity.hpp"
-#include "orion_pubkey.hpp"
+#include "aurion_pubkey.hpp"
 
 #include <Windows.h>
 
@@ -129,8 +129,8 @@ std::filesystem::path CurrentModulePath()
 
 bool PublicKeyConfigured()
 {
-    return OrionTrust::PublicKeyPem[0] != '\0' &&
-           std::string(OrionTrust::PublicKeyPem).find("BEGIN PUBLIC KEY") != std::string::npos;
+    return AurionTrust::PublicKeyPem[0] != '\0' &&
+           std::string(AurionTrust::PublicKeyPem).find("BEGIN PUBLIC KEY") != std::string::npos;
 }
 }
 
@@ -184,8 +184,8 @@ bool VerifyDigestHex(const std::string& sha256Hex, const std::string& signatureH
 
     mbedtls_pk_context pk;
     mbedtls_pk_init(&pk);
-    int parseResult = mbedtls_pk_parse_public_key(&pk, reinterpret_cast<const unsigned char*>(OrionTrust::PublicKeyPem),
-                                                  std::strlen(OrionTrust::PublicKeyPem) + 1);
+    int parseResult = mbedtls_pk_parse_public_key(&pk, reinterpret_cast<const unsigned char*>(AurionTrust::PublicKeyPem),
+                                                  std::strlen(AurionTrust::PublicKeyPem) + 1);
     bool ok = false;
     if (parseResult == 0)
     {

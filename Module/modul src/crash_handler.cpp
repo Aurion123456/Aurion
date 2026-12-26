@@ -71,7 +71,7 @@ void WriteCrashHeader(FILE* file, const char* title)
             "time:          %04u-%02u-%02u %02u:%02u:%02u\n"
             "pid:           %lu\n"
             "tid:           %lu\n"
-            "orion_version: %s\n"
+            "aurion_version: %s\n"
             "target_client: %s (%s)\n"
             "process_base:  0x%016llX\n"
             "\nactive_offsets_rva:\n"

@@ -32,8 +32,8 @@ namespace
 
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.6/Module.dll";
-constexpr uint64_t kModuleSize = 25521152;
-constexpr char kModuleSha256[] = "c49677a5aa50e6fa4f7eb67a7e70319219699ff6528d74fa4509f199bc32a017";
+constexpr uint64_t kModuleSize = 25522176;
+constexpr char kModuleSha256[] = "6b17a97db26cc48cdc06f703a1ccea3af8354ae09b02248441b16c15b2822ab4";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.6/decompiler.exe";
@@ -669,7 +669,7 @@ bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requ
         return false;
     }
     if (requiredExport && !PeHasExport(bytes, requiredExport) &&
-        !(std::strcmp(requiredExport, "Aurion_emu_attach") == 0 && PeHasExport(bytes, "orion_emu_attach")))
+        !(std::strcmp(requiredExport, "Aurion_emu_attach") == 0 && PeHasExport(bytes, "aurion_emu_attach")))
     {
         detail = Utf8FromWide(path) + " is missing the " + requiredExport + " export (stale local build)";
         bytes.clear();

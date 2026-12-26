@@ -45,7 +45,7 @@
   </ImportGroup>
   <PropertyGroup Label="UserMacros">
     <ModuleInfoHeader>$(MSBuildProjectDirectory)\Module\modul src\module_info.hpp</ModuleInfoHeader>
-    <OrionVersion Condition="'$(OrionVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(ModuleInfoHeader)')), '#define ORION_VERSION &quot;([^&quot;]+)&quot;').Groups[1].Value)</OrionVersion>
+    <AurionVersion Condition="'$(AurionVersion)' == ''">$([System.Text.RegularExpressions.Regex]::Match($([System.IO.File]::ReadAllText('$(ModuleInfoHeader)')), '#define AURION_VERSION &quot;([^&quot;]+)&quot;').Groups[1].Value)</AurionVersion>
   </PropertyGroup>
   <PropertyGroup Condition="'$(Platform)'=='x64'">
     <TargetName>Module</TargetName>
@@ -62,7 +62,7 @@
       <FunctionLevelLinking>true</FunctionLevelLinking>
       <IntrinsicFunctions>true</IntrinsicFunctions>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>NDEBUG;YUBXMODULE_EXPORTS;_WINDOWS;_USRDLL;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;ORION_VERSION="$(OrionVersion)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>NDEBUG;YUBXMODULE_EXPORTS;_WINDOWS;_USRDLL;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;AURION_VERSION="$(AurionVersion)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>
@@ -84,7 +84,7 @@
     <ClCompile>
       <WarningLevel>Level3</WarningLevel>
       <SDLCheck>true</SDLCheck>
-      <PreprocessorDefinitions>_DEBUG;YUBXMODULE_EXPORTS;_WINDOWS;_USRDLL;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;ORION_VERSION="$(OrionVersion)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions>_DEBUG;YUBXMODULE_EXPORTS;_WINDOWS;_USRDLL;WIN32_LEAN_AND_MEAN;_CRT_SECURE_NO_WARNINGS;AURION_VERSION="$(AurionVersion)";%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ConformanceMode>true</ConformanceMode>
       <PrecompiledHeader>NotUsing</PrecompiledHeader>
       <LanguageStandard>stdcpp20</LanguageStandard>
@@ -201,7 +201,7 @@
     <ClInclude Include="Module\modul src\module_info.hpp" />
     <ClInclude Include="Module\modul src\embedded_scripts.hpp" />
     <ClInclude Include="Module\modul src\build_identity.hpp" />
-    <ClInclude Include="Module\modul src\orion_pubkey.hpp" />
+    <ClInclude Include="Module\modul src\aurion_pubkey.hpp" />
     <ClInclude Include="Module\modul src\pe_marker.hpp" />
     <ClInclude Include="Module\modul src\signature.hpp" />
     <ClInclude Include="Module\modul src\updater.hpp" />

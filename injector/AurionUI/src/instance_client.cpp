@@ -70,17 +70,6 @@ std::wstring LocalAppDataAurion()
     return L"Aurion";
 }
 
-
-
-std::wstring LocalAppDataOrion()
-{
-    wchar_t local_app_data[MAX_PATH]{};
-    const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local_app_data, MAX_PATH);
-    if (length > 0 && length < MAX_PATH)
-        return (std::filesystem::path(local_app_data) / L"Orion").wstring();
-    return L"Orion";
-}
-
 bool ReadSmallFile(const std::wstring& path, size_t max_bytes, std::string& out)
 {
     HANDLE file = CreateFileW(path.c_str(), GENERIC_READ, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
@@ -534,7 +523,7 @@ std::vector<InstanceRecord> EnumerateInstances()
     std::vector<InstanceRecord> records;
     const std::filesystem::path directories[] = {
         std::filesystem::path(LocalAppDataAurion()) / L"instances",
-        std::filesystem::path(LocalAppDataOrion()) / L"instances",
+        std::filesystem::path(LocalAppDataAurion()) / L"instances",
     };
     size_t scanned = 0;
     for (const std::filesystem::path& directory : directories)
@@ -661,7 +650,7 @@ bool SendLegacyScript(const std::string& script, std::string& error)
     if (!ReadSmallFile(token_path, 256, token))
     {
 
-        token_path = (std::filesystem::path(LocalAppDataOrion()) / L"port.token").wstring();
+        token_path = (std::filesystem::path(LocalAppDataAurion()) / L"port.token").wstring();
         if (!ReadSmallFile(token_path, 256, token))
         {
             error = "cannot read " + Utf8FromWide(token_path) + " (no module owns the legacy port yet)";

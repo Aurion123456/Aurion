@@ -1202,7 +1202,7 @@ void request_localplayer_profile()
                     "if not ok or not plr then return nil end\n"
                     "return plr.UserId, plr.Name, plr.DisplayName\n";
                 lua_pushstring(L, kSrc);
-                lua_pushstring(L, "orion_localplayer_profile");
+                lua_pushstring(L, "aurion_localplayer_profile");
                 if (lua_pcall(L, 2, 1, 0) == LUA_OK && lua_isfunction(L, -1))
                 {
                     if (lua_pcall(L, 0, 3, 0) == LUA_OK && lua_isnumber(L, -3))
@@ -5637,7 +5637,7 @@ void tool_apply_highlight(lua_State* L, int inst_idx)
         return;
     }
     lua_pushlstring(L, kHighlightScript, strlen(kHighlightScript));
-    lua_pushstring(L, "orion_highlight");
+    lua_pushstring(L, "aurion_highlight");
     if (lua_pcall(L, 2, 1, 0) != LUA_OK || !lua_isfunction(L, -1))
     {
         lua_settop(L, top);
@@ -5672,7 +5672,7 @@ bool tool_load_script(lua_State* L, int script_id, const char* body)
         return false;
     }
     lua_pushlstring(L, source.data(), source.size());
-    lua_pushstring(L, "orion_tool");
+    lua_pushstring(L, "aurion_tool");
     if (lua_pcall(L, 2, 1, 0) != LUA_OK)
     {
         lua_settop(L, top);
@@ -6702,7 +6702,7 @@ void external_tool_select_path(const std::vector<std::string>& parts, const std:
             if (lua_isfunction(L, -1))
             {
                 lua_pushlstring(L, src.data(), src.size());
-                lua_pushstring(L, "orion_external_select");
+                lua_pushstring(L, "aurion_external_select");
                 if (lua_pcall(L, 2, 1, 0) == LUA_OK && lua_isfunction(L, -1))
                 {
                     if (lua_pcall(L, 0, 1, 0) == LUA_OK && lua_type(L, -1) == LUA_TUSERDATA)
@@ -6793,7 +6793,7 @@ bool module::core::graphics::ui::c_ui::floating_window_focused()
     if (!ctx || !ctx->NavWindow || !ctx->NavWindow->Name)
         return false;
     const char* name = ctx->NavWindow->Name;
-    return std::strstr(name, "###orion_property_") != nullptr || std::strstr(name, "###orion_script_") != nullptr;
+    return std::strstr(name, "###aurion_property_") != nullptr || std::strstr(name, "###aurion_script_") != nullptr;
 }
 
 void module::core::graphics::ui::c_ui::draw()
@@ -7021,7 +7021,7 @@ void module::core::graphics::ui::c_ui::draw()
         PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
         PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
-        if (Begin("##orion_root", nullptr,
+        if (Begin("##aurion_root", nullptr,
                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
                       ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoDocking |
                       ImGuiWindowFlags_NoBringToFrontOnFocus))
@@ -7480,7 +7480,7 @@ void module::core::graphics::ui::c_ui::draw()
                         SYSTEMTIME st{};
                         GetLocalTime(&st);
                         char name[64]{};
-                        snprintf(name, sizeof(name), "orion_log_%04u%02u%02u_%02u%02u%02u.log", st.wYear, st.wMonth,
+                        snprintf(name, sizeof(name), "aurion_log_%04u%02u%02u_%02u%02u%02u.log", st.wYear, st.wMonth,
                                  st.wDay, st.wHour, st.wMinute, st.wSecond);
                         launch_save_file_dialog(name, std::move(out), SaveFileKind::Log);
                     }
@@ -9139,7 +9139,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         ry += row_h;
                                         if (toggle_row(
                                                 "##si_progress_window", "Progress window",
-                                                "Show the floating ORION SAVE INSTANCE window with cancel button",
+                                                "Show the floating AURION SAVE INSTANCE window with cancel button",
                                                 &si_cfg.showProgressWindow, ry, true))
                                             si_flush_save();
                                         y = top + card_h + 8.0f * scale;
@@ -11931,7 +11931,7 @@ void module::core::graphics::ui::c_ui::draw()
             PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.031f, 0.031f, 0.031f, 0.99f));
             PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.20f, 0.23f, 1.0f));
             bool open = win.open;
-            const std::string window_title = "###orion_property_" + std::to_string(win.id);
+            const std::string window_title = "###aurion_property_" + std::to_string(win.id);
             const bool visible =
                 Begin(window_title.c_str(), nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
@@ -12277,7 +12277,7 @@ void module::core::graphics::ui::c_ui::draw()
             PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.043f, 0.043f, 0.051f, 0.99f));
             PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.20f, 0.23f, 1.0f));
             bool open = win.open;
-            const std::string window_title = "###orion_script_" + std::to_string(win.id);
+            const std::string window_title = "###aurion_script_" + std::to_string(win.id);
             const bool visible =
                 Begin(window_title.c_str(), nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |

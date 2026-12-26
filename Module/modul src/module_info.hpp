@@ -2,8 +2,8 @@
 
 #include "xorstr.hpp"
 
-#ifndef ORION_VERSION
-#define ORION_VERSION "1.6.3"
+#ifndef AURION_VERSION
+#define AURION_VERSION "1.6.3"
 #endif
 
 namespace ModuleInfo
@@ -13,8 +13,8 @@ inline const char* ExecutorName = XORSTR_STATIC("Aurion");
 inline constexpr const wchar_t* ExecutorNameW = L"Aurion";
 inline const char* IdentifyExecutorName = XORSTR_STATIC("");
 inline const char* BrandTitle = XORSTR_STATIC("AURION");
-inline constexpr const char* Version = ORION_VERSION;
-inline constexpr const char* VersionLabel = "v" ORION_VERSION;
+inline constexpr const char* Version = AURION_VERSION;
+inline constexpr const char* VersionLabel = "v" AURION_VERSION;
 
 
 

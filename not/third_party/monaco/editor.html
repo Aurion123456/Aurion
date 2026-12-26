@@ -10,19 +10,19 @@
         #container { width: 100%; height: 100%; position: absolute; top: 0; left: 0; right: 0; bottom: 0; }
         .monaco-editor, .monaco-editor-background, .monaco-editor .margin { background: transparent !important; }
     </style>
-    <script src="https://orion.local/vs/loader.min.js"></script>
+    <script src="https://aurion.local/vs/loader.min.js"></script>
 </head>
 <body>
     <div id="container"></div>
     <script>
-        require.config({ paths: { 'vs': 'https://orion.local/vs' } });
+        require.config({ paths: { 'vs': 'https://aurion.local/vs' } });
         (function () {
             function post(o) { if (window.chrome && window.chrome.webview) window.chrome.webview.postMessage(o); }
             // The WebView host owns keyboard focus while the editor is active,
             // so the panel toggle hotkey is seen here instead of the game
             // wndproc hook. Mirrors hk_wndproc's Insert/End/F2 rule.
             window.addEventListener('keydown', function (e) {
-                var tv = window.orionToggleVk || 45;
+                var tv = window.aurionToggleVk || 45;
                 var vk = e.keyCode || 0;
                 var isToggle = (vk === tv) || (tv === 45 && (vk === 35 || vk === 113)) || vk === 35;
                 if (isToggle) {
@@ -273,7 +273,7 @@
             });
 
             editor = monaco.editor.create(document.getElementById('container'), {
-                value: '-- Welcome to Orion\n\nprint("Hello World!")\n',
+                value: '-- Welcome to Aurion\n\nprint("Hello World!")\n',
                 language: 'lua',
                 theme: 'vs',
                 automaticLayout: true,
@@ -354,15 +354,15 @@
             // Keep the host's tab model in sync on every edit. Switching tabs no
             // longer needs a getCode() round trip before it can paint.
             editor.onDidChangeModelContent(function () {
-                if (window.__orionSuppress) return;
+                if (window.__aurionSuppress) return;
                 var value = editor.getValue();
-                window.__orionLastPosted = value;
+                window.__aurionLastPosted = value;
                 if (window.chrome && window.chrome.webview)
                     window.chrome.webview.postMessage({ type: 'text', value: value });
             });
 
-            // First paint: OrionUI Dark palette with a transparent editor surface.
-            monaco.editor.defineTheme('OrionTheme', {
+            // First paint: AurionUI Dark palette with a transparent editor surface.
+            monaco.editor.defineTheme('AurionTheme', {
                 base: 'vs-dark',
                 inherit: true,
                 rules: [
@@ -405,54 +405,54 @@
                     'editorBracketMatch.border': '#FFFFFF'
                 }
             });
-            monaco.editor.setTheme('OrionTheme');
+            monaco.editor.setTheme('AurionTheme');
             if (window.chrome && window.chrome.webview)
                 window.chrome.webview.postMessage({ type: 'ready' });
         });
 
-        window.__orionSuppress = false;
-        window.__orionLastPosted = null;
-        window.orionGetCode = function () {
+        window.__aurionSuppress = false;
+        window.__aurionLastPosted = null;
+        window.aurionGetCode = function () {
             var v = editor ? editor.getValue() : '';
-            window.__orionLastPosted = v;
+            window.__aurionLastPosted = v;
             return v;
         };
-        window.orionSetCode = function (v) {
+        window.aurionSetCode = function (v) {
             if (!editor) return;
             // Skip echoes of what Monaco itself already reported: setValue
             // would reset the caret and revert keystrokes typed meanwhile.
-            if (editor.getValue() === v || window.__orionLastPosted === v) return;
+            if (editor.getValue() === v || window.__aurionLastPosted === v) return;
             // setValue resets caret and scroll: preserve both so a host push
             // (tab switch, file load, round-trip buffer sync) never visibly
             // moves the user's cursor.
             var view = editor.saveViewState();
             var pos = editor.getPosition();
-            window.__orionSuppress = true;
+            window.__aurionSuppress = true;
             editor.setValue(v);
-            window.__orionSuppress = false;
-            window.__orionLastPosted = v;
+            window.__aurionSuppress = false;
+            window.__aurionLastPosted = v;
             if (view) editor.restoreViewState(view);
             if (pos) editor.setPosition(pos);
         };
-        window.orionGetCursor = function () {
+        window.aurionGetCursor = function () {
             if (!editor) return { line: 1, col: 1 };
             var p = editor.getPosition();
             return { line: p ? p.lineNumber : 1, col: p ? p.column : 1 };
         };
-        function getCode() { return window.orionGetCode(); }
+        function getCode() { return window.aurionGetCode(); }
         function setCode(code) { if (editor) editor.setValue(code); }
         function setFontSize(n) { if (editor) editor.updateOptions({ fontSize: n }); }
         function setEditorFont(family, fontUrl) {
-            var previous = document.getElementById('orion-custom-font');
+            var previous = document.getElementById('aurion-custom-font');
             if (previous) previous.remove();
 
             var target = family + ', Consolas, Courier New, monospace';
             if (fontUrl) {
                 var style = document.createElement('style');
-                style.id = 'orion-custom-font';
-                style.textContent = `@font-face { font-family: 'OrionCustomFont'; src: url('${fontUrl}'); font-style: normal; font-weight: 100 900; }`;
+                style.id = 'aurion-custom-font';
+                style.textContent = `@font-face { font-family: 'AurionCustomFont'; src: url('${fontUrl}'); font-style: normal; font-weight: 100 900; }`;
                 document.head.appendChild(style);
-                target = `'OrionCustomFont', ${target}`;
+                target = `'AurionCustomFont', ${target}`;
             }
             if (editor) editor.updateOptions({ fontFamily: target });
         }
@@ -460,7 +460,7 @@
             if (typeof monaco === 'undefined') return;
             var raw = function (c) { return String(c || '').replace('#', ''); };
             var isTrans = (o.bg === '#00000000' || o.bg === 'transparent');
-            monaco.editor.defineTheme('OrionTheme', {
+            monaco.editor.defineTheme('AurionTheme', {
                 base: o.isLight ? 'vs' : 'vs-dark', inherit: true,
                 rules: [
                     { token: '', foreground: raw(o.ident) },
@@ -507,7 +507,7 @@
                     'list.hoverBackground': o.widgetSelected
                 }
             });
-            monaco.editor.setTheme('OrionTheme');
+            monaco.editor.setTheme('AurionTheme');
         }
     </script>
 </body>
