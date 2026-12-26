@@ -1706,14 +1706,28 @@ void App::Do(int action, int arg) {
               (accounts.size() == 1 ? L"." : L"s."));
         break;
     case ActAccAdd: {
+        // Prefer the username already reported by a registered instance;
+        // otherwise fall back to a numbered local profile (auto-import on
+        // refresh replaces the need to hand-name it after sign-in).
         std::wstring name;
-        do {
-            name = L"Account " + std::to_wstring(accNextNumber++);
-        } while (std::any_of(accounts.begin(), accounts.end(), [&](const AccountEntry& a) { return a.name == name; }));
+        bool detectedName = false;
+        for (const InstanceRecord& inst : instances) {
+            if (inst.username.empty()) continue;
+            const std::wstring uname = WideFromUtf8(inst.username);
+            const bool known = std::any_of(accounts.begin(), accounts.end(),
+                                           [&](const AccountEntry& a) { return a.name == uname; });
+            if (!known) { name = uname; detectedName = true; }
+            break;
+        }
+        if (name.empty()) {
+            do {
+                name = L"Account " + std::to_wstring(accNextNumber++);
+            } while (std::any_of(accounts.begin(), accounts.end(), [&](const AccountEntry& a) { return a.name == name; }));
+        }
         AccountEntry entry;
         entry.name = name;
-        entry.id = L"local-" + std::to_wstring(accNextNumber - 1);
-        entry.note = L"Local profile";
+        entry.id = detectedName ? L"" : L"local-" + std::to_wstring(accNextNumber - 1);
+        entry.note = detectedName ? L"Detected account" : L"Local profile";
         entry.lastUsed = GetTickCount64();
         accounts.push_back(entry);
         if (activeAccount.empty()) activeAccount = entry.name;
@@ -1721,7 +1735,9 @@ void App::Do(int action, int arg) {
         accountsSearch.clear();
         accListScroll = 0;
         PersistAccounts();
-        Toast(L"Added local account profile: " + entry.name);
+        ShellExecuteW(nullptr, L"open", L"https://www.roblox.com/login", nullptr, nullptr, SW_SHOWNORMAL);
+        Toast(detectedName ? L"Added detected account: " + entry.name
+                            : L"Added local account profile: " + entry.name);
         break;
     }
     case ActAccSearch: SetFocus(Focus::AccountsSearch); break;
