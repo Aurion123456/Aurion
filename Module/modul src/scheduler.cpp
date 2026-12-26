@@ -1699,6 +1699,15 @@ CompileWorkerPool& CompilePool()
 }
 }
 
+static void InsertExecutionTombstone(uint64_t seq)
+{
+    std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
+    if (seq < g_NextExecuteSeq.load(std::memory_order_acquire))
+        return;
+    Shared::CompiledExecutionRequests.emplace(seq,
+                                               Shared::CompiledExecutionRequest{std::string(), {}, Execution::CompileInfo{}, seq});
+}
+
 void task_scheduler::RequestExecution(std::string Script)
 {
     if (Script.empty())
@@ -1713,14 +1722,27 @@ void task_scheduler::RequestExecution(std::string Script)
     CompilePool().Enqueue(
         [payload]()
         {
-            Execution::CompileInfo info;
-            std::string bytecode = Execution::CompileScriptTracked(std::move(std::get<0>(*payload)), 1, info);
-            std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
-            if (std::get<1>(*payload) != Shared::StateGeneration.load(std::memory_order_acquire))
-                return;
             const uint64_t s = std::get<2>(*payload);
-            Shared::CompiledExecutionRequests[s] =
-                Shared::CompiledExecutionRequest{std::move(bytecode), {}, info, s};
+            try
+            {
+                Execution::CompileInfo info;
+                std::string bytecode = Execution::CompileScriptTracked(std::move(std::get<0>(*payload)), 1, info);
+                bool dropped = false;
+                {
+                    std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
+                    if (std::get<1>(*payload) != Shared::StateGeneration.load(std::memory_order_acquire))
+                        dropped = true;
+                    else
+                        Shared::CompiledExecutionRequests[s] =
+                            Shared::CompiledExecutionRequest{std::move(bytecode), {}, info, s};
+                }
+                if (dropped)
+                    InsertExecutionTombstone(s);
+            }
+            catch (...)
+            {
+                InsertExecutionTombstone(s);
+            }
         });
 }
 
@@ -1735,7 +1757,16 @@ void task_scheduler::RequestExecutionSync(std::string Script)
 
     const uint64_t seq = g_NextSubmitSeq.fetch_add(1, std::memory_order_acq_rel);
     Execution::CompileInfo info;
-    std::string bytecode = Execution::CompileScriptTracked(std::move(Script), 1, info);
+    std::string bytecode;
+    try
+    {
+        bytecode = Execution::CompileScriptTracked(std::move(Script), 1, info);
+    }
+    catch (...)
+    {
+        InsertExecutionTombstone(seq);
+        return;
+    }
     std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
     Shared::CompiledExecutionRequests[seq] =
         Shared::CompiledExecutionRequest{std::move(bytecode), {}, info, seq};
@@ -1772,12 +1803,7 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
             const uint64_t gen = job->gen;
             const uint64_t seq = job->seq;
             Execution::ResultCallback& callback = job->callback;
-            auto insert_tombstone = [&]() {
-                std::lock_guard<std::mutex> lock(Shared::ExecutionRequestsMutex);
-                if (gen == Shared::StateGeneration.load(std::memory_order_acquire))
-                    Shared::CompiledExecutionRequests[seq] =
-                        Shared::CompiledExecutionRequest{std::string(), {}, Execution::CompileInfo{}, seq};
-            };
+            auto insert_tombstone = [&]() { InsertExecutionTombstone(seq); };
 
 
             try
@@ -1806,6 +1832,7 @@ void task_scheduler::RequestExecutionTracked(std::string Script, Execution::Resu
                     }
                 }
 
+                insert_tombstone();
                 Execution::Result Result;
                 Result.code = Execution::ResultCode::Cancelled;
                 Result.error = "Execution cancelled because the game state reset";

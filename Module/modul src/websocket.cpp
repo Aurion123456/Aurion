@@ -38,11 +38,24 @@ struct inbound_message
     bool binary = false;
 };
 
+struct socket_handle
+{
+    HINTERNET handle = nullptr;
+    socket_handle() = default;
+    socket_handle(const socket_handle&) = delete;
+    socket_handle& operator=(const socket_handle&) = delete;
+    ~socket_handle()
+    {
+        if (handle)
+            WinHttpCloseHandle(handle);
+    }
+};
+
 struct connection
 {
     HINTERNET session = nullptr;
     HINTERNET client = nullptr;
-    HINTERNET socket = nullptr;
+    std::shared_ptr<socket_handle> socketRef;
 
     std::thread reader;
     std::shared_mutex lock;
@@ -166,32 +179,30 @@ address parse(const std::string& rawUrl)
 
 void shut(const std::shared_ptr<connection>& state)
 {
-    HINTERNET sock = nullptr;
+    std::shared_ptr<socket_handle> sock;
     {
         std::shared_lock<std::shared_mutex> guard(state->lock);
-        sock = state->socket;
+        sock = state->socketRef;
     }
-    if (sock)
+    if (sock && sock->handle)
     {
-        WinHttpWebSocketShutdown(sock, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
-        WinHttpWebSocketClose(sock, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
+        WinHttpWebSocketShutdown(sock->handle, WINHTTP_WEB_SOCKET_SUCCESS_CLOSE_STATUS, nullptr, 0);
     }
 }
 
 void release_handles(const std::shared_ptr<connection>& state)
 {
-    HINTERNET socket = nullptr, client = nullptr, session = nullptr;
+    std::shared_ptr<socket_handle> socketRef;
+    HINTERNET client = nullptr, session = nullptr;
     {
         std::unique_lock<std::shared_mutex> guard(state->lock);
-        socket = state->socket;
+        socketRef = std::move(state->socketRef);
+        state->socketRef = nullptr;
         client = state->client;
         session = state->session;
-        state->socket = nullptr;
         state->client = nullptr;
         state->session = nullptr;
     }
-    if (socket)
-        WinHttpCloseHandle(socket);
     if (client)
         WinHttpCloseHandle(client);
     if (session)
@@ -222,14 +233,14 @@ void pump(std::shared_ptr<connection> state)
     {
         DWORD read = 0;
         WINHTTP_WEB_SOCKET_BUFFER_TYPE kind{};
-        DWORD status = ERROR_INVALID_HANDLE;
+        std::shared_ptr<socket_handle> sock;
         {
             std::shared_lock<std::shared_mutex> guard(state->lock);
-            HINTERNET sock = state->socket;
-            if (!sock)
-                break;
-            status = WinHttpWebSocketReceive(sock, chunk, sizeof(chunk), &read, &kind);
+            sock = state->socketRef;
         }
+        if (!sock || !sock->handle)
+            break;
+        const DWORD status = WinHttpWebSocketReceive(sock->handle, chunk, sizeof(chunk), &read, &kind);
         if (status != NO_ERROR)
         {
             LOGF("WebSocket", "pump receive error status=%lu", status);
@@ -345,17 +356,23 @@ bool ConnectBlocking(const address& target, std::shared_ptr<connection>& outStat
     }
     else
     {
-        state->socket = WinHttpWebSocketCompleteUpgrade(request, 0);
-        if (!state->socket)
+        HINTERNET upgraded = WinHttpWebSocketCompleteUpgrade(request, 0);
+        if (!upgraded)
         {
             step = 4;
             reason = GetLastError();
+        }
+        else
+        {
+            auto holder = std::make_shared<socket_handle>();
+            holder->handle = upgraded;
+            state->socketRef = std::move(holder);
         }
     }
 
     WinHttpCloseHandle(request);
 
-    if (!state->socket)
+    if (!state->socketRef)
     {
         release(state);
         outError = "the websocket handshake failed at step " + std::to_string(step) + " (" +
@@ -535,15 +552,16 @@ int send(lua_State* L)
         bufferType = WINHTTP_WEB_SOCKET_BINARY_MESSAGE_BUFFER_TYPE;
     }
 
-    DWORD status = ERROR_INVALID_HANDLE;
+    std::shared_ptr<socket_handle> sock;
     {
         std::shared_lock<std::shared_mutex> guard(state->lock);
-        HINTERNET sock = state->socket;
-        if (!sock)
-            return 0;
-        status = WinHttpWebSocketSend(sock, bufferType, reinterpret_cast<BYTE*>(const_cast<char*>(message)),
-                                      static_cast<DWORD>(length));
+        sock = state->socketRef;
     }
+    if (!sock || !sock->handle)
+        return 0;
+    const DWORD status = WinHttpWebSocketSend(sock->handle, bufferType,
+                                              reinterpret_cast<BYTE*>(const_cast<char*>(message)),
+                                              static_cast<DWORD>(length));
     LOGF("WebSocket", "send len=%zu status=%lu", length, status);
 
     if (status != NO_ERROR)
