@@ -809,6 +809,76 @@ void App::RefreshAccountState() {
         }
         break;
     }
+
+    // Import accounts recorded by the Roblox client itself
+    // (LocalStorage/appStorage.json keeps Username/DisplayName/UserId for
+    // the signed-in account plus PreviousAccountsList for earlier ones).
+    // Re-parsed only when the file changes, so signing in through the
+    // client is enough - no injected instance required.
+    {
+        wchar_t localAppData[MAX_PATH]{};
+        if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0 && localAppData[0]) {
+            const std::wstring storagePath = std::wstring(localAppData) + L"\\Roblox\\LocalStorage\\appStorage.json";
+            WIN32_FILE_ATTRIBUTE_DATA attrs{};
+            static FILETIME lastStorageWrite{};
+            static bool haveStorageWrite = false;
+            if (GetFileAttributesExW(storagePath.c_str(), GetFileExInfoStandard, &attrs) &&
+                (!haveStorageWrite || CompareFileTime(&attrs.ftLastWriteTime, &lastStorageWrite) != 0)) {
+                lastStorageWrite = attrs.ftLastWriteTime;
+                haveStorageWrite = true;
+                try {
+                    std::ifstream in(storagePath, std::ios::binary);
+                    if (in) {
+                        nlohmann::json storage;
+                        in >> storage;
+                        auto importAccount = [&](const std::wstring& uname, const std::wstring& uid,
+                                                 const std::wstring& note, bool makeActive) {
+                            if (uname.empty() || accounts.size() >= 64) return;
+                            const bool known = std::any_of(accounts.begin(), accounts.end(),
+                                                           [&](const AccountEntry& a) { return a.name == uname; });
+                            if (known) {
+                                if (makeActive) {
+                                    activeAccount = uname;
+                                    PersistAccounts();
+                                }
+                                return;
+                            }
+                            AccountEntry entry;
+                            entry.name = uname;
+                            entry.id = uid;
+                            entry.note = note;
+                            entry.lastUsed = GetTickCount64();
+                            accounts.push_back(entry);
+                            if (makeActive || activeAccount.empty()) activeAccount = uname;
+                            PersistAccounts();
+                        };
+                        auto jsonWide = [](const nlohmann::json& obj, const char* key) -> std::wstring {
+                            if (!obj.contains(key) || !obj[key].is_string()) return L"";
+                            return WideFromUtf8(obj[key].get<std::string>());
+                        };
+                        importAccount(jsonWide(storage, "Username"), jsonWide(storage, "UserId"), L"Detected account", true);
+                        if (storage.contains("PreviousAccountsList") && storage["PreviousAccountsList"].is_string()) {
+                            const std::string prevText = storage["PreviousAccountsList"].get<std::string>();
+                            if (!prevText.empty()) {
+                                const nlohmann::json prev = nlohmann::json::parse(prevText, nullptr, false);
+                                if (prev.is_object()) {
+                                    for (const auto& [uidKey, info] : prev.items()) {
+                                        if (!info.is_object()) continue;
+                                        const std::wstring uname = jsonWide(info, "username");
+                                        const std::wstring disp = jsonWide(info, "displayName");
+                                        std::wstring note = L"Previous account";
+                                        if (!disp.empty() && disp != uname) note = disp;
+                                        importAccount(uname, WideFromUtf8(uidKey), note, false);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } catch (...) {
+                }
+            }
+        }
+    }
     if (activeAccount.empty() && !accounts.empty()) activeAccount = accounts.front().name;
     const bool activeExists = std::any_of(accounts.begin(), accounts.end(),
                                           [&](const AccountEntry& a) { return a.name == activeAccount; });
