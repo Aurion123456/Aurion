@@ -291,16 +291,22 @@ void add_hidden_name(const wchar_t* path_or_name) {
     if (!base || blen == 0 || blen >= 128) return;
     for (auto& slot : g_hidden_names) {
         size_t cur = slot.len.load(std::memory_order_acquire);
-        if (cur != 0) {
+        if (cur != 0 && cur != static_cast<size_t>(-1)) {
             if (eq_ci_w(slot.name, cur, base, blen)) return;
             continue;
         }
+        if (cur == static_cast<size_t>(-1)) continue;
         size_t expected = 0;
+        if (!slot.len.compare_exchange_strong(expected, static_cast<size_t>(-1), std::memory_order_acq_rel,
+                                             std::memory_order_acquire)) {
+            if (expected != 0 && expected != static_cast<size_t>(-1) && eq_ci_w(slot.name, expected, base, blen))
+                return;
+            continue;
+        }
         std::memcpy(slot.name, base, blen * sizeof(wchar_t));
         slot.name[blen] = L'\0';
-        if (slot.len.compare_exchange_strong(expected, blen, std::memory_order_acq_rel, std::memory_order_acquire)) {
-            return;
-        }
+        slot.len.store(blen, std::memory_order_release);
+        return;
     }
 }
 
@@ -310,7 +316,7 @@ bool is_hidden_name_w(const wchar_t* path_or_name) {
     if (!q || qlen == 0) return false;
     for (const auto& slot : g_hidden_names) {
         size_t cur = slot.len.load(std::memory_order_acquire);
-        if (cur != 0 && eq_ci_w(q, qlen, slot.name, cur)) return true;
+        if (cur != 0 && cur != static_cast<size_t>(-1) && eq_ci_w(q, qlen, slot.name, cur)) return true;
     }
     return false;
 }
@@ -328,7 +334,7 @@ bool is_hidden_name_a(const char* path_or_name) {
     if (qlen == 0) return false;
     for (const auto& slot : g_hidden_names) {
         size_t cur = slot.len.load(std::memory_order_acquire);
-        if (cur != 0 && eq_ci_aw(q, qlen, slot.name, cur)) return true;
+        if (cur != 0 && cur != static_cast<size_t>(-1) && eq_ci_aw(q, qlen, slot.name, cur)) return true;
     }
     return false;
 }

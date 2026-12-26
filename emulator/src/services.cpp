@@ -47,22 +47,60 @@ void emu_probe_trampoline();
 
 uint64_t read_u64(uint64_t at) {
     uint64_t v = 0;
-    std::memcpy(&v, reinterpret_cast<const void*>(at), 8);
+    __try {
+        std::memcpy(&v, reinterpret_cast<const void*>(at), 8);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
     return v;
 }
 
 uint32_t read_u32(uint64_t at) {
     uint32_t v = 0;
-    std::memcpy(&v, reinterpret_cast<const void*>(at), 4);
+    __try {
+        std::memcpy(&v, reinterpret_cast<const void*>(at), 4);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return 0;
+    }
     return v;
 }
 
 void write_u64(uint64_t at, uint64_t v) {
-    std::memcpy(reinterpret_cast<void*>(at), &v, 8);
+    __try {
+        std::memcpy(reinterpret_cast<void*>(at), &v, 8);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
 }
 
 void write_u32(uint64_t at, uint32_t v) {
-    std::memcpy(reinterpret_cast<void*>(at), &v, 4);
+    __try {
+        std::memcpy(reinterpret_cast<void*>(at), &v, 4);
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+    }
+}
+
+bool range_writable(const void* ptr, size_t len) {
+    if (!ptr || len == 0) return false;
+    MEMORY_BASIC_INFORMATION mbi{};
+    if (!VirtualQuery(ptr, &mbi, sizeof(mbi)) || mbi.State != MEM_COMMIT)
+        return false;
+    if (mbi.Protect & (PAGE_GUARD | PAGE_NOACCESS))
+        return false;
+    const uintptr_t start = reinterpret_cast<uintptr_t>(ptr);
+    const uintptr_t end = start + len;
+    if (end < start)
+        return false;
+    const uintptr_t regionEnd = reinterpret_cast<uintptr_t>(mbi.BaseAddress) + mbi.RegionSize;
+    return end <= regionEnd;
+}
+
+bool try_memcpy(void* dst, const void* src, size_t len) {
+    __try {
+        std::memcpy(dst, src, len);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 }
 
 __declspec(noinline) size_t WINAPI cb_a() {
@@ -101,7 +139,10 @@ bool handle_challenge(CONTEXT* cx) {
     uint8_t digest[32]{};
     if (!hash(buf + 0x20, 0xA0, digest)) return false;
     std::memcpy(buf, digest, 32);
-    std::memcpy(reinterpret_cast<void*>(cx->R9), buf, sizeof(buf));
+    if (!range_writable(reinterpret_cast<const void*>(cx->R9), sizeof(buf)))
+        return false;
+    if (!try_memcpy(reinterpret_cast<void*>(cx->R9), buf, sizeof(buf)))
+        return false;
     write_u32(len_slot, CHALLENGE_CAP);
     return true;
 }
@@ -129,7 +170,8 @@ void handle_timing(CONTEXT* cx) {
     uint64_t span = last - first;
     ds[6] = std::max<uint64_t>((mid - first) / 10, 1);
     ds[7] = std::max<uint64_t>(span * 45 / 100, 1);
-    std::memcpy(reinterpret_cast<void*>(cx->Rcx), ds, sizeof(ds));
+    if (range_writable(reinterpret_cast<const void*>(cx->Rcx), sizeof(ds)))
+        try_memcpy(reinterpret_cast<void*>(cx->Rcx), ds, sizeof(ds));
 }
 
 bool handle_callbacks(CONTEXT* cx) {
@@ -142,8 +184,8 @@ bool handle_callbacks(CONTEXT* cx) {
 
 bool handle_banner(CONTEXT* cx) {
     if (!cx || cx->Rcx == 0) return false;
-    std::memcpy(reinterpret_cast<void*>(cx->Rcx + 0x20), BANNER, BANNER_LEN);
-    return true;
+    if (!range_writable(reinterpret_cast<const void*>(cx->Rcx + 0x20), BANNER_LEN)) return false;
+    return try_memcpy(reinterpret_cast<void*>(cx->Rcx + 0x20), BANNER, BANNER_LEN);
 }
 
 bool handle_records(CONTEXT* cx) {

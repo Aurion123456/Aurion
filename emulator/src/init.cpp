@@ -307,17 +307,23 @@ bool shim_module_list() {
 
 
 
-    uintptr_t added = ldrp_load(reinterpret_cast<uintptr_t>(ldr), self_path, self_path, nullptr);
-    if (added == 0) return false;
-
-
-
-
-    auto* entry = reinterpret_cast<uint8_t*>(added);
-    *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_DLL_BASE) = hidden_base;
-    *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_ENTRY_POINT) = 0;
-
-
+    uintptr_t added = 0;
+    uint8_t* entry = nullptr;
+    __try {
+        added = ldrp_load(reinterpret_cast<uintptr_t>(ldr), self_path, self_path, nullptr);
+        if (added == 0) return false;
+        entry = reinterpret_cast<uint8_t*>(added);
+        uintptr_t curBase = *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_DLL_BASE);
+        if (curBase == hidden_base) {
+            state::add_hidden_region(reinterpret_cast<uintptr_t>(entry), LDR_ENTRY_SIZE_OF_IMAGE + 0x10);
+            return true;
+        }
+        if (curBase != self) return false;
+        *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_DLL_BASE) = hidden_base;
+        *reinterpret_cast<uintptr_t*>(entry + LDR_ENTRY_ENTRY_POINT) = 0;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
 
     state::add_hidden_region(reinterpret_cast<uintptr_t>(entry), LDR_ENTRY_SIZE_OF_IMAGE + 0x10);
     return true;
