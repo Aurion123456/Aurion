@@ -34,6 +34,47 @@ static const wchar_t* BLOCKED_EXTS[] = {
     L".pl",  L".php", L".jar", L".sys", L".drv", L".ocx", L".psd1", L".vbe",  L".inf",  L".url", L".ts",
     L".tar", L".gz",  L".xz",  L".bz2", L".tgz", L".wim", L".docm", L".pptm", L".xlsm", L".vba", nullptr};
 
+bool FinalPathWithinRoot(const wchar_t* path, const wchar_t* root)
+{
+    auto resolve_final = [](const wchar_t* p) -> std::wstring {
+        std::wstring cur(p);
+        std::wstring suffix;
+        for (;;)
+        {
+            HANDLE h = CreateFileW(cur.c_str(), 0, FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE, nullptr,
+                                   OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, nullptr);
+            if (h != INVALID_HANDLE_VALUE)
+            {
+                wchar_t buf[MAX_PATH_W]{};
+                const DWORD n = GetFinalPathNameByHandleW(h, buf, MAX_PATH_W, FILE_NAME_NORMALIZED);
+                CloseHandle(h);
+                if (n == 0 || n >= MAX_PATH_W)
+                    return {};
+                std::wstring resolved(buf);
+                if (resolved.rfind(L"\\\\?\\UNC\\", 0) == 0)
+                    resolved = L"\\\\" + resolved.substr(8);
+                else if (resolved.rfind(L"\\\\?\\", 0) == 0)
+                    resolved = resolved.substr(4);
+                return resolved + suffix;
+            }
+            const size_t slash = cur.find_last_of(L'\\');
+            if (slash == std::wstring::npos || slash == 2)
+                return {};
+            suffix = cur.substr(slash) + suffix;
+            cur = cur.substr(0, slash);
+        }
+    };
+
+    const std::wstring fin = resolve_final(path);
+    const std::wstring finRoot = resolve_final(root);
+    if (fin.empty() || finRoot.empty())
+        return false;
+    if (_wcsnicmp(fin.c_str(), finRoot.c_str(), finRoot.size()) != 0)
+        return false;
+    const wchar_t next = fin[finRoot.size()];
+    return next == L'\0' || next == L'\\';
+}
+
 bool ResolvePath(lua_State* L, int idx, wchar_t* out, DWORD outSize, const char** err)
 {
     out[0] = L'\0';
@@ -136,6 +177,12 @@ bool ResolvePath(lua_State* L, int idx, wchar_t* out, DWORD outSize, const char*
 
     size_t rootLen = wcslen(root);
     if (_wcsnicmp(out, root, rootLen) != 0 || (out[rootLen] != L'\0' && out[rootLen] != L'\\'))
+    {
+        *err = ("Path outside workspace");
+        return false;
+    }
+
+    if (!FinalPathWithinRoot(out, root))
     {
         *err = ("Path outside workspace");
         return false;
@@ -337,6 +384,12 @@ bool DeleteFolder(const wchar_t* path)
 {
     if (!path)
         return false;
+    const DWORD topAttrs = GetFileAttributesW(path);
+    if (topAttrs != INVALID_FILE_ATTRIBUTES && (topAttrs & FILE_ATTRIBUTE_REPARSE_POINT) != 0)
+    {
+        SetFileAttributesW(path, FILE_ATTRIBUTE_NORMAL);
+        return RemoveDirectoryW(path) != 0;
+    }
     const std::wstring base(path);
     const std::wstring search = base + L"\\*";
     WIN32_FIND_DATAW fd = {};
@@ -348,7 +401,15 @@ bool DeleteFolder(const wchar_t* path)
             if (!wcscmp(fd.cFileName, L".") || !wcscmp(fd.cFileName, L".."))
                 continue;
             const std::wstring child = base + L"\\" + fd.cFileName;
-            if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+            if (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT)
+            {
+                SetFileAttributesW(child.c_str(), FILE_ATTRIBUTE_NORMAL);
+                if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
+                    RemoveDirectoryW(child.c_str());
+                else
+                    DeleteFileW(child.c_str());
+            }
+            else if (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)
                 DeleteFolder(child.c_str());
             else
             {
@@ -771,7 +832,8 @@ static void CollectListEntries(lua_State* L, const std::wstring& dir, const wcha
             lua_pushstring(L, utf8);
             lua_rawseti(L, tableIdx, index++);
         }
-        if (recursive && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0)
+        if (recursive && (fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0 &&
+            (fd.dwFileAttributes & FILE_ATTRIBUTE_REPARSE_POINT) == 0)
             CollectListEntries(L, full, root, rootLen, recursive, tableIdx, index);
     } while (FindNextFileW(h, &fd));
     FindClose(h);

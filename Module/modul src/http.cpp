@@ -455,18 +455,27 @@ module::core::environment::http_result_t module::core::environment::c_http::do_r
             result.error = ("invalid redirect url");
             return result;
         }
-        if (_stricmp(np.host.c_str(), p.host.c_str()) != 0)
+        const bool hostChanged = _stricmp(np.host.c_str(), p.host.c_str()) != 0;
+        const bool portChanged = np.port != p.port;
+        const bool downgraded = p.scheme == ("https") && np.scheme == ("http");
+        if (hostChanged || portChanged || downgraded)
         {
-
             httplib::Headers filtered;
             for (const auto& h : reqHeaders)
             {
-                if (_stricmp(h.first.c_str(), "Roblox-Session-Id") == 0 ||
-                    _stricmp(h.first.c_str(), "Exploit-Guid") == 0 ||
-                    _stricmp(h.first.c_str(), "Fingerprint") == 0 ||
-                    _stricmp(h.first.c_str(), "Seliware-Fingerprint") == 0 ||
-                    _stricmp(h.first.c_str(), "Seliware-User-Identifier") == 0 ||
-                    _stricmp(h.first.c_str(), "Cookie") == 0 || _stricmp(h.first.c_str(), "Authorization") == 0)
+                std::string lname = h.first;
+                std::transform(lname.begin(), lname.end(), lname.begin(), ::tolower);
+                const bool sensitive = lname.rfind("roblox-session-id", 0) == 0 || lname == ("exploit-guid") ||
+                                       lname == ("fingerprint") || lname.rfind("seliware-", 0) == 0 ||
+                                       lname == ("cookie") || lname == ("authorization") ||
+                                       lname.rfind("proxy-authorization", 0) == 0 ||
+                                       lname.find("api-key") != std::string::npos ||
+                                       lname.find("apikey") != std::string::npos ||
+                                       lname.find("token") != std::string::npos ||
+                                       lname.find("secret") != std::string::npos ||
+                                       lname.find("password") != std::string::npos ||
+                                       lname.find("session") != std::string::npos;
+                if (sensitive)
                     continue;
                 filtered.insert(h);
             }

@@ -530,6 +530,7 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
             VirtualAllocEx(process, nullptr, kHijackStackBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         void* remote_stub = VirtualAllocEx(process, nullptr, kHijackStubBytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
         bool hijacked = false;
+        bool thread_restored = false;
         if (remote_stack && remote_stub)
         {
             const uintptr_t stack_base = reinterpret_cast<uintptr_t>(remote_stack);
@@ -632,20 +633,32 @@ RemoteCallOutcome CallOnExistingThread(HANDLE process, DWORD pid, uintptr_t star
 
                         if (SuspendThread(candidate.thread) != static_cast<DWORD>(-1))
                         {
-                            SetThreadContext(candidate.thread, &saved);
-                            ResumeThread(candidate.thread);
+                            if (SetThreadContext(candidate.thread, &saved))
+                            {
+                                ResumeThread(candidate.thread);
+                                thread_restored = true;
+                            }
+                            else
+                            {
+                                ResumeThread(candidate.thread);
+                            }
                         }
                     }
                 }
             }
         }
 
-        if (remote_stub)
-            VirtualFreeEx(process, remote_stub, 0, MEM_RELEASE);
-        if (remote_stack)
-            VirtualFreeEx(process, remote_stack, 0, MEM_RELEASE);
+        if (thread_restored || !hijacked)
+        {
+            if (remote_stub)
+                VirtualFreeEx(process, remote_stub, 0, MEM_RELEASE);
+            if (remote_stack)
+                VirtualFreeEx(process, remote_stack, 0, MEM_RELEASE);
+        }
         if (!hijacked)
             ResumeThread(candidate.thread);
+        if (hijacked && !outcome.completed)
+            break;
     }
 
     for (Candidate& candidate : candidates)
@@ -696,8 +709,10 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
     const uintptr_t base = reinterpret_cast<uintptr_t>(remote);
     outcome.base = base;
 
+    bool code_invoked = false;
     const auto fail = [&](const std::string& message, uint32_t err = 0) {
-        VirtualFreeEx(process, remote, 0, MEM_RELEASE);
+        if (!code_invoked)
+            VirtualFreeEx(process, remote, 0, MEM_RELEASE);
         ManualMapOutcome failed;
         failed.error = message;
         failed.lastError = err;
@@ -981,6 +996,7 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
                 if (callback < base || callback >= base + sizeOfImage)
                     return fail("manual map TLS callback out of range");
 
+                code_invoked = true;
                 const RemoteCallOutcome cbCall =
                     CallOnExistingThread(process, pid, static_cast<uintptr_t>(callback), base, 2, 0, timeout_ms);
                 if (!cbCall.completed)
@@ -991,6 +1007,7 @@ ManualMapOutcome ManualMapModule(HANDLE process, DWORD pid, const PeImage& image
         }
     }
 
+    code_invoked = true;
     const RemoteCallOutcome call =
         CallOnExistingThread(process, pid, base + image.EntryRva(), base, 1, 0, timeout_ms);
     if (!call.completed)
@@ -1550,7 +1567,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
 
 
-    if (force_hijack || !attach_finished || attach_exit == 0xC000071Cu)
+    if (force_hijack || !attach_thread)
     {
         report("Aurion_emu_attach thread did not run; calling it on an existing thread...");
         const RemoteCallOutcome outcome =
