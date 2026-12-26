@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cstring>
+#include <mutex>
 
 namespace services {
 
@@ -143,6 +144,7 @@ bool handle_challenge(CONTEXT* cx) {
         return false;
     if (!try_memcpy(reinterpret_cast<void*>(cx->R9), buf, sizeof(buf)))
         return false;
+    if (!range_writable(reinterpret_cast<const void*>(len_slot), 4)) return false;
     write_u32(len_slot, CHALLENGE_CAP);
     return true;
 }
@@ -349,7 +351,7 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
             }
         }
         cx->Rax = ok ? rule.ok_rax : 1;
-        cx->Rip = read_u64(cx->Rsp);
+        cx->Rip = ret;
         cx->Rsp += 8;
         return EXCEPTION_CONTINUE_EXECUTION;
     }
@@ -359,7 +361,7 @@ LONG CALLBACK veh_filter(EXCEPTION_POINTERS* pointers) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ServiceUnknown, detlog::DetVerdict::Suspicious,
                     static_cast<uintptr_t>(base + ret_rva), fault, ret_rva, 0, 0);
         cx->Rax = 0;
-        cx->Rip = read_u64(cx->Rsp);
+        cx->Rip = ret;
         cx->Rsp += 8;
         return EXCEPTION_CONTINUE_EXECUTION;
     }
@@ -418,6 +420,8 @@ bool hash(const uint8_t* input, size_t len, uint8_t out[32]) {
 bool install() {
     const resolver::Layout layout = resolver::layout();
     if (layout.rule_count == 0 || layout.rule_count > resolver::MAX_RULES) return false;
+    static std::mutex install_mu;
+    std::lock_guard<std::mutex> lock(install_mu);
     if (state::veh()) return true;
     void* handle = AddVectoredExceptionHandler(1, veh_filter);
     if (!handle) return false;
@@ -498,6 +502,14 @@ void self_test(uint32_t& probe_mask, uint32_t& fails) {
         const auto& rule = layout.rules[i];
         uint64_t ret = base + rule.ret_rva;
         const auto* tail = reinterpret_cast<const uint8_t*>(ret + 7);
+        MEMORY_BASIC_INFORMATION tail_mbi{};
+        if (VirtualQuery(tail, &tail_mbi, sizeof(tail_mbi)) != sizeof(tail_mbi) ||
+            tail_mbi.State != MEM_COMMIT || (tail_mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0 ||
+            static_cast<uint64_t>(reinterpret_cast<uintptr_t>(tail_mbi.BaseAddress) + tail_mbi.RegionSize) <
+                ret + 12) {
+            ++fails;
+            continue;
+        }
         if (tail[0] != 0x48 || tail[1] != 0x83 || tail[2] != 0xC4 || tail[4] != 0xC3) {
             ++fails;
             continue;
@@ -555,9 +567,18 @@ void self_test(uint32_t& probe_mask, uint32_t& fails) {
         g_probe_lo.store(reinterpret_cast<uintptr_t>(frame), std::memory_order_release);
         g_probe_hi.store(reinterpret_cast<uintptr_t>(frame) + PROBE_FRAME, std::memory_order_release);
         g_probe_ok.store(UINT32_MAX, std::memory_order_release);
-        emu_probe_dispatch(&cx);
+        bool dispatch_ok = true;
+        __try {
+            emu_probe_dispatch(&cx);
+        } __except (EXCEPTION_EXECUTE_HANDLER) {
+            dispatch_ok = false;
+        }
         g_probe_lo.store(0, std::memory_order_release);
         g_probe_hi.store(0, std::memory_order_release);
+        if (!dispatch_ok) {
+            ++fails;
+            continue;
+        }
 
         bool handled = (g_probe_ok.load(std::memory_order_acquire) == 1);
         if (!handled || !probe_verified(exp, args, len_slot)) {
@@ -570,6 +591,7 @@ void self_test(uint32_t& probe_mask, uint32_t& fails) {
 }
 
 LONG run_veh_test(uint64_t fault, uint64_t ret_rva, uint8_t* ret_site, uint64_t* stack, CONTEXT* cx) {
+    if (!ret_site || !stack || !cx) return EXCEPTION_CONTINUE_SEARCH;
     std::memcpy(ret_site, FAULT_PROLOG, sizeof(FAULT_PROLOG));
     *stack = reinterpret_cast<uintptr_t>(ret_site);
     cx->Rsp = reinterpret_cast<uintptr_t>(stack);

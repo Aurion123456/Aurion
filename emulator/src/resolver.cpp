@@ -151,13 +151,17 @@ bool valid_ptr(uint64_t p) {
 
 bool range_readable(const void* p, size_t n) {
     if (!p || n == 0) return false;
-    const uint8_t* b = static_cast<const uint8_t*>(p);
-    MEMORY_BASIC_INFORMATION mbi{};
-    if (VirtualQuery(b, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
-    if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) return false;
-    MEMORY_BASIC_INFORMATION tail{};
-    if (VirtualQuery(b + n - 1, &tail, sizeof(tail)) != sizeof(tail)) return false;
-    return tail.State == MEM_COMMIT && (tail.Protect & (PAGE_NOACCESS | PAGE_GUARD)) == 0;
+    const uint8_t* cur = static_cast<const uint8_t*>(p);
+    const uint8_t* end = cur + n;
+    while (cur < end) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(cur, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
+        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) return false;
+        const uint8_t* region_end = static_cast<const uint8_t*>(mbi.BaseAddress) + mbi.RegionSize;
+        if (region_end <= cur) return false;
+        cur = std::min(region_end, end);
+    }
+    return true;
 }
 
 size_t mem_read_available(uintptr_t addr, void* out, size_t want) {
@@ -666,9 +670,24 @@ bool boot(uint8_t* base, const char*& reason) {
         }
         if (sh->Name[0] == 0 && sh->Misc.VirtualSize > 0x10000 && unnamed == nullptr) unnamed = sh;
     }
+    auto section_in_image = [&oh](const IMAGE_SECTION_HEADER* s) {
+        return s && static_cast<uint64_t>(s->VirtualAddress) + s->Misc.VirtualSize <= oh.SizeOfImage;
+    };
     if (!text || text->VirtualAddress == 0 || text->Misc.VirtualSize == 0 ||
         static_cast<uint64_t>(text->VirtualAddress) + text->Misc.VirtualSize > oh.SizeOfImage) {
         reason = ".text shape";
+        return false;
+    }
+    if (pdata && !section_in_image(pdata)) {
+        reason = ".pdata shape";
+        return false;
+    }
+    if (data && !section_in_image(data)) {
+        reason = ".data shape";
+        return false;
+    }
+    if (unnamed && !section_in_image(unnamed)) {
+        reason = "unwind shape";
         return false;
     }
 

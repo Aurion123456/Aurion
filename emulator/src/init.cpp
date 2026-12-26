@@ -475,6 +475,10 @@ void spawn_retitle_main_window() {
 
 bool ep_with_base(uint8_t* base) {
     const resolver::Layout L = resolver::layout();
+    if (!base) return false;
+    if (L.original_entry < 4 || L.original_entry >= L.image_size || L.restored_entry == 0 ||
+        L.restored_entry >= L.image_size)
+        return false;
     uint8_t* old_addr = base + L.original_entry;
     uint8_t* site = old_addr - 4;
     uint8_t* target = base + L.restored_entry;
@@ -486,6 +490,9 @@ bool ep_with_base(uint8_t* base) {
     detlog::trace("ep: jmp_rel ok");
     if (!util::cfg(site)) {
         detlog::trace_fmt("ep: cfg fail site=%p err=%lu", site, GetLastError());
+        uint8_t nop_bytes[12];
+        std::memset(nop_bytes, 0x90, sizeof(nop_bytes));
+        util::wr(site, nop_bytes, sizeof(nop_bytes), PAGE_EXECUTE_READ);
         return false;
     }
     detlog::trace("ep: cfg ok");
@@ -548,7 +555,11 @@ bool ep_a(const void* target) {
 
 uint32_t scan(uint64_t cur, uint64_t top, uint64_t old_val, uint64_t new_val) {
     uint32_t hits = 0;
-    while (cur + 8 <= top && hits < 64) {
+    while (hits < 64 && top > cur && top - cur >= 8) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<const void*>(cur), &mbi, sizeof(mbi)) != sizeof(mbi) ||
+            mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0)
+            break;
         auto* slot = reinterpret_cast<uint64_t*>(cur);
         if (*slot == old_val) {
             *slot = new_val;
@@ -667,13 +678,20 @@ bool init() {
 }
 
 bool prep() {
+    ULONGLONG wait_start = GetTickCount64();
     for (;;) {
         int state = g_prep_once.load(std::memory_order_acquire);
         if (state == 2) {
             return true;
         }
         if (state == 1) {
-            Sleep(10);
+            if (GetTickCount64() - wait_start > 30000) {
+                g_prep_once.store(0, std::memory_order_release);
+                detlog::trace("prep: owner timeout, retrying");
+                wait_start = GetTickCount64();
+            } else {
+                Sleep(10);
+            }
             continue;
         }
         if (g_prep_once.compare_exchange_strong(state, 1, std::memory_order_acq_rel, std::memory_order_acquire)) {
@@ -686,10 +704,19 @@ bool prep() {
     if (config::stealth()) scrub_peb();
 
     uint8_t* base = state::base();
+    if (!base) {
+        detlog::trace("prep: no base");
+        g_prep_once.store(0, std::memory_order_release);
+        return false;
+    }
     if (config::tls_enable() && g_tls_done.load(std::memory_order_acquire) == 0) {
         const resolver::Layout L = resolver::layout();
+        MEMORY_BASIC_INFORMATION mbi{};
         for (uint32_t rva : L.tls_rvas) {
-            if (rva == 0) continue;
+            if (rva == 0 || rva >= L.image_size) continue;
+            if (VirtualQuery(base + rva, &mbi, sizeof(mbi)) != sizeof(mbi) || mbi.State != MEM_COMMIT ||
+                (mbi.Protect & (PAGE_EXECUTE | PAGE_EXECUTE_READ | PAGE_EXECUTE_READWRITE | PAGE_EXECUTE_WRITECOPY)) == 0)
+                continue;
             auto cb = reinterpret_cast<TlsCallback>(base + rva);
             cb(base, DLL_THREAD_ATTACH, nullptr);
         }

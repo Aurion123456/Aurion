@@ -592,12 +592,13 @@ void fatal(const char* text) {
     {
         Globals& g = g_sink;
         bool locked = false;
-        if (g.cs_ok.load(std::memory_order_acquire))
+        if (g.cs_ok.load(std::memory_order_acquire)) {
             locked = TryEnterCriticalSection(&g.cs) != FALSE;
-        if (g_sink.log && g_sink.log != INVALID_HANDLE_VALUE) {
-            FlushFileBuffers(g_sink.log);
+            if (locked && g_sink.log && g_sink.log != INVALID_HANDLE_VALUE) {
+                FlushFileBuffers(g_sink.log);
+            }
+            if (locked) LeaveCriticalSection(&g.cs);
         }
-        if (locked) LeaveCriticalSection(&g.cs);
     }
     size_t len = 0;
     const wchar_t* d = state::dir(len);

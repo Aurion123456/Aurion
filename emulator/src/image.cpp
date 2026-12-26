@@ -55,6 +55,32 @@ bool img(uint8_t* base) {
     return img_why(base, reason);
 }
 
+namespace {
+
+bool range_committed(const uint8_t* at, size_t len) {
+    if (!at || len == 0) return false;
+    const uint8_t* cur = at;
+    const uint8_t* end = at + len;
+    while (cur < end) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(cur, &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
+        if (mbi.State != MEM_COMMIT || (mbi.Protect & (PAGE_NOACCESS | PAGE_GUARD)) != 0) return false;
+        const uint8_t* region_end = static_cast<const uint8_t*>(mbi.BaseAddress) + mbi.RegionSize;
+        if (region_end <= cur) return false;
+        cur = std::min(region_end, end);
+    }
+    return true;
+}
+
+bool range_in_image(const uint8_t* base, const uint8_t* at, size_t len) {
+    const resolver::Layout L = resolver::layout();
+    if (!base || !at || at < base || L.image_size == 0) return false;
+    const uint64_t rva = static_cast<uint64_t>(at - base);
+    return rva + len <= L.image_size && range_committed(at, len);
+}
+
+}  // namespace
+
 bool img_why(uint8_t* base, const char*& reason) {
     if (!base) {
         reason = "null base";
@@ -154,6 +180,9 @@ bool restore(uint8_t* base, const uint8_t* payload_data, size_t payload_len) {
     const uint8_t* unwind = payload_data + L.text_map + 8;
     const size_t unwind_len = payload_len - (static_cast<size_t>(L.text_map) + 8);
     if (unwind_len != static_cast<size_t>(L.unwind_count) * 12) return false;
+    if (static_cast<uint64_t>(L.text_rva) + L.text_vsize + L.text_pad > L.image_size ||
+        static_cast<uint64_t>(L.unwind_rva) + unwind_len > L.image_size)
+        return false;
 
     return util::wr(base + L.text_rva, text, L.text_vsize, PAGE_EXECUTE_READ) &&
            (L.text_pad == 0 ||
@@ -165,6 +194,13 @@ bool sec(uint8_t* base) {
     if (!base) return false;
     IMAGE_SECTION_HEADER* sh = win::section_headers(base);
     WORD count = win::nt_headers(base)->FileHeader.NumberOfSections;
+    if (count > 96) return false;
+    const resolver::Layout L = resolver::layout();
+    if (L.image_size != 0 &&
+        static_cast<uint64_t>(reinterpret_cast<const uint8_t*>(sh) - base) +
+                static_cast<uint64_t>(count) * sizeof(IMAGE_SECTION_HEADER) >
+            L.image_size)
+        return false;
     bool found_text = false;
     bool found_tempest = false;
 
@@ -173,12 +209,13 @@ bool sec(uint8_t* base) {
         bool is_tempest = win::section_name_eq(sh, "tempest");
         if (is_text || is_tempest) {
             DWORD old = 0;
-            if (!VirtualProtect(&sh->Characteristics, sizeof(DWORD), PAGE_READWRITE, &old)) {
-                return false;
+            bool ok = VirtualProtect(&sh->Characteristics, sizeof(DWORD), PAGE_READWRITE, &old) != FALSE;
+            if (ok) {
+                sh->Characteristics = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;
+                DWORD tmp = 0;
+                ok = VirtualProtect(&sh->Characteristics, sizeof(DWORD), old, &tmp) != FALSE;
             }
-            sh->Characteristics = IMAGE_SCN_CNT_CODE | IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;
-            DWORD tmp = 0;
-            VirtualProtect(&sh->Characteristics, sizeof(DWORD), old, &tmp);
+            if (!ok) return false;
             found_text |= is_text;
             found_tempest |= is_tempest;
         }
@@ -309,6 +346,7 @@ bool imp(uint8_t* base) {
 bool patch(uint8_t* at, const uint8_t* old_bytes, const uint8_t* new_bytes, size_t len) {
     if (!at || !old_bytes || !new_bytes || len == 0) return false;
     uint8_t* base = state::base();
+    if (!range_in_image(base, at, len)) return false;
     uint64_t rva = (base && at >= base) ? static_cast<uint64_t>(at - base) : 0;
 
     if (std::memcmp(at, new_bytes, len) == 0) {
@@ -345,6 +383,7 @@ bool proxy(uint8_t* base) {
     const resolver::Layout L = resolver::layout();
     if (L.proxy_rva == 0) return true;
     uint8_t* at = base + L.proxy_rva;
+    if (!range_in_image(base, at, 1)) return false;
     if (*at > 1) return false;
     uint8_t zero = 0;
     return util::poke(at, &zero, 1);

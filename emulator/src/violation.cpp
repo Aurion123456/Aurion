@@ -89,7 +89,7 @@ bool write_u32(uintptr_t addr, uint32_t value) {
         ok = false;
     }
     DWORD tmp = 0;
-    VirtualProtect(reinterpret_cast<LPVOID>(addr), 4, old, &tmp);
+    if (!VirtualProtect(reinterpret_cast<LPVOID>(addr), 4, old, &tmp)) return false;
     return ok;
 }
 
@@ -224,18 +224,34 @@ uint32_t fix_state_mode(uintptr_t sc, const resolver::Structure& cfg) {
 void fix_slot(StateSlot& s, const resolver::Structure& cfg) {
     if (!s.ok) return;
 
-    uint32_t fresh = 0;
-    if (!read_u32(s.global + cfg.global_det_flags, fresh)) return;
-    const uint32_t wanted = (fresh & ~GUARD_MASK) | GUARD_MASK;
-    if (wanted == fresh) {
-        s.flags = fresh;
-        s.bits = (fresh >> GUARD_SHIFT) & GUARD_BITS;
+    for (int attempt = 0; attempt < 3; ++attempt) {
+        uint32_t fresh = 0;
+        if (!read_u32(s.global + cfg.global_det_flags, fresh)) return;
+        const uint32_t wanted = (fresh & ~GUARD_MASK) | GUARD_MASK;
+        if (wanted == fresh) {
+            s.flags = fresh;
+            s.bits = (fresh >> GUARD_SHIFT) & GUARD_BITS;
+            return;
+        }
+        DWORD old_protect = 0;
+        if (!VirtualProtect(reinterpret_cast<LPVOID>(s.global + cfg.global_det_flags), 4, PAGE_READWRITE,
+                            &old_protect))
+            return;
+        uint32_t current = 0;
+        if (!read_u32(s.global + cfg.global_det_flags, current) || current != fresh) {
+            DWORD tmp = 0;
+            VirtualProtect(reinterpret_cast<LPVOID>(s.global + cfg.global_det_flags), 4, old_protect, &tmp);
+            continue;
+        }
+        const bool written = write_u32(s.global + cfg.global_det_flags, wanted);
+        DWORD tmp = 0;
+        VirtualProtect(reinterpret_cast<LPVOID>(s.global + cfg.global_det_flags), 4, old_protect, &tmp);
+        if (!written) return;
+        s.flags = wanted;
+        s.bits = (wanted >> GUARD_SHIFT) & GUARD_BITS;
+        g_fixes_applied.fetch_add(1, std::memory_order_relaxed);
         return;
     }
-    if (!write_u32(s.global + cfg.global_det_flags, wanted)) return;
-    s.flags = wanted;
-    s.bits = (wanted >> GUARD_SHIFT) & GUARD_BITS;
-    g_fixes_applied.fetch_add(1, std::memory_order_relaxed);
 }
 
 bool job_is_heartbeat(uintptr_t job, const resolver::Structure& cfg) {
