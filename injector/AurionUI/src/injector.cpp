@@ -1612,8 +1612,10 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
         if (!found && thread_finished)
         {
+            char code[32]{};
+            snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(load_exit));
             report("LoadLibraryW did not map " + Utf8FromWide(lookup_name) +
-                   "; calling it on an existing thread...");
+                   " (remote thread exit " + code + "); calling it on an existing thread...");
             const RemoteCallOutcome outcome = CallOnExistingThread(
                 process, pid, load_library_address, reinterpret_cast<uint64_t>(remote_path), 0, 0,
                 kLoadLibraryTimeoutMs, true);
