@@ -144,7 +144,7 @@ bool restore(uint8_t* base, const uint8_t* payload_data, size_t payload_len) {
         if (!resolver::resolve_payload(payload_data, payload_len)) return false;
     }
     const resolver::Layout L = resolver::layout();
-    if (!L.payload_resolved || payload_len != L.payload_size) return false;
+    if (!L.pe_parsed || !L.payload_resolved || payload_len != L.payload_size) return false;
     if (L.unwind_count == 0 || static_cast<uint64_t>(L.text_map) + 8 > payload_len) return false;
     uint64_t count = 0;
     std::memcpy(&count, payload_data + L.text_map, 8);

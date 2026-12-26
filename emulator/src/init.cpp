@@ -535,7 +535,7 @@ bool ep_a(const void* target) {
 
 uint32_t scan(uint64_t cur, uint64_t top, uint64_t old_val, uint64_t new_val) {
     uint32_t hits = 0;
-    while (cur + 8 <= top) {
+    while (cur + 8 <= top && hits < 64) {
         auto* slot = reinterpret_cast<uint64_t*>(cur);
         if (*slot == old_val) {
             *slot = new_val;
@@ -553,7 +553,7 @@ bool stack(void* old_addr, void* new_addr) {
     uint64_t top = __readgsqword(0x08);
 
     cur = (cur + 7) & ~7ULL;
-    if (a == 0 || b == 0 || top == 0 || cur >= top || (top - cur) > 0x10000000ULL) {
+    if (a == 0 || b == 0 || top == 0 || cur >= top || (top - cur) > 0x1000000ULL) {
         return false;
     }
     uint32_t hits = scan(cur, top, a, b);

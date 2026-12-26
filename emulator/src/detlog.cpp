@@ -439,6 +439,7 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
         }
         guard.locked = true;
     }
+    if (!guard.locked) return;
     guard.active = true;
     g_det_owner_tid.store(tid, std::memory_order_release);
 
