@@ -425,7 +425,7 @@ DWORD WINAPI svc_report(LPVOID) {
 }
 
 void spawn_svc_report() {
-    if (!detlog::enabled()) return;
+    if (!detlog::enabled() || config::stealth()) return;
     DWORD tid = 0;
     HANDLE t = CreateThread(nullptr, 0, svc_report, nullptr, 0, &tid);
     if (t) {

@@ -579,12 +579,16 @@ bool from_arbiter(uintptr_t base, uintptr_t& ctx_out) {
 }
 
 void spawn() {
-    if (!config::violation_enable()) return;
+    if (!config::violation_enable() || config::stealth()) return;
+    static std::atomic<bool> spawned{false};
+    if (spawned.exchange(true, std::memory_order_acq_rel)) return;
     DWORD tid = 0;
     HANDLE t = CreateThread(nullptr, 0, fixer_thread, nullptr, 0, &tid);
     if (t) {
         state::add_hidden_tid(tid);
         CloseHandle(t);
+    } else {
+        spawned.store(false, std::memory_order_release);
     }
 }
 

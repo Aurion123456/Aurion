@@ -142,8 +142,7 @@ constexpr uint32_t SALT_MAC = 0x4D414333u;
 constexpr uint32_t SALT_SMBIOS = 0x534D4249u;
 constexpr DWORD IOCTL_STORAGE_QUERY_PROPERTY_VAL = 0x002D1400u;
 
-constexpr wchar_t PROFILE_REG_PATH[] = L"Software\\Emu4080";
-constexpr wchar_t PROFILE_SEED_VALUE[] = L"ProfileSeed";
+constexpr wchar_t PROFILE_SEED_FILE[] = L"profile_seed.bin";
 
 std::atomic<uint8_t> g_seed_mode{0};
 constexpr uint8_t SEED_OFF = 0;
@@ -153,30 +152,44 @@ constexpr uint8_t SEED_PERSISTED = 3;
 constexpr uint8_t SEED_STABLE = 4;
 constexpr uint8_t SEED_FALLBACK = 5;
 
+bool profile_seed_path(wchar_t (&out)[MAX_PATH]) {
+    wchar_t local[MAX_PATH]{};
+    DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
+    if (n == 0 || n >= std::size(local)) return false;
+    const std::wstring dir = std::wstring(local, n) + L"\\Aurion";
+    CreateDirectoryW(dir.c_str(), nullptr);
+    const std::wstring full = dir + L"\\" + PROFILE_SEED_FILE;
+    if (full.size() >= std::size(out)) return false;
+    std::memcpy(out, full.c_str(), (full.size() + 1) * sizeof(wchar_t));
+    return true;
+}
+
 bool read_profile_seed(uint32_t& out) {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, PROFILE_REG_PATH, 0, KEY_READ, &key) != ERROR_SUCCESS) return false;
-    DWORD data = 0;
-    DWORD kind = 0;
-    DWORD bytes = sizeof(data);
-    LSTATUS st = RegQueryValueExW(key, PROFILE_SEED_VALUE, nullptr, &kind, reinterpret_cast<BYTE*>(&data), &bytes);
-    RegCloseKey(key);
-    if (st != ERROR_SUCCESS || kind != REG_DWORD || bytes != sizeof(data) || data == 0) return false;
+    wchar_t path[MAX_PATH]{};
+    if (!profile_seed_path(path)) return false;
+    HANDLE file = CreateFileW(path, GENERIC_READ, FILE_SHARE_READ, nullptr, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL,
+                              nullptr);
+    if (!file || file == INVALID_HANDLE_VALUE) return false;
+    uint32_t data = 0;
+    DWORD got = 0;
+    BOOL ok = ReadFile(file, &data, sizeof(data), &got, nullptr);
+    CloseHandle(file);
+    if (!ok || got != sizeof(data) || data == 0) return false;
     out = data;
     return true;
 }
 
 bool write_profile_seed(uint32_t value) {
     if (value == 0) return false;
-    HKEY key = nullptr;
-    if (RegCreateKeyExW(HKEY_CURRENT_USER, PROFILE_REG_PATH, 0, nullptr, 0, KEY_SET_VALUE, nullptr, &key, nullptr) !=
-        ERROR_SUCCESS) {
-        return false;
-    }
-    LSTATUS st = RegSetValueExW(key, PROFILE_SEED_VALUE, 0, REG_DWORD, reinterpret_cast<const BYTE*>(&value),
-                                sizeof(value));
-    RegCloseKey(key);
-    return st == ERROR_SUCCESS;
+    wchar_t path[MAX_PATH]{};
+    if (!profile_seed_path(path)) return false;
+    HANDLE file = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL,
+                              nullptr);
+    if (!file || file == INVALID_HANDLE_VALUE) return false;
+    DWORD put = 0;
+    BOOL ok = WriteFile(file, &value, sizeof(value), &put, nullptr) && put == sizeof(value);
+    CloseHandle(file);
+    return ok != FALSE;
 }
 
 constexpr uint64_t SRC_FIRMWARE = 1;

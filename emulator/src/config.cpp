@@ -49,7 +49,7 @@ wchar_t g_module_pins[1024] = L"";
 wchar_t g_self_dll_name[260] = L"";
 INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 
-constexpr wchar_t REG_PATH[] = L"Software\\Emu4080";
+
 
 
 
@@ -127,40 +127,6 @@ bool env_bool(const wchar_t* name, bool& out) {
     size_t len = 0;
     if (!env_str(name, buf, 16, len)) return false;
     return parse_bool_str(buf, len, out);
-}
-
-bool reg_bool(const wchar_t* value, bool& out) {
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_PATH, 0, KEY_READ, &key) != ERROR_SUCCESS) {
-        return false;
-    }
-    DWORD data = 0;
-    DWORD kind = 0;
-    DWORD len = sizeof(data);
-    LSTATUS ok = RegQueryValueExW(key, value, nullptr, &kind, reinterpret_cast<BYTE*>(&data), &len);
-    RegCloseKey(key);
-    if (ok == ERROR_SUCCESS && len >= sizeof(DWORD)) {
-        out = (data != 0);
-        return true;
-    }
-    return false;
-}
-
-bool reg_str(const wchar_t* value, wchar_t* out, size_t cap, size_t& out_len) {
-    if (!out || cap == 0) return false;
-    HKEY key = nullptr;
-    if (RegOpenKeyExW(HKEY_CURRENT_USER, REG_PATH, 0, KEY_READ, &key) != ERROR_SUCCESS) {
-        return false;
-    }
-    DWORD bytes = static_cast<DWORD>(cap * sizeof(wchar_t));
-    LSTATUS ok = RegQueryValueExW(key, value, nullptr, nullptr, reinterpret_cast<BYTE*>(out), &bytes);
-    RegCloseKey(key);
-    if (ok != ERROR_SUCCESS || bytes < sizeof(wchar_t)) return false;
-    out_len = bytes / sizeof(wchar_t);
-    if (out_len >= cap) out_len = cap - 1;
-    if (out_len > 0 && out[out_len - 1] == L'\0') --out_len;
-    out[out_len] = L'\0';
-    return out_len > 0;
 }
 
 bool valid_profile_w(const wchar_t* buf, size_t len) {
@@ -314,24 +280,12 @@ BOOL CALLBACK init_once_cb(PINIT_ONCE, PVOID, PVOID*) {
     };
 
 
-    for (const auto& k : REG_ENV_KEYS) {
-        bool val = false;
-        if (reg_bool(k.reg, val)) set_bit(v.bits, k.mask, val);
-    }
-
-
     load_ini_from_dir(v);
 
 
     for (const auto& k : REG_ENV_KEYS) {
         bool val = false;
         if (env_bool(k.env, val)) set_bit(v.bits, k.mask, val);
-    }
-
-    wchar_t rbuf[1024]{};
-    size_t rlen = 0;
-    if (reg_str(L"ModuleSha256", rbuf, 1024, rlen)) {
-        set_module_pins_w(v, rbuf, rlen);
     }
 
     wchar_t ebuf[1024]{};

@@ -266,6 +266,7 @@ void emit_json(Globals& g, const DetEvent& ev, uint64_t ms) {
 
 void write_trace_impl(const wchar_t* dir, size_t dir_len, const char* text) {
     if (!dir || dir_len == 0 || !text) return;
+    if (config::stealth()) return;
     wchar_t path[MAX_PATH]{};
     swprintf_s(path, L"%.*s\\boot.log", static_cast<int>(dir_len), dir);
     HANDLE h = create_append(path);
@@ -469,6 +470,7 @@ void write_detection_report() {
     size_t dlen = 0;
     const wchar_t* d = state::dir(dlen);
     if (!d || dlen == 0 || dlen >= MAX_PATH - 24) return;
+    if (config::stealth()) return;
     std::wstring path = std::wstring(d, dlen) + L"\\detection.log";
     HANDLE h = create_append(path.c_str());
     if (h && h != INVALID_HANDLE_VALUE) {
