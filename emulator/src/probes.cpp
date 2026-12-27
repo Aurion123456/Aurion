@@ -1385,10 +1385,19 @@ bool is_other_roblox_window(HWND hwnd) {
            std::wcsstr(cls, L"Roblox") != nullptr || std::wcsstr(title, L"Roblox") != nullptr;
 }
 
+bool hide_window(HWND hwnd) {
+    return is_other_roblox_window(hwnd) || detlog::is_monitor_window(hwnd);
+}
+
 HWND WINAPI find_win_w(LPCWSTR cls, LPCWSTR title) {
     auto fn = reinterpret_cast<FindWinWFn>(g_find_win_w.load(std::memory_order_acquire));
     HWND r = fn ? fn(cls, title) : nullptr;
-    if (is_other_roblox_window(r)) {
+    for (int i = 0; r && hide_window(r) && fn && i < 64; ++i) {
+        HWND next = fn(cls, title);
+        if (next == r) break;
+        r = next;
+    }
+    if (hide_window(r)) {
         SetLastError(ERROR_FILE_NOT_FOUND);
         return nullptr;
     }
@@ -1398,18 +1407,24 @@ HWND WINAPI find_win_w(LPCWSTR cls, LPCWSTR title) {
 HWND WINAPI find_win_exw(HWND parent, HWND child, LPCWSTR cls, LPCWSTR title) {
     auto fn = reinterpret_cast<FindWinExWFn>(g_find_win_exw.load(std::memory_order_acquire));
     HWND r = fn ? fn(parent, child, cls, title) : nullptr;
-    {
-        while (r && is_other_roblox_window(r)) {
-            r = fn(parent, r, cls, title);
-        }
+    for (int i = 0; r && hide_window(r) && fn && i < 64; ++i) {
+        HWND next = fn(parent, r, cls, title);
+        if (next == r) break;
+        r = next;
     }
+    if (hide_window(r)) return nullptr;
     return r;
 }
 
 HWND WINAPI find_win_a(LPCSTR cls, LPCSTR title) {
     auto fn = reinterpret_cast<FindWinAFn>(g_find_win_a.load(std::memory_order_acquire));
     HWND r = fn ? fn(cls, title) : nullptr;
-    if (is_other_roblox_window(r)) {
+    for (int i = 0; r && hide_window(r) && fn && i < 64; ++i) {
+        HWND next = fn(cls, title);
+        if (next == r) break;
+        r = next;
+    }
+    if (hide_window(r)) {
         SetLastError(ERROR_FILE_NOT_FOUND);
         return nullptr;
     }
@@ -1419,16 +1434,13 @@ HWND WINAPI find_win_a(LPCSTR cls, LPCSTR title) {
 HWND WINAPI find_win_exa(HWND parent, HWND child, LPCSTR cls, LPCSTR title) {
     auto fn = reinterpret_cast<FindWinExAFn>(g_find_win_exa.load(std::memory_order_acquire));
     HWND r = fn ? fn(parent, child, cls, title) : nullptr;
-    {
-        while (r && is_other_roblox_window(r)) {
-            r = fn(parent, r, cls, title);
-        }
+    for (int i = 0; r && hide_window(r) && fn && i < 64; ++i) {
+        HWND next = fn(parent, r, cls, title);
+        if (next == r) break;
+        r = next;
     }
+    if (hide_window(r)) return nullptr;
     return r;
-}
-
-bool hide_window(HWND hwnd) {
-    return is_other_roblox_window(hwnd);
 }
 
 int WINAPI get_wintxt_w(HWND hwnd, LPWSTR buf, int cap) {
@@ -1551,9 +1563,8 @@ HWND WINAPI get_window(HWND hwnd, UINT cmd) {
     if (!fn) return nullptr;
     HWND r = fn(hwnd, cmd);
     if ((cmd == GW_HWNDNEXT || cmd == GW_HWNDPREV)) {
-        while (r && is_other_roblox_window(r)) {
-            r = fn(r, cmd);
-        }
+        for (int i = 0; r && hide_window(r) && i < 64; ++i) r = fn(r, cmd);
+        if (hide_window(r)) return nullptr;
     }
     return r;
 }
@@ -1564,9 +1575,8 @@ HWND WINAPI get_top_window(HWND hwnd) {
     auto next_fn = reinterpret_cast<GetWindowFn>(g_get_window.load(std::memory_order_acquire));
     HWND r = fn(hwnd);
     if (next_fn) {
-        while (r && is_other_roblox_window(r)) {
-            r = next_fn(r, GW_HWNDNEXT);
-        }
+        for (int i = 0; r && hide_window(r) && i < 64; ++i) r = next_fn(r, GW_HWNDNEXT);
+        if (hide_window(r)) return nullptr;
     }
     return r;
 }
@@ -1574,14 +1584,14 @@ HWND WINAPI get_top_window(HWND hwnd) {
 HWND WINAPI get_foreground_window() {
     auto fn = reinterpret_cast<GetForegroundFn>(g_get_foreground.load(std::memory_order_acquire));
     HWND r = fn ? fn() : nullptr;
-    if (is_other_roblox_window(r)) return nullptr;
+    if (hide_window(r)) return nullptr;
     return r;
 }
 
 HWND WINAPI get_shell_window() {
     auto fn = reinterpret_cast<GetShellWinFn>(g_get_shell_win.load(std::memory_order_acquire));
     HWND r = fn ? fn() : nullptr;
-    if (is_other_roblox_window(r)) return nullptr;
+    if (hide_window(r)) return nullptr;
     return r;
 }
 

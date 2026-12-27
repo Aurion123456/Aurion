@@ -118,6 +118,7 @@ void start_debug_console();
 int console_request(int open);
 
 void stop_debug_console();
+bool is_monitor_window(void* hwnd);
 bool extract_json_field(const char* json, size_t len, const char* key, char* out, size_t out_cap);
 
 struct Stats {

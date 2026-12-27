@@ -1035,83 +1035,9 @@ std::wstring w_rail(const std::wstring& title, const std::wstring& right = L"") 
     return s;
 }
 
-int console_rows(HANDLE out) {
-    if (!out || out == INVALID_HANDLE_VALUE) return 0;
-    CONSOLE_SCREEN_BUFFER_INFO csbi{};
-    if (!GetConsoleScreenBufferInfo(out, &csbi)) return 0;
-    return static_cast<int>(csbi.srWindow.Bottom - csbi.srWindow.Top + 1);
 }
 
-void write_console_wide(HANDLE con_out, std::wstring& text) {
-    if (!con_out || con_out == INVALID_HANDLE_VALUE || text.empty()) return;
-    while (!text.empty() && (text.back() == L'\r' || text.back() == L'\n')) text.pop_back();
-    DWORD written = 0;
-    WriteConsoleW(con_out, text.data(), static_cast<DWORD>(text.size()), &written, nullptr);
-}
-
-void configure_console_font(HANDLE con_out) {
-    SetConsoleOutputCP(CP_UTF8);
-    CONSOLE_FONT_INFOEX fi{};
-    fi.cbSize = sizeof(fi);
-    if (GetCurrentConsoleFontEx(con_out, FALSE, &fi)) {
-        const wchar_t* faces[] = { L"Cascadia Mono", L"Consolas" };
-        for (const wchar_t* face : faces) {
-            wcscpy_s(fi.FaceName, face);
-            fi.dwFontSize.X = 0;
-            fi.dwFontSize.Y = 16;
-            fi.FontFamily = FF_MODERN | TMPF_TRUETYPE;
-            fi.FontWeight = FW_NORMAL;
-            if (SetCurrentConsoleFontEx(con_out, FALSE, &fi)) break;
-        }
-    }
-
-
-    {
-        CONSOLE_SCREEN_BUFFER_INFOEX info{};
-        info.cbSize = sizeof(info);
-        if (GetConsoleScreenBufferInfoEx(con_out, &info)) {
-            info.ColorTable[0] = RGB(13, 17, 23);
-            info.ColorTable[7] = RGB(230, 237, 243);
-            info.ColorTable[8] = RGB(33, 38, 45);
-            info.wAttributes = 7;
-            info.wPopupAttributes = 7;
-            SetConsoleScreenBufferInfoEx(con_out, &info);
-        }
-        CONSOLE_CURSOR_INFO cur{};
-        cur.dwSize = 100;
-        cur.bVisible = FALSE;
-        SetConsoleCursorInfo(con_out, &cur);
-    }
-    const COORD largest = GetLargestConsoleWindowSize(con_out);
-    if (largest.X >= W_WIDTH && largest.Y >= 34) {
-        const SHORT cols = static_cast<SHORT>(largest.X >= 104 ? 104 : largest.X);
-        const SHORT rows = static_cast<SHORT>(largest.Y >= 34 ? 32 : largest.Y);
-        SMALL_RECT tiny{0, 0, 0, 0};
-        if (SetConsoleWindowInfo(con_out, TRUE, &tiny)) {
-            SetConsoleScreenBufferSize(con_out, COORD{cols, rows});
-            SMALL_RECT win{0, 0, static_cast<SHORT>(cols - 1), static_cast<SHORT>(rows - 1)};
-            SetConsoleWindowInfo(con_out, TRUE, &win);
-        }
-    }
-
-    if (HWND win = GetConsoleWindow()) {
-        RECT wr{};
-        if (GetWindowRect(win, &wr)) {
-            HMONITOR mon = MonitorFromWindow(win, MONITOR_DEFAULTTOPRIMARY);
-            MONITORINFO mi{sizeof(mi)};
-            if (mon && GetMonitorInfoW(mon, &mi)) {
-                const int w = wr.right - wr.left;
-                SetWindowPos(win, nullptr, mi.rcWork.right - w - 12, mi.rcWork.top + 12, 0, 0,
-                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
-        }
-    }
-}
-
-}
-
-void render_console(HANDLE con_out, const char* notice) {
-    if (!con_out || con_out == INVALID_HANDLE_VALUE) return;
+std::wstring build_console_frame(const char* notice) {
 
     char user[64]{}, disp[64]{}, uid[32]{};
     read_roblox_user(user, sizeof(user), disp, sizeof(disp), uid, sizeof(uid));
@@ -1305,96 +1231,316 @@ void render_console(HANDLE con_out, const char* notice) {
         line(w_clip(statusLine, W_WIDTH + 2));
     }
 
-    write_console_wide(con_out, f);
+    return f;
 }
 
+#pragma comment(lib, "gdi32.lib")
+
 namespace {
-
-
 
 std::atomic<bool> g_console_stop{false};
 std::atomic<bool> g_console_visible{false};
 std::atomic<bool> g_console_thread_up{false};
+std::atomic<bool> g_console_ready{false};
+std::atomic<bool> g_console_dirty{false};
+std::atomic<HWND> g_console_hwnd{nullptr};
 HANDLE g_console_thread = nullptr;
 SRWLOCK g_console_lock = SRWLOCK_INIT;
+
+std::wstring g_frame;
+std::string g_notice;
+HFONT g_font_normal = nullptr;
+HFONT g_font_bold = nullptr;
+wchar_t g_window_class[64]{};
+
+constexpr COLORREF K_BG = RGB(13, 17, 23);
+constexpr COLORREF K_FG = RGB(230, 237, 243);
+
+COLORREF ansi_color(int idx) {
+    switch (idx) {
+    case 240:
+        return RGB(88, 96, 106);
+    case 114:
+        return RGB(152, 195, 121);
+    case 203:
+        return RGB(255, 95, 86);
+    case 214:
+        return RGB(210, 153, 34);
+    case 80:
+        return RGB(86, 182, 194);
+    case 111:
+        return RGB(121, 192, 255);
+    case 245:
+        return RGB(139, 148, 158);
+    case 253:
+    default:
+        return K_FG;
+    }
+}
+
+void paint_frame(HDC dc, const RECT& rc) {
+    HBRUSH bg = CreateSolidBrush(K_BG);
+    if (bg) {
+        FillRect(dc, &rc, bg);
+        DeleteObject(bg);
+    }
+    if (g_frame.empty()) return;
+
+    int line_h = 20;
+    if (g_font_normal) {
+        TEXTMETRICW tm{};
+        HGDIOBJ old = SelectObject(dc, g_font_normal);
+        if (GetTextMetricsW(dc, &tm)) line_h = tm.tmHeight + 4;
+        SelectObject(dc, old);
+    }
+
+    const int left = 10;
+    const int top = 8;
+    int x = left;
+    int y = top;
+    COLORREF color = K_FG;
+    bool bold = false;
+    std::wstring run;
+
+    auto flush = [&]() {
+        if (run.empty()) return;
+        HGDIOBJ old = SelectObject(dc, bold && g_font_bold ? g_font_bold : g_font_normal);
+        SetTextColor(dc, color);
+        const int len = static_cast<int>(run.size());
+        TextOutW(dc, x, y, run.c_str(), len);
+        SIZE sz{};
+        if (GetTextExtentPoint32W(dc, run.c_str(), len, &sz)) x += sz.cx;
+        SelectObject(dc, old);
+        run.clear();
+    };
+
+    for (size_t i = 0; i < g_frame.size(); ++i) {
+        const wchar_t ch = g_frame[i];
+        if (ch == L'\x1b') {
+            flush();
+            if (i + 1 < g_frame.size() && g_frame[i + 1] == L'[') {
+                size_t j = i + 2;
+                int params[8]{};
+                int nparams = 0;
+                int cur = 0;
+                bool have = false;
+                for (; j < g_frame.size(); ++j) {
+                    const wchar_t c = g_frame[j];
+                    if (c >= L'0' && c <= L'9') {
+                        cur = cur * 10 + (c - L'0');
+                        have = true;
+                    } else if (c == L';') {
+                        if (nparams < 8) params[nparams++] = have ? cur : 0;
+                        cur = 0;
+                        have = false;
+                    } else if (c == L'm') {
+                        if (nparams < 8) params[nparams++] = have ? cur : 0;
+                        for (int p = 0; p < nparams; ++p) {
+                            if (params[p] == 0) {
+                                color = K_FG;
+                                bold = false;
+                            } else if (params[p] == 1) {
+                                bold = true;
+                            } else if (params[p] == 38 && p + 2 < nparams && params[p + 1] == 5) {
+                                color = ansi_color(params[p + 2]);
+                                p += 2;
+                            }
+                        }
+                        i = j;
+                        break;
+                    } else if (c >= L'@' && c <= L'~') {
+                        i = j;
+                        break;
+                    } else {
+                        break;
+                    }
+                }
+            }
+            continue;
+        }
+        if (ch == L'\r') continue;
+        if (ch == L'\n') {
+            flush();
+            x = left;
+            y += line_h;
+            if (y > static_cast<int>(rc.bottom)) break;
+            continue;
+        }
+        run += ch;
+        if (run.size() >= 128) flush();
+    }
+    flush();
+}
+
+void paint_console(HWND hwnd) {
+    PAINTSTRUCT ps{};
+    HDC dc = BeginPaint(hwnd, &ps);
+    if (!dc) return;
+    RECT rc{};
+    GetClientRect(hwnd, &rc);
+    const int w = rc.right - rc.left;
+    const int h = rc.bottom - rc.top;
+    if (w > 0 && h > 0) {
+        HDC mem = CreateCompatibleDC(dc);
+        HBITMAP bmp = CreateCompatibleBitmap(dc, w, h);
+        if (mem && bmp) {
+            HGDIOBJ old = SelectObject(mem, bmp);
+            SetBkMode(mem, TRANSPARENT);
+            paint_frame(mem, rc);
+            BitBlt(dc, 0, 0, w, h, mem, 0, 0, SRCCOPY);
+            SelectObject(mem, old);
+        }
+        if (bmp) DeleteObject(bmp);
+        if (mem) DeleteDC(mem);
+    }
+    EndPaint(hwnd, &ps);
+}
+
+LRESULT CALLBACK console_wnd_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam) {
+    switch (msg) {
+    case WM_PAINT:
+        paint_console(hwnd);
+        return 0;
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_KEYDOWN: {
+        const int vk = static_cast<int>(wparam);
+        if (vk == 'Q' || vk == VK_ESCAPE) {
+            g_console_visible.store(false, std::memory_order_release);
+            ShowWindow(hwnd, SW_HIDE);
+            return 0;
+        }
+        if (vk == 'R') {
+            g_notice = "Refreshed.";
+            g_console_dirty.store(true, std::memory_order_release);
+            return 0;
+        }
+        if (vk == 'S') {
+            if (config::status_file()) {
+                write_status("OK", 0, "manual snapshot");
+                g_notice = "Saved emu_status.txt.";
+            } else {
+                g_notice = config::stealth() ? "Status file disabled in stealth." : "Status file disabled.";
+            }
+            g_console_dirty.store(true, std::memory_order_release);
+            return 0;
+        }
+        break;
+    }
+    case WM_CLOSE:
+        g_console_visible.store(false, std::memory_order_release);
+        ShowWindow(hwnd, SW_HIDE);
+        return 0;
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    default:
+        break;
+    }
+    return DefWindowProcW(hwnd, msg, wparam, lparam);
+}
+
+HFONT create_mono_font(int weight) {
+    const wchar_t* faces[] = { L"Cascadia Mono", L"Consolas" };
+    for (const wchar_t* face : faces) {
+        HFONT f = CreateFontW(-16, 0, 0, 0, weight, FALSE, FALSE, FALSE, DEFAULT_CHARSET, OUT_DEFAULT_PRECIS,
+                              CLIP_DEFAULT_PRECIS, CLEARTYPE_QUALITY, FIXED_PITCH | FF_MODERN, face);
+        if (f) return f;
+    }
+    return nullptr;
+}
+
+HWND create_monitor_window() {
+    HINSTANCE inst = GetModuleHandleW(nullptr);
+    swprintf_s(g_window_class, L"WndMon_%08X", GetCurrentProcessId());
+    WNDCLASSEXW wc{};
+    wc.cbSize = sizeof(wc);
+    wc.style = CS_HREDRAW | CS_VREDRAW;
+    wc.lpfnWndProc = console_wnd_proc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursorW(nullptr, reinterpret_cast<LPCWSTR>(IDC_ARROW));
+    wc.lpszClassName = g_window_class;
+    if (!RegisterClassExW(&wc)) return nullptr;
+
+    const DWORD style = WS_OVERLAPPEDWINDOW;
+    const DWORD exstyle = WS_EX_TOOLWINDOW;
+    RECT wr{0, 0, 980, 780};
+    AdjustWindowRectEx(&wr, style, FALSE, exstyle);
+    const int ww = wr.right - wr.left;
+    const int wh = wr.bottom - wr.top;
+    int x = CW_USEDEFAULT;
+    int y = CW_USEDEFAULT;
+    HMONITOR mon = MonitorFromPoint(POINT{0, 0}, MONITOR_DEFAULTTOPRIMARY);
+    MONITORINFO mi{sizeof(mi)};
+    if (mon && GetMonitorInfoW(mon, &mi)) {
+        x = mi.rcWork.right - ww - 16;
+        y = mi.rcWork.top + 16;
+        if (x < mi.rcWork.left) x = mi.rcWork.left;
+    }
+    HWND hwnd = CreateWindowExW(exstyle, g_window_class, L"Display", style, x, y, ww, wh, nullptr, nullptr, inst,
+                                nullptr);
+    if (!hwnd) {
+        UnregisterClassW(g_window_class, inst);
+        return nullptr;
+    }
+    g_font_normal = create_mono_font(FW_NORMAL);
+    g_font_bold = create_mono_font(FW_BOLD);
+    return hwnd;
+}
+
 }
 
 DWORD WINAPI console_thread(LPVOID) {
     state::add_hidden_tid(GetCurrentThreadId());
-    HANDLE con_out = CreateFileW(L"CONOUT$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                 OPEN_EXISTING, 0, nullptr);
-    HANDLE con_in = CreateFileW(L"CONIN$", GENERIC_READ | GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr,
-                                OPEN_EXISTING, 0, nullptr);
-    if (con_out != INVALID_HANDLE_VALUE) {
-        DWORD mode = 0;
-        bool vt = false;
-        if (GetConsoleMode(con_out, &mode)) {
-            vt = SetConsoleMode(con_out, mode | 0x0004 ) != 0;
-        }
+    g_frame.clear();
+    g_notice.clear();
+    g_console_dirty.store(true, std::memory_order_release);
 
-
-        g_console_color = vt;
-        configure_console_font(con_out);
+    HWND hwnd = create_monitor_window();
+    if (!hwnd) {
+        g_console_thread_up.store(false, std::memory_order_release);
+        return 0;
     }
-    if (con_in != INVALID_HANDLE_VALUE) {
-        SetConsoleMode(con_in, 0x0080 );
+    g_console_hwnd.store(hwnd, std::memory_order_release);
+    g_console_ready.store(true, std::memory_order_release);
+    if (g_console_visible.load(std::memory_order_acquire)) {
+        ShowWindow(hwnd, SW_SHOWNOACTIVATE);
     }
 
-    const char* notice = "";
+    ULONGLONG next_render = 0;
     while (!g_console_stop.load(std::memory_order_acquire)) {
-        if (!g_console_visible.load(std::memory_order_acquire)) {
-            Sleep(200);
-            continue;
-        }
-
-        render_console(con_out, notice);
-        notice = "";
-
-        for (int i = 0; i < 5 && !g_console_stop.load(std::memory_order_acquire); ++i) {
-            if (!g_console_visible.load(std::memory_order_acquire)) {
-                i = 15;
+        MSG msg{};
+        while (PeekMessageW(&msg, nullptr, 0, 0, PM_REMOVE)) {
+            if (msg.message == WM_QUIT) {
+                g_console_stop.store(true, std::memory_order_release);
                 break;
             }
-            if (con_in != INVALID_HANDLE_VALUE) {
-                DWORD avail = 0;
-                while (GetNumberOfConsoleInputEvents(con_in, &avail) && avail > 0) {
-                    INPUT_RECORD rec{};
-                    DWORD read = 0;
-                    if (!ReadConsoleInputW(con_in, &rec, 1, &read) || read == 0) break;
-                    if (rec.EventType == KEY_EVENT && rec.Event.KeyEvent.bKeyDown) {
-                        wchar_t ch = rec.Event.KeyEvent.uChar.UnicodeChar;
-                        WORD vk = rec.Event.KeyEvent.wVirtualKeyCode;
-                        if (ch == L'q' || ch == L'Q' || vk == 'Q') {
-                            g_console_visible.store(false, std::memory_order_release);
-                            HWND win = GetConsoleWindow();
-                            if (win) ShowWindow(win, SW_HIDE);
-                            i = 15;
-                            break;
-                        }
-                        if (ch == L'r' || ch == L'R' || vk == 'R') {
-                            notice = "Refreshed.";
-                            i = 15;
-                            break;
-                        }
-                        if (ch == L's' || ch == L'S' || vk == 'S') {
-                            if (config::status_file()) {
-                                write_status("OK", 0, "manual snapshot");
-                                notice = "Saved emu_status.txt.";
-                            } else {
-                                notice = config::stealth() ? "Status file disabled in stealth." : "Status file disabled.";
-                            }
-                            i = 15;
-                            break;
-                        }
-                    }
-                }
-            }
-            Sleep(100);
+            TranslateMessage(&msg);
+            DispatchMessageW(&msg);
         }
+        if (g_console_stop.load(std::memory_order_acquire)) break;
+
+        if (g_console_visible.load(std::memory_order_acquire)) {
+            const ULONGLONG now = GetTickCount64();
+            if (g_console_dirty.exchange(false, std::memory_order_acq_rel) || now >= next_render) {
+                g_frame = build_console_frame(g_notice.c_str());
+                g_notice.clear();
+                InvalidateRect(hwnd, nullptr, FALSE);
+                UpdateWindow(hwnd);
+                next_render = now + 500;
+            }
+        }
+        Sleep(25);
     }
 
-    if (con_out != INVALID_HANDLE_VALUE) CloseHandle(con_out);
-    if (con_in != INVALID_HANDLE_VALUE) CloseHandle(con_in);
+    DestroyWindow(hwnd);
+    if (g_font_normal) DeleteObject(g_font_normal);
+    if (g_font_bold) DeleteObject(g_font_bold);
+    g_font_normal = nullptr;
+    g_font_bold = nullptr;
+    UnregisterClassW(g_window_class, GetModuleHandleW(nullptr));
+    g_console_hwnd.store(nullptr, std::memory_order_release);
+    g_console_ready.store(false, std::memory_order_release);
     g_console_thread_up.store(false, std::memory_order_release);
     return 0;
 }
@@ -1405,30 +1551,18 @@ int console_request(int open) {
     }
 
     AcquireSRWLockExclusive(&g_console_lock);
-    HWND win = GetConsoleWindow();
-    if (open && !win) {
-        if (!AllocConsole()) {
-            ReleaseSRWLockExclusive(&g_console_lock);
-            return -2;
-        }
-        SetConsoleTitleW(L"Aurion Runtime Monitor");
-        win = GetConsoleWindow();
-    }
-
     if (!open) {
-        if (win) ShowWindow(win, SW_HIDE);
         g_console_visible.store(false, std::memory_order_release);
+        HWND win = g_console_hwnd.load(std::memory_order_acquire);
+        if (win) ShowWindow(win, SW_HIDE);
         ReleaseSRWLockExclusive(&g_console_lock);
         return 0;
     }
 
-    if (!win) {
-        ReleaseSRWLockExclusive(&g_console_lock);
-        return -2;
-    }
     ensure_memory_sink();
     if (!g_console_thread_up.exchange(true, std::memory_order_acq_rel)) {
         g_console_stop.store(false, std::memory_order_release);
+        g_console_ready.store(false, std::memory_order_release);
         HANDLE t = CreateThread(nullptr, 0, console_thread, nullptr, 0, nullptr);
         if (!t) {
             g_console_thread_up.store(false, std::memory_order_release);
@@ -1438,22 +1572,22 @@ int console_request(int open) {
         if (g_console_thread) CloseHandle(g_console_thread);
         g_console_thread = t;
     }
-    ShowWindow(win, SW_SHOW);
 
-
-    {
-        RECT wr{};
-        if (GetWindowRect(win, &wr)) {
-            HMONITOR mon = MonitorFromWindow(win, MONITOR_DEFAULTTOPRIMARY);
-            MONITORINFO mi{sizeof(mi)};
-            if (mon && GetMonitorInfoW(mon, &mi)) {
-                const int w = wr.right - wr.left;
-                SetWindowPos(win, nullptr, mi.rcWork.right - w - 12, mi.rcWork.top + 12, 0, 0,
-                             SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE);
-            }
-        }
+    for (int i = 0; i < 200 && !g_console_ready.load(std::memory_order_acquire) &&
+                    g_console_thread_up.load(std::memory_order_acquire);
+         ++i) {
+        ReleaseSRWLockExclusive(&g_console_lock);
+        Sleep(10);
+        AcquireSRWLockExclusive(&g_console_lock);
+    }
+    HWND win = g_console_hwnd.load(std::memory_order_acquire);
+    if (!win) {
+        ReleaseSRWLockExclusive(&g_console_lock);
+        return -2;
     }
     g_console_visible.store(true, std::memory_order_release);
+    ShowWindow(win, SW_SHOWNOACTIVATE);
+    InvalidateRect(win, nullptr, FALSE);
     ReleaseSRWLockExclusive(&g_console_lock);
     return 1;
 }
@@ -1467,17 +1601,23 @@ void stop_debug_console() {
     AcquireSRWLockExclusive(&g_console_lock);
     g_console_stop.store(true, std::memory_order_release);
     g_console_visible.store(false, std::memory_order_release);
-    HWND win = GetConsoleWindow();
-    if (win) ShowWindow(win, SW_HIDE);
+    HWND win = g_console_hwnd.load(std::memory_order_acquire);
     HANDLE t = g_console_thread;
     g_console_thread = nullptr;
     ReleaseSRWLockExclusive(&g_console_lock);
 
+    if (win) PostMessageW(win, WM_CLOSE, 0, 0);
     if (t) {
         WaitForSingleObject(t, 2000);
         CloseHandle(t);
     }
-    if (GetConsoleWindow()) FreeConsole();
+    g_console_thread_up.store(false, std::memory_order_release);
+}
+
+bool is_monitor_window(void* hwnd) {
+    if (!hwnd) return false;
+    HWND h = g_console_hwnd.load(std::memory_order_acquire);
+    return h != nullptr && h == static_cast<HWND>(hwnd);
 }
 
 uint64_t boot_us() {
