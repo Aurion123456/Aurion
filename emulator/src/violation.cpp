@@ -1,6 +1,5 @@
 #include "violation.hpp"
 #include "config.hpp"
-#include "probes.hpp"
 #include "profile.hpp"
 #include "resolver.hpp"
 #include "state.hpp"
@@ -434,10 +433,6 @@ bool tick() {
 DWORD WINAPI fixer_thread(LPVOID) {
     state::add_hidden_tid(GetCurrentThreadId());
     for (;;) {
-
-
-        probes::service_dr_arming();
-        probes::service_raw_syscall_surveillance();
         const bool active = tick();
         const uint64_t last = g_last_active_ms.load(std::memory_order_acquire);
 

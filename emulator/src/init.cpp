@@ -464,12 +464,14 @@ void hide_module(HMODULE module) {
     if (!module) return;
     uintptr_t base = reinterpret_cast<uintptr_t>(module);
     uint32_t hdr_size = 0;
+    uint32_t image_size = 0;
     const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
     if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0 && dos->e_lfanew < 0x1000) {
         const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
         if (nt->Signature == IMAGE_NT_SIGNATURE) {
             state::set_hidden_module(base, nt->OptionalHeader.SizeOfImage);
             hdr_size = nt->OptionalHeader.SizeOfHeaders;
+            image_size = nt->OptionalHeader.SizeOfImage;
         }
     }
 
@@ -496,7 +498,8 @@ void hide_module(HMODULE module) {
     }
 
     if (config::stealth() && hdr_size > 0) {
-        size_t wipe = std::min<size_t>(hdr_size, 0x1000);
+        size_t wipe = std::min<size_t>(hdr_size, image_size);
+        if (wipe > 0x10000) wipe = 0x10000;
         util::wr_zero(reinterpret_cast<uint8_t*>(base), wipe, PAGE_READONLY);
     }
 }
@@ -647,8 +650,6 @@ bool prep() {
         }
     }
 
-    probes::prepare_dr_watch();
-    detlog::trace("prep: dr watch target ready");
     if (config::stealth()) scrub_peb();
 
     uint8_t* base = state::base();
@@ -685,14 +686,7 @@ bool prep() {
         g_prep_once.store(0, std::memory_order_release);
         return false;
     }
-    detlog::trace("prep: services ok; installing nt inline");
-
-    detlog::trace(probes::install_nt_inline() ? "nt inline ok" : "nt inline skip");
-    const size_t raw_stubs = probes::install_raw_syscall_guard(base);
-    if (raw_stubs != 0) detlog::trace_fmt("raw syscall stubs=%llu", static_cast<unsigned long long>(raw_stubs));
-    probes::reset_raw_syscall_surveillance();
-    probes::scan_raw_syscall_surveillance();
-    detlog::trace(probes::nt_selftest(base) ? "nt ok" : "nt fail");
+    detlog::trace("prep: services ok");
     detlog::trace(hwid::selftest(base) ? "hwid ioctl ok" : "hwid ioctl fail");
 
     if (config::stealth()) {
@@ -708,7 +702,6 @@ bool prep() {
     spawn_retitle_main_window();
     detlog::start_debug_console();
     violation::spawn();
-    probes::start_dr_arming();
 
     if (config::load_module()) {
         detlog::set_module_status("pending", 0);

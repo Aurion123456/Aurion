@@ -987,12 +987,6 @@ void render_console(HANDLE con_out, const char* notice) {
         row(itb(L"last", w_from_utf8(source_name(st_det.last_source)) + L"/" + w_from_utf8(kind_name(st_det.last_kind)) +
             L"/" + w_from_utf8(verdict_name(st_det.last_verdict))) + sep() +
             it(L"rva", w_hex_ptr(st_det.last_rva)));
-        {
-            const probes::RawSyscallStats rs = probes::raw_syscall_stats();
-            row(it(L"rawsys", w_num(rs.scans) + L" scans " + w_num(rs.stubs_patched) + L"/" + w_num(rs.stubs_found) + L" patched") + sep() +
-                it(L"regions", w_num(rs.regions_seen)) + sep() +
-                itb(L"dr_armed", w_num(probes::dr_armed_count())));
-        }
     }
     line(L"");
 
@@ -1102,7 +1096,7 @@ int console_request(int open) {
             ReleaseSRWLockExclusive(&g_console_lock);
             return -2;
         }
-        SetConsoleTitleW(L"Aurion Runtime Monitor");
+        SetConsoleTitleW(L"Log");
         win = GetConsoleWindow();
     }
 

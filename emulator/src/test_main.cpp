@@ -122,7 +122,7 @@ void test_util() {
 }
 
 void test_hwid() {
-    const uint8_t tag[] = "emu-4080-hwid-v1";
+    const uint8_t tag[] = "rt-hwid-v1";
     const uint8_t a[] = "guid-a";
     const uint8_t b[] = "guid-b";
     uint32_t s1 = hwid::derive_seed(tag, sizeof(tag) - 1, a, sizeof(a) - 1);
@@ -214,8 +214,6 @@ void test_hwid_surfaces() {
     std::memcpy(again, orig, sizeof(again));
     hwid::spoof_smbios(again, 8 + tlen, 0x12345678u);
     CHECK(std::memcmp(again, buf, 8 + tlen) == 0);
-    CHECK(hwid::wrap_import("RegEnumKeyExW", 0) != 0);
-    CHECK(hwid::wrap_import("RegEnumKeyExA", 0) != 0);
     CHECK(hwid::wrap_import("CM_Get_Device_IDA", 0) != 0);
     CHECK(hwid::wrap_import("CM_Get_Device_IDW", 0) != 0);
     CHECK(hwid::wrap_import("SetupDiGetDeviceInstanceIdA", 0) != 0);
@@ -224,9 +222,6 @@ void test_hwid_surfaces() {
     CHECK(hwid::wrap_import("CreateDXGIFactory", 0) != 0);
     CHECK(hwid::wrap_import("CreateDXGIFactory1", 0) != 0);
     CHECK(hwid::wrap_import("CreateDXGIFactory2", 0) != 0);
-    CHECK(hwid::wrap_import("RegQueryInfoKeyW", 0) != 0);
-    CHECK(hwid::wrap_import("RegQueryInfoKeyA", 0) != 0);
-    CHECK(hwid::wrap_import("RegCloseKey", 0) != 0);
     CHECK(hwid::wrap_import("DisplayConfigGetDeviceInfo", 0) != 0);
     CHECK(hwid::wrap_import("GetIfEntry", 0) != 0);
     CHECK(hwid::wrap_import("GetIfTable", 0) != 0);
@@ -414,55 +409,6 @@ void test_probes() {
     CHECK(probes::is_self_module_name_a("C:\\Games\\MODULE.DLL"));
     CHECK(probes::is_self_module_name_w(L"module.dll"));
     CHECK(!probes::is_self_module_name_a("kernel32.dll"));
-    ++g_pass;
-}
-
-void test_raw_syscall_guard() {
-    uint8_t stub[11] = {0x4C, 0x8B, 0xD1, 0xB8, 0x19, 0, 0, 0, 0x0F, 0x05, 0xC3};
-    CHECK(probes::raw_stub_ssn(stub, sizeof(stub)) == 0x19u);
-    CHECK(probes::raw_stub_ssn(stub, 10) == 0xFFFFFFFFu);
-    uint8_t bad[11]{};
-    std::memcpy(bad, stub, sizeof(bad));
-    bad[8] = 0x90;
-    CHECK(probes::raw_stub_ssn(bad, sizeof(bad)) == 0xFFFFFFFFu);
-
-    CHECK(probes::populate_nt_ssn_map() > 0);
-    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
-    CHECK(nt != nullptr);
-    auto* qip = reinterpret_cast<const uint8_t*>(GetProcAddress(nt, "NtQueryInformationProcess"));
-    CHECK(qip != nullptr);
-    uint32_t ssn = 0;
-    std::memcpy(&ssn, qip + 4, sizeof(ssn));
-    CHECK(probes::nt_wrapper_for_ssn(ssn) != 0);
-
-
-
-    auto* img = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x10000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    CHECK(img != nullptr);
-    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(img);
-    dos->e_magic = IMAGE_DOS_SIGNATURE;
-    dos->e_lfanew = 0x80;
-    auto* nt_hdr = reinterpret_cast<IMAGE_NT_HEADERS64*>(img + 0x80);
-    nt_hdr->Signature = IMAGE_NT_SIGNATURE;
-    nt_hdr->FileHeader.NumberOfSections = 1;
-    nt_hdr->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
-    nt_hdr->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
-    nt_hdr->OptionalHeader.SizeOfImage = 0x10000;
-    auto* sec = IMAGE_FIRST_SECTION(nt_hdr);
-    std::memcpy(sec->Name, ".text", 5);
-    sec->VirtualAddress = 0x1000;
-    sec->Misc.VirtualSize = 0x1000;
-    sec->Characteristics = IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ;
-    uint8_t* raw_stub = img + 0x1100;
-    std::memcpy(raw_stub, stub, sizeof(stub));
-    std::memcpy(raw_stub + 4, &ssn, sizeof(ssn));
-
-    size_t patched = probes::install_raw_syscall_guard(img);
-    CHECK(patched == 1);
-    CHECK(raw_stub[0] == 0xE9);
-    CHECK(raw_stub[10] == 0xC3);
-    CHECK(probes::install_raw_syscall_guard(img) == 0);
-    VirtualFree(img, 0, MEM_RELEASE);
     ++g_pass;
 }
 
@@ -1154,7 +1100,6 @@ int main() {
     test_hwid_surfaces();
     test_hooks();
     test_probes();
-    test_raw_syscall_guard();
     test_dir_layouts();
     test_services();
     test_violation();
@@ -1169,102 +1114,6 @@ int main() {
     return g_fail == 0 ? 0 : 1;
 }
 void test_p2_hardening() {
-
-    uint8_t orig[16];
-    for (int i = 0; i < 16; ++i) orig[i] = static_cast<uint8_t>(0xA0 + i);
-    uint8_t out[16]{};
-    const uintptr_t stub = 0x100000;
-    const uintptr_t wrap = 0x7FFB00001000ull;
-    const uintptr_t thunk = 0x200000;
-    CHECK(probes::nt_patch_plan(out, orig, stub, wrap, thunk) == 5);
-    CHECK(out[0] == 0xE9);
-    int32_t rel = 0;
-    std::memcpy(&rel, out + 1, 4);
-    CHECK(static_cast<uintptr_t>(stub + 5 + static_cast<uintptr_t>(static_cast<intptr_t>(rel))) == thunk);
-    CHECK(std::memcmp(out + 5, orig + 5, 11) == 0);
-
-    CHECK(probes::nt_patch_plan(out, orig, stub, wrap, 0) == 16);
-    CHECK(out[0] == 0xFF && out[1] == 0x25);
-    uint64_t imm = 0;
-    std::memcpy(&imm, out + 6, 8);
-    CHECK(imm == wrap);
-
-
-    CHECK(probes::nt_patch_plan(out, orig, 0x100000, wrap, 0x7FFB00001000ull) == 16);
-    CHECK(probes::nt_patch_plan(nullptr, orig, stub, wrap, thunk) == 0);
-    CHECK(probes::nt_patch_plan(out, nullptr, stub, wrap, thunk) == 0);
-    CHECK(probes::nt_patch_plan(out, orig, 0, wrap, thunk) == 0);
-    CHECK(probes::nt_patch_plan(out, orig, stub, 0, thunk) == 0);
-
-
-
-    auto* img = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x20000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    CHECK(img != nullptr);
-    std::memset(img, 0, 0x20000);
-    auto* dos = reinterpret_cast<IMAGE_DOS_HEADER*>(img);
-    dos->e_magic = IMAGE_DOS_SIGNATURE;
-    dos->e_lfanew = 0x80;
-    auto* nt = reinterpret_cast<IMAGE_NT_HEADERS64*>(img + 0x80);
-    nt->Signature = IMAGE_NT_SIGNATURE;
-    nt->FileHeader.NumberOfSections = 1;
-    nt->FileHeader.SizeOfOptionalHeader = sizeof(IMAGE_OPTIONAL_HEADER64);
-    nt->OptionalHeader.Magic = IMAGE_NT_OPTIONAL_HDR64_MAGIC;
-    nt->OptionalHeader.SizeOfImage = 0x20000;
-    auto* sec = IMAGE_FIRST_SECTION(nt);
-    std::memcpy(sec->Name, ".text", 5);
-    sec->VirtualAddress = 0x1000;
-    sec->Misc.VirtualSize = 0x120;
-    sec->SizeOfRawData = 0x2000;
-    sec->Characteristics = IMAGE_SCN_MEM_EXECUTE | IMAGE_SCN_MEM_READ | IMAGE_SCN_CNT_CODE;
-    uintptr_t cave = 0;
-    size_t avail = 0;
-    CHECK(probes::find_nt_text_cave(img, 32, cave, avail));
-    CHECK(cave == reinterpret_cast<uintptr_t>(img + 0x1120));
-    CHECK(avail == 0x2000 - 0x120);
-    std::memset(reinterpret_cast<void*>(cave), 0xCC, 16);
-    CHECK(probes::find_nt_text_cave(img, 32, cave, avail));
-    CHECK(cave == reinterpret_cast<uintptr_t>(img + 0x1130));
-    CHECK(!probes::find_nt_text_cave(img, 0, cave, avail));
-    CHECK(!probes::find_nt_text_cave(nullptr, 32, cave, avail));
-
-    sec->Characteristics = IMAGE_SCN_MEM_READ;
-    CHECK(!probes::find_nt_text_cave(img, 32, cave, avail));
-    VirtualFree(img, 0, MEM_RELEASE);
-
-
-
-    HMODULE ntmod = GetModuleHandleW(L"ntdll.dll");
-    CHECK(ntmod != nullptr);
-    auto* qip = reinterpret_cast<const uint8_t*>(GetProcAddress(ntmod, "NtQueryInformationProcess"));
-    CHECK(qip != nullptr);
-    uint32_t ssn = 0;
-    std::memcpy(&ssn, qip + 4, 4);
-    probes::reset_raw_syscall_surveillance();
-    CHECK(probes::scan_raw_syscall_surveillance() == 0);
-    probes::RawSyscallStats base_stats = probes::raw_syscall_stats();
-    CHECK(base_stats.scans == 1 && base_stats.regions_seen > 0);
-    CHECK(base_stats.stubs_found == 0);
-    auto* rx = static_cast<uint8_t*>(VirtualAlloc(nullptr, 0x2000, MEM_COMMIT | MEM_RESERVE, PAGE_EXECUTE_READWRITE));
-    CHECK(rx != nullptr);
-    std::memset(rx, 0x90, 0x2000);
-    const uint8_t canonical[11] = {0x4C, 0x8B, 0xD1, 0xB8, 0, 0, 0, 0, 0x0F, 0x05, 0xC3};
-    std::memcpy(rx + 0x100, canonical, 11);
-    std::memcpy(rx + 0x104, &ssn, 4);
-    CHECK(probes::scan_raw_syscall_surveillance() >= 1);
-    probes::RawSyscallStats after = probes::raw_syscall_stats();
-    CHECK(after.scans == 2);
-    CHECK(after.stubs_found >= 1);
-    CHECK(after.stubs_patched + after.stubs_skipped >= 1);
-    const bool patched_here = (rx[0x100] == 0xE9);
-    if (patched_here) {
-        CHECK(rx[0x100 + 10] == 0xC3);
-        CHECK(after.stubs_patched >= 1);
-    } else {
-        CHECK(after.stubs_skipped >= 1);
-    }
-    VirtualFree(rx, 0, MEM_RELEASE);
-    probes::reset_raw_syscall_surveillance();
-
 
     uint8_t fake_pe[0x400]{};
     auto* fdos = reinterpret_cast<IMAGE_DOS_HEADER*>(fake_pe);

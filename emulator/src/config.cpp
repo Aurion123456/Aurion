@@ -378,7 +378,7 @@ bool parse_seed_str(const wchar_t* buf, size_t len, uint32_t& out) {
     if (!valid_profile_w(buf, len)) return false;
 
     uint64_t hash = 0xcbf29ce484222325ULL;
-    constexpr const char TAG[] = "emu-4080-profile-v1";
+    constexpr const char TAG[] = "rt-profile-v1";
     for (size_t i = 0; i < sizeof(TAG) - 1; ++i) {
         hash ^= static_cast<uint8_t>(TAG[i]);
         hash *= 0x00000100000001B3ULL;
