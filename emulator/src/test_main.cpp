@@ -55,9 +55,11 @@ void test_config() {
     config::init_defaults(cfg);
     const char ini[] = "# comment\n"
                        "[general]\n"
+                       "debug_log = true\n"
                        "debug_console = true\n"
                        "rotate_hwid = off\n"
                        "stealth = 0\n"
+                       "status_file = yes\n"
                        "module_dll = \"C:\\Mods\\custom.dll\"\n"
                        "hwid_seed = 0xCAFEBABE\n";
     config::parse_ini_text(ini, sizeof(ini) - 1, cfg);

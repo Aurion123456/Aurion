@@ -28,6 +28,9 @@ constexpr size_t K_SEEN_SLOTS = 128;
 constexpr uint64_t K_RATE_MS = 100;
 constexpr size_t K_RATE_SLOTS = 64;
 constexpr uint32_t K_RATE_MASK = 1u << static_cast<uint32_t>(DetKind::TimingProbe);
+constexpr uint64_t K_LOG_LIMIT = 64ULL * 1024 * 1024;
+constexpr size_t K_LOG_FILES = 4;
+constexpr uint64_t K_BOOT_LIMIT = 4ULL * 1024 * 1024;
 
 std::atomic<bool> g_active{false};
 std::atomic<int64_t> g_freq{0};
@@ -177,6 +180,121 @@ bool is_repeat(Globals& g, DetSource source, DetKind kind, DetVerdict verdict, u
     return false;
 }
 
+HANDLE create_append(const wchar_t* path) {
+    return CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, OPEN_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+HANDLE create_truncate(const wchar_t* path) {
+    return CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_ALWAYS,
+                       FILE_ATTRIBUTE_NORMAL, nullptr);
+}
+
+void write_all(HANDLE h, const char* data, size_t len) {
+    if (!h || h == INVALID_HANDLE_VALUE || !data || len == 0) return;
+    DWORD written = 0;
+    WriteFile(h, data, static_cast<DWORD>(len), &written, nullptr);
+}
+
+bool log_path(const Globals& g, size_t index, wchar_t (&out)[MAX_PATH]) {
+    if (g.dir_len == 0 || g.dir_len >= MAX_PATH - 20) return false;
+    if (index == 0) {
+        swprintf_s(out, L"%.*s\\detlog.jsonl", static_cast<int>(g.dir_len), g.dir);
+    } else {
+        swprintf_s(out, L"%.*s\\detlog.%zu.jsonl", static_cast<int>(g.dir_len), g.dir, index);
+    }
+    return true;
+}
+
+void rotate_files(const Globals& g) {
+    wchar_t from[MAX_PATH]{};
+    wchar_t to[MAX_PATH]{};
+    if (log_path(g, K_LOG_FILES - 1, from)) {
+        DeleteFileW(from);
+    }
+    for (size_t i = K_LOG_FILES - 1; i >= 1; --i) {
+        if (log_path(g, i - 1, from) && log_path(g, i, to)) {
+            MoveFileExW(from, to, MOVEFILE_REPLACE_EXISTING);
+        }
+    }
+}
+
+void rotate_log(Globals& g) {
+    if (g.log && g.log != INVALID_HANDLE_VALUE) {
+        CloseHandle(g.log);
+    }
+    g.log = INVALID_HANDLE_VALUE;
+    rotate_files(g);
+    wchar_t base[MAX_PATH]{};
+    if (log_path(g, 0, base)) {
+        g.log = create_truncate(base);
+    }
+    g.log_bytes = 0;
+}
+
+void emit_json(Globals& g, const DetEvent& ev, uint64_t ms) {
+    if (!g.log || g.log == INVALID_HANDLE_VALUE) return;
+    uint64_t rva = (g.base != 0 && ev.caller >= g.base) ? (ev.caller - g.base) : 0;
+    char line[352]{};
+    int n = snprintf(line, sizeof(line),
+                     "{\"seq\":%u,\"ms\":%llu,\"tid\":%u,\"src\":\"%s\",\"kind\":\"%s\","
+                     "\"verdict\":\"%s\",\"rva\":\"0x%llx\",\"a0\":\"0x%llx\",\"a1\":\"0x%llx\","
+                     "\"a2\":\"0x%llx\",\"a3\":\"0x%llx\",\"heat\":%u}\r\n",
+                     ev.seq, static_cast<unsigned long long>(ms), ev.tid,
+                     source_name(static_cast<DetSource>(ev.source)), kind_name(static_cast<DetKind>(ev.kind)),
+                     verdict_name(static_cast<DetVerdict>(ev.verdict)), static_cast<unsigned long long>(rva),
+                     static_cast<unsigned long long>(ev.a0), static_cast<unsigned long long>(ev.a1),
+                     static_cast<unsigned long long>(ev.a2), static_cast<unsigned long long>(ev.a3), g.heat);
+    if (n <= 0 || static_cast<size_t>(n) >= sizeof(line)) return;
+    DWORD written = 0;
+    if (!WriteFile(g.log, line, static_cast<DWORD>(n), &written, nullptr) || written != static_cast<DWORD>(n)) {
+        ++g.write_fail;
+        g.last_error = GetLastError();
+        return;
+    }
+    g.log_bytes += written;
+    if (g.log_bytes >= K_LOG_LIMIT) {
+        rotate_log(g);
+    }
+}
+
+void write_trace_impl(const wchar_t* dir, size_t dir_len, const char* text) {
+    if (!dir || dir_len == 0 || !text) return;
+    if (config::stealth()) return;
+    wchar_t path[MAX_PATH]{};
+    swprintf_s(path, L"%.*s\\boot.log", static_cast<int>(dir_len), dir);
+    HANDLE h = create_append(path);
+    if (!h || h == INVALID_HANDLE_VALUE) return;
+    LARGE_INTEGER sz{};
+    if (GetFileSizeEx(h, &sz) && static_cast<uint64_t>(sz.QuadPart) > K_BOOT_LIMIT) {
+        CloseHandle(h);
+        wchar_t bak[MAX_PATH]{};
+        swprintf_s(bak, L"%.*s\\boot.1.log", static_cast<int>(dir_len), dir);
+        MoveFileExW(path, bak, MOVEFILE_REPLACE_EXISTING);
+        h = create_append(path);
+        if (!h || h == INVALID_HANDLE_VALUE) return;
+    }
+    write_all(h, text, std::strlen(text));
+    write_all(h, "\r\n", 2);
+    CloseHandle(h);
+}
+
+void write_temp_trace(const char* text) {
+    if (!text) return;
+    wchar_t buf[MAX_PATH]{};
+    DWORD len = GetTempPathW(MAX_PATH, buf);
+    if (len == 0 || len >= MAX_PATH) return;
+    while (len > 0 && buf[len - 1] == L'\\')
+        --len;
+    wchar_t path[MAX_PATH]{};
+    swprintf_s(path, L"%.*s\\emu_boot.log", static_cast<int>(len), buf);
+    HANDLE h = create_append(path);
+    if (!h || h == INVALID_HANDLE_VALUE) return;
+    write_all(h, text, std::strlen(text));
+    write_all(h, "\r\n", 2);
+    CloseHandle(h);
+}
+
 char g_mod_status[32] = "not_started";
 std::mutex g_mod_status_mu;
 std::atomic<uint32_t> g_mod_err{0};
@@ -192,25 +310,29 @@ void format_module_utf8(char* out, size_t cap) {
 }
 
 bool enabled() {
-    return false;
+    return config::debug_log();
 }
 
 bool active() {
     return g_active.load(std::memory_order_acquire);
 }
 
-void det_init() {
+namespace {
 
+std::mutex g_sink_init_mu;
 
-    const bool want = !config::stealth() && (observe() || config::debug_console());
-    g_active.store(want, std::memory_order_release);
-    if (!want) return;
-
+bool ensure_memory_sink() {
     Globals& g = g_sink;
     std::call_once(g.cs_once, [&g]() {
         InitializeCriticalSection(&g.cs);
         g.cs_ok.store(true, std::memory_order_release);
     });
+
+    std::lock_guard<std::mutex> lock(g_sink_init_mu);
+    if (g.hdr) {
+        g_active.store(true, std::memory_order_release);
+        return true;
+    }
 
     size_t dlen = 0;
     const wchar_t* d = state::dir(dlen);
@@ -222,26 +344,53 @@ void det_init() {
     g.dir_len = dlen;
     g.base = reinterpret_cast<uintptr_t>(state::base());
 
-
-
-    g.map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
-                               static_cast<DWORD>(K_SECTION_SIZE), nullptr);
-
-    if (g.map) {
-        void* view = MapViewOfFile(g.map, FILE_MAP_ALL_ACCESS, 0, 0, K_SECTION_SIZE);
-        g.hdr = static_cast<DetHeader*>(view);
-        if (g.hdr) {
-            std::memset(g.hdr, 0, sizeof(DetHeader));
-            g.hdr->magic = K_MAGIC;
-            g.hdr->version = K_VERSION;
-            g.hdr->capacity = K_CAPACITY;
-            g.hdr->base = g.base;
-            g.hdr->start = static_cast<uint64_t>(state::t0());
-            g.hdr->pid = GetCurrentProcessId();
-            g.ring = reinterpret_cast<DetEvent*>(g.hdr + 1);
-        }
+    HANDLE map = CreateFileMappingW(INVALID_HANDLE_VALUE, nullptr, PAGE_READWRITE, 0,
+                                    static_cast<DWORD>(K_SECTION_SIZE), nullptr);
+    if (!map) return false;
+    void* view = MapViewOfFile(map, FILE_MAP_ALL_ACCESS, 0, 0, K_SECTION_SIZE);
+    if (!view) {
+        CloseHandle(map);
+        return false;
     }
 
+    g.map = map;
+    g.hdr = static_cast<DetHeader*>(view);
+    std::memset(g.hdr, 0, sizeof(DetHeader));
+    g.hdr->magic = K_MAGIC;
+    g.hdr->version = K_VERSION;
+    g.hdr->capacity = K_CAPACITY;
+    g.hdr->base = g.base;
+    g.hdr->start = static_cast<uint64_t>(state::t0());
+    g.hdr->pid = GetCurrentProcessId();
+    g.ring = reinterpret_cast<DetEvent*>(g.hdr + 1);
+    g_active.store(true, std::memory_order_release);
+    return true;
+}
+
+}
+
+void det_init() {
+    const bool want_log = enabled() && !config::stealth();
+    const bool want = enabled() || observe() || config::debug_console();
+    if (!want || !ensure_memory_sink()) return;
+    if (!want_log) return;
+
+    Globals& g = g_sink;
+    std::lock_guard<std::mutex> lock(g_sink_init_mu);
+    if (g.log && g.log != INVALID_HANDLE_VALUE) return;
+    wchar_t lp[MAX_PATH]{};
+    if (log_path(g, 0, lp)) {
+        g.log = create_append(lp);
+        if (g.log != INVALID_HANDLE_VALUE) {
+            LARGE_INTEGER sz{};
+            if (GetFileSizeEx(g.log, &sz) && sz.QuadPart > 0) {
+                g.log_bytes = static_cast<uint64_t>(sz.QuadPart);
+            }
+            if (g.log_bytes >= K_LOG_LIMIT) {
+                rotate_log(g);
+            }
+        }
+    }
 }
 
 void det_close() {
@@ -249,6 +398,11 @@ void det_close() {
     g_active.store(false, std::memory_order_release);
     Globals& g = g_sink;
     if (g.cs_ok.load(std::memory_order_acquire)) EnterCriticalSection(&g.cs);
+    if (g.log && g.log != INVALID_HANDLE_VALUE) {
+        FlushFileBuffers(g.log);
+        CloseHandle(g.log);
+        g.log = INVALID_HANDLE_VALUE;
+    }
     if (g.hdr) {
         UnmapViewOfFile(g.hdr);
         g.hdr = nullptr;
@@ -265,6 +419,73 @@ void det_close() {
 void det_snapshot() {
     if (!g_active.load(std::memory_order_acquire)) return;
     det(DetSource::Emulator, DetKind::PatchApplied, DetVerdict::Observed, 0, 0, 0, 0, 0);
+}
+
+void write_detection_report() {
+    if (!enabled()) return;
+    Stats st{};
+    det_stats(st);
+    const probes::RawSyscallStats rs = probes::raw_syscall_stats();
+    Globals& g = g_sink;
+    uint32_t ringHead = 0, ringDrop = 0, ringRate = 0;
+    if (g.cs_ok.load(std::memory_order_acquire)) {
+        EnterCriticalSection(&g.cs);
+        if (g.hdr) {
+            ringHead = g.hdr->head;
+            ringDrop = g.hdr->drop;
+            ringRate = g.hdr->rate;
+        }
+        LeaveCriticalSection(&g.cs);
+    }
+
+    SYSTEMTIME now{};
+    GetLocalTime(&now);
+    std::string report;
+    char tmp[512]{};
+    auto addf = [&report, &tmp](const char* fmt, ...) {
+        va_list ap;
+        va_start(ap, fmt);
+        vsnprintf(tmp, sizeof(tmp), fmt, ap);
+        va_end(ap);
+        report += tmp;
+        report += '\n';
+    };
+
+    addf("=== detection report %04u-%02u-%02u %02u:%02u:%02u pid=%lu t=%llu s ===",
+         now.wYear, now.wMonth, now.wDay, now.wHour, now.wMinute, now.wSecond,
+         static_cast<unsigned long>(GetCurrentProcessId()),
+         static_cast<unsigned long long>(boot_ms() / 1000));
+    addf("module_status: %s", module_status());
+    addf("detlog: events=%u suspicious=%u confirmed=%u self_seen=%u heat=%u rate_drop=%u drop=%u",
+         st.total, st.suspicious, st.confirmed, st.self_seen, det_heat(), det_rate_drop(), ringDrop);
+    addf("detlog_by_kind: debug_checks=%u mem_scans=%u mod_enums=%u thread_stack=%u timing_probes=%u hwid_reads=%u svc_events=%u",
+         st.debug_checks, st.mem_scans, st.mod_enums, st.thread_stack, st.timing_probes, st.hwid_reads, st.svc_events);
+    addf("detlog_last: source=%s kind=%s verdict=%s rva=0x%llx",
+         source_name(st.last_source), kind_name(st.last_kind), verdict_name(st.last_verdict),
+         static_cast<unsigned long long>(st.last_rva));
+    addf("ring: head=%u rate=%u", ringHead, ringRate);
+    addf("raw_syscall: scans=%u regions=%u stubs_found=%u stubs_patched=%u stubs_skipped=%u",
+         rs.scans, rs.regions_seen, rs.stubs_found, rs.stubs_patched, rs.stubs_skipped);
+    addf("dr_arming: armed_threads=%zu", probes::dr_armed_count());
+    if (st.confirmed > 0) {
+        addf("VERDICT: DETECTED (confirmed=%u suspicious=%u self_seen=%u)", st.confirmed, st.suspicious, st.self_seen);
+    } else if (st.suspicious > 0 || st.self_seen > 0) {
+        addf("VERDICT: SUSPICIOUS ACTIVITY (suspicious=%u self_seen=%u)", st.suspicious, st.self_seen);
+    } else {
+        addf("VERDICT: NO DETECTION EVIDENCE OBSERVED");
+    }
+    report += '\n';
+
+    size_t dlen = 0;
+    const wchar_t* d = state::dir(dlen);
+    if (!d || dlen == 0 || dlen >= MAX_PATH - 24) return;
+    if (config::stealth()) return;
+    std::wstring path = std::wstring(d, dlen) + L"\\detection.log";
+    HANDLE h = create_append(path.c_str());
+    if (h && h != INVALID_HANDLE_VALUE) {
+        write_all(h, report.data(), report.size());
+        CloseHandle(h);
+    }
 }
 
 void record_stat(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller);
@@ -347,22 +568,66 @@ void det(DetSource source, DetKind kind, DetVerdict verdict, uintptr_t caller, u
         g.hdr->last = static_cast<uint64_t>(now);
         g.hdr->heat = g.heat;
     }
+    emit_json(g, ev, ms);
 }
 
 void trace(const char* text) {
-    (void)text;
+    if (!enabled() || config::stealth() || !text) return;
+    Globals& g = g_sink;
+    bool locked = false;
+    if (g.cs_ok.load(std::memory_order_acquire)) {
+        if (!TryEnterCriticalSection(&g.cs)) return;
+        locked = true;
+    }
+    size_t len = 0;
+    const wchar_t* d = state::dir(len);
+    write_trace_impl(d, len, text);
+    if (locked) LeaveCriticalSection(&g.cs);
 }
 
 void trace_fmt(const char* fmt, ...) {
-    (void)fmt;
+    if (!enabled() || !fmt) return;
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    trace(buf);
 }
 
 void fatal(const char* text) {
-    (void)text;
+    if (!text) return;
+
+
+    if (config::stealth()) return;
+    {
+        Globals& g = g_sink;
+        bool locked = false;
+        if (g.cs_ok.load(std::memory_order_acquire)) {
+            locked = TryEnterCriticalSection(&g.cs) != FALSE;
+            if (locked && g_sink.log && g_sink.log != INVALID_HANDLE_VALUE) {
+                FlushFileBuffers(g_sink.log);
+            }
+            if (locked) LeaveCriticalSection(&g.cs);
+        }
+    }
+    size_t len = 0;
+    const wchar_t* d = state::dir(len);
+    if (len == 0) {
+        write_temp_trace(text);
+    } else {
+        write_trace_impl(d, len, text);
+    }
 }
 
 void fatal_fmt(const char* fmt, ...) {
-    (void)fmt;
+    if (!fmt) return;
+    char buf[512];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(buf, sizeof(buf), fmt, ap);
+    va_end(ap);
+    fatal(buf);
 }
 
 void set_module_status(const char* status, uint32_t err) {
@@ -450,7 +715,7 @@ int format_status(char* out, size_t cap, const char* stage, uint32_t code, const
         "Build    : %s\r\n"
         "PID      : %lu\r\n"
         "BootTime : %llu ms\r\n"
-        "Config   : emu.ini=%s rotate_hwid=%s tls=%s violation=%s stealth=%s\r\n"
+        "Config   : emu.ini=%s debug_log=%s status_file=%s rotate_hwid=%s tls=%s violation=%s stealth=%s\r\n"
         "HWIDSeed : 0x%08X (%s)\r\n"
         "Module   : %s (%s, err=%lu)\r\n"
         "Checker  : stat=%s heat=%u susp=%u conf=%u svc_hits=%u (mask=0x%X)\r\n"
@@ -461,7 +726,7 @@ int format_status(char* out, size_t cap, const char* stage, uint32_t code, const
         st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond, stage ? stage : "UNKNOWN", code,
         (detail && detail[0] != '\0') ? " - " : "", (detail && detail[0] != '\0') ? detail : "", profile::CLIENT_BUILD,
         GetCurrentProcessId(), static_cast<unsigned long long>(boot_ms()), config::ini_loaded() ? "loaded" : "default",
-        config::rotate_hwid() ? "on" : "off",
+        config::debug_log() ? "on" : "off", config::status_file() ? "on" : "off", config::rotate_hwid() ? "on" : "off",
         config::tls_enable() ? "on" : "off", config::violation_enable() ? "on" : "off",
         config::stealth() ? "on" : "off", state::seed(), hwid::seed_mode(), mod_utf8, module_status(),
         static_cast<unsigned long>(g_mod_err.load(std::memory_order_acquire)), v_stat, det_heat(), st_det.suspicious,
@@ -471,6 +736,36 @@ int format_status(char* out, size_t cap, const char* stage, uint32_t code, const
         st_det.debug_checks, st_det.mem_scans, st_det.mod_enums, st_det.thread_stack, st_det.timing_probes,
         st_det.hwid_reads);
 }
+}
+
+void write_status(const char* stage, uint32_t code, const char* detail) {
+    if (!config::status_file()) return;
+
+    wchar_t path[MAX_PATH]{};
+    size_t dlen = 0;
+    const wchar_t* d = state::dir(dlen);
+    if (d && dlen > 0) {
+        swprintf_s(path, L"%.*s\\emu_status.txt", static_cast<int>(dlen), d);
+    } else {
+        wchar_t tmp[MAX_PATH]{};
+        DWORD tlen = GetTempPathW(MAX_PATH, tmp);
+        if (tlen == 0 || tlen >= MAX_PATH) return;
+        while (tlen > 0 && tmp[tlen - 1] == L'\\')
+            --tlen;
+        swprintf_s(path, L"%.*s\\emu_status.txt", static_cast<int>(tlen), tmp);
+    }
+
+    HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_ALWAYS,
+                           FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (!h || h == INVALID_HANDLE_VALUE) return;
+
+    char buf[2048]{};
+    int n = format_status(buf, sizeof(buf), stage, code, detail);
+    if (n > 0) {
+        size_t len = std::min<size_t>(static_cast<size_t>(n), sizeof(buf) - 1);
+        write_all(h, buf, len);
+    }
+    CloseHandle(h);
 }
 
 int status_text(char* out, size_t cap) {
@@ -934,7 +1229,9 @@ void render_console(HANDLE con_out, const char* notice) {
             uint64_t logBytes = 0;
             uint32_t logFail = 0, logErr = 0;
             det_log_state(logHandle, logBytes, logFail, logErr);
-            row(it(L"log", w_hex_ptr(logHandle) + L" " + w_num(logBytes) + L"B fail=" + w_num(logFail)) + sep() +
+            const bool logOn = logHandle != 0 && logHandle != reinterpret_cast<uintptr_t>(INVALID_HANDLE_VALUE);
+            const std::wstring logTxt = logOn ? (w_hex_ptr(logHandle) + L" " + w_num(logBytes) + L"B") : L"off";
+            row(it(L"log", logTxt + L" fail=" + w_num(logFail)) + sep() +
                 it(L"ring", L"head=" + w_num(g_sink.hdr ? g_sink.hdr->head : 0) + L"/" + w_num(K_CAPACITY) +
                              L" drop=" + w_num(g_sink.hdr ? g_sink.hdr->drop : 0)));
         }
@@ -970,7 +1267,8 @@ void render_console(HANDLE con_out, const char* notice) {
             it(L"rand_id", w_onoff(config::rand_id())) + sep() +
             it(L"rotate", w_onoff(config::rotate_hwid())));
         row(it(L"stealth", w_onoff(config::stealth())) + sep() + it(L"tls", w_onoff(config::tls_enable())) + sep() +
-            it(L"violation", w_onoff(config::violation_enable())));
+            it(L"violation", w_onoff(config::violation_enable())) + sep() +
+            it(L"mux_write", w_onoff(config::mux_write())));
     }
     line(L"");
 
@@ -998,7 +1296,8 @@ void render_console(HANDLE con_out, const char* notice) {
 
 
     {
-        std::wstring statusLine = std::wstring(L"  ") + C_GRAY + C_BOLD + L"[R]" + C_RST + C_WHITE + L" refresh" + C_RST;
+        std::wstring statusLine = std::wstring(L"  ") + C_GRAY + C_BOLD + L"[R]" + C_RST + C_WHITE + L" refresh" + C_RST +
+            L"   " + C_GRAY + C_BOLD + L"[S]" + C_RST + C_WHITE + L" save status" + C_RST;
         if (notice && notice[0]) {
             statusLine += std::wstring(C_GRAY) + L"      " + C_RST +
                           C_WHITE + w_from_utf8(notice) + C_RST;
@@ -1077,6 +1376,16 @@ DWORD WINAPI console_thread(LPVOID) {
                             i = 15;
                             break;
                         }
+                        if (ch == L's' || ch == L'S' || vk == 'S') {
+                            if (config::status_file()) {
+                                write_status("OK", 0, "manual snapshot");
+                                notice = "Saved emu_status.txt.";
+                            } else {
+                                notice = config::stealth() ? "Status file disabled in stealth." : "Status file disabled.";
+                            }
+                            i = 15;
+                            break;
+                        }
                     }
                 }
             }
@@ -1117,6 +1426,7 @@ int console_request(int open) {
         ReleaseSRWLockExclusive(&g_console_lock);
         return -2;
     }
+    ensure_memory_sink();
     if (!g_console_thread_up.exchange(true, std::memory_order_acq_rel)) {
         g_console_stop.store(false, std::memory_order_release);
         HANDLE t = CreateThread(nullptr, 0, console_thread, nullptr, 0, nullptr);

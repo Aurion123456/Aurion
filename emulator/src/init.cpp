@@ -179,6 +179,7 @@ DWORD WINAPI lod(LPVOID) {
     if (paths.empty()) {
         detlog::fatal("LODR FAIL no module path");
         detlog::set_module_status("bad_path", ERROR_BAD_PATHNAME);
+        detlog::write_status("FAILED", ERROR_BAD_PATHNAME, "module path invalid");
         return 0;
     }
 
@@ -197,12 +198,14 @@ DWORD WINAPI lod(LPVOID) {
 
     if (existing.empty()) {
         detlog::set_module_status("missing", last_err);
+        detlog::write_status("FAILED", last_err, "module dll missing");
         return 0;
     }
 
     if (!module_trust::try_claim(static_cast<uint32_t>(existing.size()))) {
         detlog::fatal("LODR FAIL slot cap");
         detlog::set_module_status("slot_full", ERROR_TOO_MANY_MODULES);
+        detlog::write_status("FAILED", ERROR_TOO_MANY_MODULES, "module slot cap reached");
         return 0;
     }
     std::vector<module_trust::PinGuard> pinGuards;
@@ -212,6 +215,7 @@ DWORD WINAPI lod(LPVOID) {
         if (!guard) {
             detlog::fatal_fmt("LODR FAIL pin rejected %ls", p.c_str());
             detlog::set_module_status("rejected", ERROR_ACCESS_DENIED);
+            detlog::write_status("FAILED", ERROR_ACCESS_DENIED, "module pin rejected");
             return 0;
         }
         pinGuards.push_back(std::move(guard));
@@ -258,13 +262,16 @@ DWORD WINAPI lod(LPVOID) {
 
     if (loaded_cnt == 0) {
         detlog::set_module_status("load_failed", last_err);
+        detlog::write_status("FAILED", last_err, "module load failed");
     } else if (paths.size() == 1 && loaded_cnt == 1) {
         detlog::set_module_status("loaded", 0);
+        detlog::write_status("OK", 0, "module loaded");
     } else {
         char st[32]{};
         std::snprintf(st, sizeof(st), "%s (%zu/%zu)",
                       (loaded_cnt == paths.size()) ? "loaded" : "partial", loaded_cnt, paths.size());
         detlog::set_module_status(st, last_err);
+        detlog::write_status("OK", 0, "modules processed");
     }
     return 0;
 }
@@ -328,7 +335,7 @@ namespace {
 
 
 void suppress_crash_dialog() {
-    if (config::stealth()) return;
+    if (config::win_crash_dialog() || config::stealth()) return;
     SetErrorMode(SEM_FAILCRITICALERRORS | SEM_NOGPFAULTERRORBOX | SEM_NOOPENFILEERRORBOX);
 }
 
@@ -350,6 +357,7 @@ bool set_dir_from_module() {
 bool fail(const char* msg, uint32_t code) {
     detlog::trace(msg);
     state::set_fail(code);
+    detlog::write_status("FAILED", code, msg);
     return false;
 }
 
@@ -376,6 +384,7 @@ LONG WINAPI crash_filter(EXCEPTION_POINTERS* pointers) {
         detlog::fatal_fmt("crash code=0x%08lX rip=0x%016llx rva=0x%llx region=unknown", rec->ExceptionCode,
                           static_cast<unsigned long long>(rip), static_cast<unsigned long long>(rva));
     }
+    detlog::write_status("CRASH", rec->ExceptionCode, "unhandled exception");
     return EXCEPTION_EXECUTE_HANDLER;
 }
 
@@ -395,6 +404,7 @@ DWORD WINAPI svc_report(LPVOID) {
     detlog::trace_fmt("boot: det heat=%u events=%u rate_drop=%u log=0x%llx bytes=%llu fail=%u err=%u",
                       detlog::det_heat(), detlog::det_events(), detlog::det_rate_drop(),
                       static_cast<unsigned long long>(handle), static_cast<unsigned long long>(bytes), fail_cnt, err);
+    detlog::write_detection_report();
 
     (void)probe;
     (void)fails;
@@ -407,6 +417,7 @@ DWORD WINAPI svc_report(LPVOID) {
             char tag[32]{};
             snprintf(tag, sizeof(tag), "svc t=%llu", static_cast<unsigned long long>(seconds));
             services::coverage_log(tag);
+            detlog::write_detection_report();
             wait = (wait * 2 > 120000) ? 120000 : wait * 2;
         }
     }
@@ -609,7 +620,15 @@ bool init() {
 
     uint64_t tok = 0;
     if (!image::token(tok)) return fail("FAIL token", 0xE00C);
-    (void)tok;
+    {
+        const resolver::Layout L = resolver::layout();
+        if (L.mux_rva != 0 && config::mux_write()) {
+            if (!util::poke(base + L.mux_rva, reinterpret_cast<const uint8_t*>(&tok), sizeof(tok))) {
+                return fail("FAIL mux", 0xE011);
+            }
+            detlog::trace("ok mux");
+        }
+    }
 
     {
         const resolver::Layout L = resolver::layout();
@@ -622,6 +641,7 @@ bool init() {
         return fail("FAIL ep_a", 0xE00E);
     }
     detlog::det_snapshot();
+    detlog::write_status("OK", 0, "initialized");
     return true;
 }
 
@@ -721,6 +741,7 @@ bool prep() {
     } else {
         detlog::set_module_status("disabled", 0);
     }
+    detlog::write_status("OK", 0, "prepared");
     g_prep_once.store(2, std::memory_order_release);
     return true;
 }
