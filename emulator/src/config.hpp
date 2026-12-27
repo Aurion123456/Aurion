@@ -12,19 +12,13 @@ inline constexpr bool RAND_HWID = true;
 inline constexpr bool RAND_ID = true;
 inline constexpr bool LOAD_MODULE = true;
 inline constexpr bool STEALTH = true;
-inline constexpr bool MUX_WRITE = false;
 inline constexpr uint32_t SSL_WRITE_EX = 0;
 
-inline constexpr bool DEBUG_LOG = false;
 inline constexpr bool DEBUG_CONSOLE = false;
 inline constexpr bool ROTATE_HWID = false;
 inline constexpr bool TLS_ENABLE = true;
 inline constexpr bool VIOLATION_ENABLE = true;
-inline constexpr bool STATUS_FILE = false;
 inline constexpr bool IAT_CLEAN = true;
-
-
-inline constexpr bool WIN_CRASH_DIALOG = false;
 
 inline constexpr wchar_t MODULE_DLL[] = L"module.dll";
 inline constexpr wchar_t INI_FILE[] = L"emu.ini";
@@ -39,21 +33,15 @@ struct ConfigValues {
 };
 
 void init();
-bool debug_log();
 bool debug_console();
 bool rotate_hwid();
 bool tls_enable();
-bool mux_write();
 bool violation_enable();
 bool rand_hwid();
 bool rand_id();
 bool load_module();
 bool stealth();
-
-
-bool status_file();
 bool iat_clean();
-bool win_crash_dialog();
 const wchar_t* module_dll();
 const wchar_t* module_pins();
 const wchar_t* self_dll_name();

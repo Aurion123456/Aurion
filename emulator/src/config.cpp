@@ -17,27 +17,21 @@ namespace config {
 
 namespace {
 
-constexpr uint32_t BIT_DEBUG = 1u << 0;
 constexpr uint32_t BIT_ROTATE = 1u << 1;
 constexpr uint32_t BIT_TLS = 1u << 2;
-constexpr uint32_t BIT_MUX = 1u << 3;
 constexpr uint32_t BIT_VIOLATION = 1u << 4;
 constexpr uint32_t BIT_RAND_HWID = 1u << 5;
 constexpr uint32_t BIT_RAND_ID = 1u << 6;
 constexpr uint32_t BIT_LOAD_MODULE = 1u << 7;
 constexpr uint32_t BIT_STEALTH = 1u << 8;
-constexpr uint32_t BIT_STATUS_FILE = 1u << 9;
 constexpr uint32_t BIT_DEBUG_CONSOLE = 1u << 10;
 constexpr uint32_t BIT_IAT_CLEAN = 1u << 12;
-constexpr uint32_t BIT_WIN_CRASH_DIALOG = 1u << 13;
 
 constexpr uint32_t DEFAULT_BITS =
-    (DEBUG_LOG ? BIT_DEBUG : 0u) | (DEBUG_CONSOLE ? BIT_DEBUG_CONSOLE : 0u) | (ROTATE_HWID ? BIT_ROTATE : 0u) |
-    (TLS_ENABLE ? BIT_TLS : 0u) | (MUX_WRITE ? BIT_MUX : 0u) | (VIOLATION_ENABLE ? BIT_VIOLATION : 0u) |
+    (DEBUG_CONSOLE ? BIT_DEBUG_CONSOLE : 0u) | (ROTATE_HWID ? BIT_ROTATE : 0u) |
+    (TLS_ENABLE ? BIT_TLS : 0u) | (VIOLATION_ENABLE ? BIT_VIOLATION : 0u) |
     (RAND_HWID ? BIT_RAND_HWID : 0u) | (RAND_ID ? BIT_RAND_ID : 0u) | (LOAD_MODULE ? BIT_LOAD_MODULE : 0u) |
-    (STEALTH ? BIT_STEALTH : 0u) | (STATUS_FILE ? BIT_STATUS_FILE : 0u) |
-    (IAT_CLEAN ? BIT_IAT_CLEAN : 0u) |
-    (WIN_CRASH_DIALOG ? BIT_WIN_CRASH_DIALOG : 0u);
+    (STEALTH ? BIT_STEALTH : 0u) | (IAT_CLEAN ? BIT_IAT_CLEAN : 0u);
 
 std::atomic<uint32_t> g_bits{DEFAULT_BITS};
 std::atomic<bool> g_has_seed{false};
@@ -56,19 +50,15 @@ INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 
 
 constexpr aurion::emu_api::FlagInfo FLAGS[] = {
-    {"debug_log", BIT_DEBUG, aurion::emu_api::Effect::Live, "boot.log traces and detlog JSONL (memory-only in stealth)"},
     {"debug_console", BIT_DEBUG_CONSOLE, aurion::emu_api::Effect::Live, "status console window"},
-    {"status_file", BIT_STATUS_FILE, aurion::emu_api::Effect::Live, "emu_status.txt snapshots (off in stealth)"},
     {"rotate_hwid", BIT_ROTATE, aurion::emu_api::Effect::NextAttach, "rotate stored profile seed once per launch"},
     {"rand_hwid", BIT_RAND_HWID, aurion::emu_api::Effect::NextAttach, "spoof hardware identifiers"},
     {"rand_id", BIT_RAND_ID, aurion::emu_api::Effect::NextAttach, "spoof session identifiers"},
     {"tls_enable", BIT_TLS, aurion::emu_api::Effect::NextAttach, "TLS callback"},
-    {"mux_write", BIT_MUX, aurion::emu_api::Effect::NextAttach, "multiplex write path"},
     {"violation_enable", BIT_VIOLATION, aurion::emu_api::Effect::NextAttach, "violation monitor"},
     {"stealth", BIT_STEALTH, aurion::emu_api::Effect::NextAttach, "hide from PEB and wipe headers"},
     {"iat_clean", BIT_IAT_CLEAN, aurion::emu_api::Effect::NextAttach, "keep sensitive IAT slots original"},
     {"load_module", BIT_LOAD_MODULE, aurion::emu_api::Effect::NextAttach, "load Module.dll at boot"},
-    {"win_crash_dialog", BIT_WIN_CRASH_DIALOG, aurion::emu_api::Effect::NextAttach, "let Windows show its crash dialog"},
 };
 
 bool w_ieq(const wchar_t* a, size_t len, const wchar_t* b) {
@@ -264,19 +254,15 @@ BOOL CALLBACK init_once_cb(PINIT_ONCE, PVOID, PVOID*) {
         uint32_t mask;
     };
     static constexpr RegEnvKey REG_ENV_KEYS[] = {
-        {L"DebugLog", L"EMU_DEBUG_LOG", BIT_DEBUG},
         {L"DebugConsole", L"EMU_DEBUG_CONSOLE", BIT_DEBUG_CONSOLE},
         {L"RotateHwid", L"EMU_ROTATE_HWID", BIT_ROTATE},
         {L"TlsEnable", L"EMU_TLS_ENABLE", BIT_TLS},
-        {L"MuxWrite", L"EMU_MUX_WRITE", BIT_MUX},
         {L"ViolationEnable", L"EMU_VIOLATION_ENABLE", BIT_VIOLATION},
         {L"RandHwid", L"EMU_RAND_HWID", BIT_RAND_HWID},
         {L"RandId", L"EMU_RAND_ID", BIT_RAND_ID},
         {L"LoadModule", L"EMU_LOAD_MODULE", BIT_LOAD_MODULE},
         {L"Stealth", L"EMU_STEALTH", BIT_STEALTH},
-        {L"StatusFile", L"EMU_STATUS_FILE", BIT_STATUS_FILE},
         {L"IatClean", L"EMU_IAT_CLEAN", BIT_IAT_CLEAN},
-        {L"WinCrashDialog", L"EMU_WIN_CRASH_DIALOG", BIT_WIN_CRASH_DIALOG},
     };
 
 
@@ -451,9 +437,6 @@ void init() {
     InitOnceExecuteOnce(&g_once, init_once_cb, nullptr, nullptr);
 }
 
-bool debug_log() {
-    return is_on(BIT_DEBUG);
-}
 bool debug_console() {
     return is_on(BIT_DEBUG_CONSOLE);
 }
@@ -462,9 +445,6 @@ bool rotate_hwid() {
 }
 bool tls_enable() {
     return is_on(BIT_TLS);
-}
-bool mux_write() {
-    return is_on(BIT_MUX);
 }
 bool violation_enable() {
     return is_on(BIT_VIOLATION);
@@ -481,14 +461,8 @@ bool load_module() {
 bool stealth() {
     return is_on(BIT_STEALTH);
 }
-bool status_file() {
-    return is_on(BIT_STATUS_FILE) && !is_on(BIT_STEALTH);
-}
 bool iat_clean() {
     return is_on(BIT_IAT_CLEAN);
-}
-bool win_crash_dialog() {
-    return is_on(BIT_WIN_CRASH_DIALOG);
 }
 const wchar_t* module_dll() {
     return g_module_dll;

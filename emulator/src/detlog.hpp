@@ -102,7 +102,6 @@ void fatal(const char* text);
 void fatal_fmt(const char* fmt, ...);
 
 void set_module_status(const char* status, uint32_t err);
-void write_status(const char* stage, uint32_t code, const char* detail);
 
 
 int status_text(char* out, size_t cap);
@@ -145,7 +144,6 @@ uint32_t det_events();
 uint32_t det_rate_drop();
 void det_stats(Stats& out);
 void det_log_state(uintptr_t& handle, uint64_t& bytes, uint32_t& fail, uint32_t& err);
-void write_detection_report();
 
 const char* kind_name(DetKind kind);
 const char* source_name(DetSource source);
