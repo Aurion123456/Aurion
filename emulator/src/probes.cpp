@@ -337,6 +337,378 @@ std::atomic<void*> g_final_path_a{nullptr};
 std::atomic<void*> g_file_info_handle{nullptr};
 std::atomic<void*> g_nt_qif{nullptr};
 
+uint64_t dr_watch_target();
+
+struct NtTarget {
+    const char* name;
+    std::atomic<void*>* slot;
+    void* wrap;
+};
+
+struct NtSsnEntry {
+    uint32_t ssn = 0;
+    void* wrap = nullptr;
+    uint8_t* relay = nullptr;
+};
+
+constexpr size_t NT_SSN_CAP = 32;
+NtSsnEntry g_nt_ssn[NT_SSN_CAP]{};
+std::atomic<size_t> g_nt_ssn_count{0};
+std::mutex g_nt_ssn_mu;
+
+constexpr uint32_t RAW_STUB_INVALID = 0xFFFFFFFFu;
+
+uint32_t raw_stub_ssn_impl(const uint8_t* p, size_t len) {
+    if (!p || len < 11) return RAW_STUB_INVALID;
+    static constexpr uint8_t kHead[4] = {0x4C, 0x8B, 0xD1, 0xB8};
+    static constexpr uint8_t kTail[3] = {0x0F, 0x05, 0xC3};
+    if (std::memcmp(p, kHead, sizeof(kHead)) != 0 || std::memcmp(p + 8, kTail, sizeof(kTail)) != 0) {
+        return RAW_STUB_INVALID;
+    }
+    uint32_t ssn = 0;
+    std::memcpy(&ssn, p + 4, sizeof(ssn));
+    return ssn;
+}
+
+bool safe_copy_code(void* dst, const void* src, size_t len) noexcept {
+    __try {
+        std::memcpy(dst, src, len);
+        return true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+uint8_t* alloc_relay_page_near(uintptr_t anchor, size_t size) {
+    if (size == 0) return nullptr;
+    SYSTEM_INFO si{};
+    GetNativeSystemInfo(&si);
+    uintptr_t lo = reinterpret_cast<uintptr_t>(si.lpMinimumApplicationAddress);
+    uintptr_t hi = reinterpret_cast<uintptr_t>(si.lpMaximumApplicationAddress);
+    uintptr_t gran = si.dwAllocationGranularity ? si.dwAllocationGranularity : 0x10000u;
+    constexpr uintptr_t kSpan = 0x70000000ull;
+
+    uintptr_t min_a = anchor > kSpan ? anchor - kSpan : lo;
+    if (min_a < lo) min_a = lo;
+    uintptr_t max_a = (hi > anchor && hi - anchor > kSpan) ? anchor + kSpan : hi;
+
+    auto align_up = [gran](uintptr_t v) -> uintptr_t {
+        uintptr_t mask = gran - 1;
+        if (v > UINTPTR_MAX - mask) return UINTPTR_MAX;
+        return (v + mask) & ~mask;
+    };
+    auto align_down = [gran](uintptr_t v) -> uintptr_t { return v & ~(gran - 1); };
+
+    auto scan = [&](uintptr_t start, int dir) -> uint8_t* {
+        uintptr_t cur = start;
+        for (int iter = 0; iter < 4096 && cur >= min_a && cur < max_a; ++iter) {
+            MEMORY_BASIC_INFORMATION mbi{};
+            if (!VirtualQuery(reinterpret_cast<LPCVOID>(cur), &mbi, sizeof(mbi))) break;
+            uintptr_t base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+            uintptr_t end = base + mbi.RegionSize;
+            if (end <= base) break;
+            if (mbi.State == MEM_FREE) {
+                uintptr_t want = dir > 0 ? align_up(cur) : align_down(cur);
+                if (want >= min_a && want < max_a && want + size <= end) {
+                    void* p = VirtualAlloc(reinterpret_cast<LPVOID>(want), size, MEM_COMMIT | MEM_RESERVE,
+                                           PAGE_READWRITE);
+                    if (p) return static_cast<uint8_t*>(p);
+                }
+            }
+            if (dir > 0) {
+                uintptr_t next = align_up(end);
+                if (next <= cur) break;
+                cur = next;
+            } else {
+                if (base <= gran) break;
+                uintptr_t next = align_down(base - gran);
+                if (next >= cur && cur != start) break;
+                cur = next;
+            }
+        }
+        return nullptr;
+    };
+
+    uintptr_t up_start = align_up(anchor + gran);
+    if (up_start > anchor) {
+        if (uint8_t* p = scan(up_start, 1)) return p;
+    }
+    if (anchor > gran) {
+        uintptr_t down_start = align_down(anchor - gran);
+        if (uint8_t* p = scan(down_start, -1)) return p;
+    }
+    return nullptr;
+}
+
+bool executable_protect(DWORD protect) {
+    if ((protect & (PAGE_GUARD | PAGE_NOACCESS)) != 0) return false;
+    const DWORD base_prot = protect & 0xFFu;
+    return base_prot == PAGE_EXECUTE || base_prot == PAGE_EXECUTE_READ ||
+           base_prot == PAGE_EXECUTE_READWRITE || base_prot == PAGE_EXECUTE_WRITECOPY;
+}
+
+bool exec_range_complete(const uint8_t* start, size_t len) {
+    if (!start || len == 0) return false;
+    uintptr_t cur = reinterpret_cast<uintptr_t>(start);
+    if (cur > UINTPTR_MAX - len) return false;
+    const uintptr_t end = cur + len;
+    while (cur < end) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<LPCVOID>(cur), &mbi, sizeof(mbi)) != sizeof(mbi)) return false;
+        if (mbi.State != MEM_COMMIT || !executable_protect(mbi.Protect) || mbi.RegionSize == 0) return false;
+        const uintptr_t region_base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+        const uintptr_t region_end = region_base + mbi.RegionSize;
+        if (region_end <= cur) return false;
+        cur = region_end < end ? region_end : end;
+    }
+    return true;
+}
+
+bool write_code_bytes(uint8_t* dst, const uint8_t* src, size_t len) {
+    if (!dst || !src || len == 0) return false;
+    const uintptr_t start = reinterpret_cast<uintptr_t>(dst) & ~uintptr_t(0xFFF);
+    const uintptr_t last = reinterpret_cast<uintptr_t>(dst + len - 1) & ~uintptr_t(0xFFF);
+    if (last < start) return false;
+    const size_t span = static_cast<size_t>(last - start) + 0x1000;
+    DWORD old = 0;
+    if (!VirtualProtect(reinterpret_cast<void*>(start), span, PAGE_EXECUTE_READWRITE, &old)) return false;
+    bool copied = false;
+    __try {
+        std::memcpy(dst, src, len);
+        copied = true;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        copied = false;
+    }
+    if (copied)
+        FlushInstructionCache(GetCurrentProcess(), dst, len);
+    DWORD dummy = 0;
+    VirtualProtect(reinterpret_cast<void*>(start), span, old, &dummy);
+    return copied;
+}
+
+struct SuspendedThreads {
+    std::vector<HANDLE> handles;
+    SuspendedThreads() {
+        HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+        if (snap == INVALID_HANDLE_VALUE) return;
+        THREADENTRY32 te{};
+        te.dwSize = sizeof(te);
+        const DWORD self = GetCurrentThreadId();
+        const DWORD pid = GetCurrentProcessId();
+        if (Thread32First(snap, &te)) {
+            do {
+                if (te.th32OwnerProcessID == pid && te.th32ThreadID != self) {
+                    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+                    if (h) handles.push_back(h);
+                }
+            } while (Thread32Next(snap, &te));
+        }
+        CloseHandle(snap);
+        for (HANDLE h : handles) SuspendThread(h);
+    }
+    ~SuspendedThreads() {
+        for (HANDLE h : handles) {
+            ResumeThread(h);
+            CloseHandle(h);
+        }
+    }
+    SuspendedThreads(const SuspendedThreads&) = delete;
+    SuspendedThreads& operator=(const SuspendedThreads&) = delete;
+};
+
+bool locate_nt_text_cave(uint8_t* module_base, size_t need, uintptr_t& cave, size_t& avail) {
+    if (!module_base || need == 0) return false;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(module_base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 || dos->e_lfanew >= 0x1000) return false;
+    const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(module_base + dos->e_lfanew);
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) return false;
+    const WORD nsec = nt->FileHeader.NumberOfSections;
+    if (nsec == 0 || nsec > 96) return false;
+    const IMAGE_SECTION_HEADER* sh = IMAGE_FIRST_SECTION(nt);
+    const IMAGE_SECTION_HEADER* text = nullptr;
+    for (WORD i = 0; i < nsec; ++i, ++sh) {
+        if (win::section_name_eq(sh, ".text")) {
+            text = sh;
+            break;
+        }
+    }
+    if (!text || (text->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) return false;
+    const uint64_t va = text->VirtualAddress;
+    const uint64_t vs = text->Misc.VirtualSize;
+    const uint64_t raw = text->SizeOfRawData;
+    const uint64_t image_size = nt->OptionalHeader.SizeOfImage;
+    if (vs == 0 || raw <= vs || va >= image_size) return false;
+    const uint64_t end_off = std::min<uint64_t>(raw, image_size - va);
+    const uint64_t aligned_vs = (vs + 15ULL) & ~15ULL;
+    if (end_off <= aligned_vs || aligned_vs + need > end_off) return false;
+    uint8_t* slack = module_base + va + aligned_vs;
+    const size_t span = static_cast<size_t>(end_off - aligned_vs);
+    if (!exec_range_complete(slack, span)) return false;
+    for (size_t off = 0; off + need <= span; off += 16) {
+        bool all_zero = true;
+        for (size_t i = 0; i < need; ++i) {
+            if (slack[off + i] != 0) {
+                all_zero = false;
+                break;
+            }
+        }
+        if (all_zero) {
+            cave = reinterpret_cast<uintptr_t>(slack + off);
+            avail = span - off;
+            return true;
+        }
+    }
+    return false;
+}
+
+struct RawRegionKey {
+    uintptr_t base = 0;
+    size_t size = 0;
+    DWORD protect = 0;
+};
+
+std::mutex g_raw_surv_mu;
+std::vector<RawRegionKey> g_raw_seen;
+bool g_raw_baselined = false;
+std::atomic<uint64_t> g_raw_last_tick{0};
+std::atomic<uint32_t> g_raw_scans{0};
+std::atomic<uint32_t> g_raw_regions{0};
+std::atomic<uint32_t> g_raw_found{0};
+std::atomic<uint32_t> g_raw_patched{0};
+std::atomic<uint32_t> g_raw_skipped{0};
+constexpr size_t RAW_SEEN_CAP = 4096;
+
+bool raw_region_known(const RawRegionKey& key) {
+    for (const auto& r : g_raw_seen) {
+        if (r.base == key.base && r.size == key.size && r.protect == key.protect) return true;
+    }
+    return false;
+}
+
+void raw_region_remember(const RawRegionKey& key) {
+    if (g_raw_seen.size() >= RAW_SEEN_CAP) {
+        g_raw_seen.erase(g_raw_seen.begin(), g_raw_seen.begin() + RAW_SEEN_CAP / 4);
+    }
+    g_raw_seen.push_back(key);
+}
+
+std::vector<RawRegionKey> enumerate_exec_regions() {
+    std::vector<RawRegionKey> out;
+    SYSTEM_INFO si{};
+    GetNativeSystemInfo(&si);
+    const uintptr_t lo = reinterpret_cast<uintptr_t>(si.lpMinimumApplicationAddress);
+    const uintptr_t hi = reinterpret_cast<uintptr_t>(si.lpMaximumApplicationAddress);
+    uintptr_t cur = lo;
+    size_t guard = 0;
+    while (cur < hi && guard++ < 100000) {
+        MEMORY_BASIC_INFORMATION mbi{};
+        if (VirtualQuery(reinterpret_cast<LPCVOID>(cur), &mbi, sizeof(mbi)) != sizeof(mbi)) break;
+        const uintptr_t base = reinterpret_cast<uintptr_t>(mbi.BaseAddress);
+        if (mbi.RegionSize == 0) break;
+        const uintptr_t end = base + mbi.RegionSize;
+        if (end <= cur) break;
+        if (mbi.State == MEM_COMMIT && executable_protect(mbi.Protect)) {
+            out.push_back(RawRegionKey{base, static_cast<size_t>(mbi.RegionSize), mbi.Protect});
+        }
+        cur = end;
+    }
+    return out;
+}
+
+uint8_t* relay_for_ssn_snapshot(uint32_t ssn) {
+    const size_t count = std::min<size_t>(g_nt_ssn_count.load(std::memory_order_acquire), NT_SSN_CAP);
+    for (size_t i = 0; i < count; ++i) {
+        if (g_nt_ssn[i].ssn == ssn) return g_nt_ssn[i].relay;
+    }
+    return nullptr;
+}
+
+void scan_exec_region(const RawRegionKey& key, uint32_t& found, uint32_t& patched, uint32_t& skipped) {
+    if (key.size < 11 || key.base > UINTPTR_MAX - key.size) return;
+    const uint8_t* base = reinterpret_cast<const uint8_t*>(key.base);
+
+    struct PendingPatch {
+        uintptr_t stub_addr;
+        uint32_t ssn;
+        uintptr_t relay;
+        uint8_t patch[10];
+    };
+    std::vector<PendingPatch> pending;
+
+
+
+    uint8_t buf[4096 + 16];
+    size_t buf_len = 0;
+    size_t done = 0;
+    while (done < key.size) {
+        const size_t remain = key.size - done;
+        const size_t chunk = remain < 4096 ? remain : 4096;
+        if (!safe_copy_code(buf + buf_len, base + done, chunk)) {
+            buf_len = 0;
+            done += chunk;
+            continue;
+        }
+        const size_t total = buf_len + chunk;
+        const uintptr_t buf_base = key.base + done - buf_len;
+        size_t scan_pos = 0;
+        while (scan_pos + 11 <= total) {
+            const void* hit = std::memchr(buf + scan_pos, 0x4C, total - scan_pos - 10);
+            if (!hit) break;
+            const size_t off = static_cast<const uint8_t*>(hit) - buf;
+            const uint32_t ssn = raw_stub_ssn_impl(buf + off, 11);
+            if (ssn != RAW_STUB_INVALID) {
+                ++found;
+                uintptr_t stub_addr = buf_base + off;
+                uint8_t* relay = relay_for_ssn_snapshot(ssn);
+                bool queued = false;
+                if (relay && pending.size() < 256) {
+                    const int64_t diff = static_cast<int64_t>(reinterpret_cast<uintptr_t>(relay)) -
+                                         static_cast<int64_t>(stub_addr + 5);
+                    if (diff >= -2147483647LL - 1 && diff <= 2147483647LL) {
+                        PendingPatch pp{};
+                        pp.stub_addr = stub_addr;
+                        pp.ssn = ssn;
+                        pp.relay = reinterpret_cast<uintptr_t>(relay);
+                        pp.patch[0] = 0xE9;
+                        const int32_t rel = static_cast<int32_t>(diff);
+                        std::memcpy(pp.patch + 1, &rel, sizeof(rel));
+                        std::memset(pp.patch + 5, 0x90, 5);
+                        pending.push_back(pp);
+                        queued = true;
+                    }
+                }
+                if (!queued) {
+                    ++skipped;
+                    detlog::det(detlog::DetSource::Emulator, detlog::DetKind::RawSyscall, detlog::DetVerdict::Suspicious,
+                                EMU_RETURN_ADDRESS(), stub_addr, ssn, reinterpret_cast<uintptr_t>(relay), 0);
+                }
+                scan_pos = off + 11;
+                continue;
+            }
+            scan_pos = off + 1;
+        }
+        const size_t keep = total < 10 ? total : 10;
+        std::memmove(buf, buf + total - keep, keep);
+        buf_len = keep;
+        done += chunk;
+    }
+
+    if (!pending.empty()) {
+        SuspendedThreads suspended;
+        for (const PendingPatch& pp : pending) {
+            uint8_t* stub = reinterpret_cast<uint8_t*>(pp.stub_addr);
+            const bool did_patch = write_code_bytes(stub, pp.patch, sizeof(pp.patch));
+            if (did_patch) {
+                ++patched;
+            } else {
+                ++skipped;
+            }
+            detlog::det(detlog::DetSource::Emulator, detlog::DetKind::RawSyscall, detlog::DetVerdict::Suspicious,
+                        EMU_RETURN_ADDRESS(), pp.stub_addr, pp.ssn, pp.relay, did_patch ? 1 : 0);
+        }
+    }
+}
+
 constexpr ULONG PROCESS_DEBUG_PORT = 7;
 constexpr ULONG PROCESS_DEBUG_OBJECT_HANDLE = 30;
 constexpr ULONG PROCESS_DEBUG_FLAGS = 31;
@@ -1412,6 +1784,17 @@ NTSTATUS WINAPI nt_qo(HANDLE handle, ULONG cls, PVOID info, ULONG len, PULONG re
 void scrub_debug_context(PCONTEXT ctx) {
     if (!ctx) return;
     if ((ctx->ContextFlags & 0x10u) != 0) {
+        const uint64_t target = dr_watch_target();
+        if (target != 0 && ctx->Dr0 == target) {
+
+
+
+            ctx->Dr1 = 0;
+            ctx->Dr2 = 0;
+            ctx->Dr3 = 0;
+            ctx->Dr6 = 0;
+            return;
+        }
         ctx->Dr0 = 0;
         ctx->Dr1 = 0;
         ctx->Dr2 = 0;
@@ -2387,6 +2770,178 @@ DWORD WINAPI tick32() {
     return r;
 }
 
+const NtTarget* nt_targets(size_t& count) {
+    static const NtTarget kTargets[] = {
+        {"NtQuerySystemInformation", &g_ntqsi, reinterpret_cast<void*>(&nt_qsi)},
+        {"NtQueryVirtualMemory", &g_ntqvm, reinterpret_cast<void*>(&nt_qvm)},
+        {"NtProtectVirtualMemory", &g_ntpvm, reinterpret_cast<void*>(&nt_pvm)},
+        {"NtContinue", &g_ntcont, reinterpret_cast<void*>(&nt_continue)},
+        {"NtSetInformationFile", &g_ntsif, reinterpret_cast<void*>(&nt_sif)},
+        {"NtQueryInformationProcess", &g_ntqip, reinterpret_cast<void*>(&nt_qip)},
+        {"NtQueryInformationThread", &g_ntqit, reinterpret_cast<void*>(&nt_qit)},
+        {"NtQueryObject", &g_ntqo, reinterpret_cast<void*>(&nt_qo)},
+        {"NtGetContextThread", &g_ntgct, reinterpret_cast<void*>(&nt_gct)},
+        {"NtSetInformationThread", &g_ntsit, reinterpret_cast<void*>(&nt_sit)},
+        {"NtOpenSection", &g_ntopensec, reinterpret_cast<void*>(&nt_open_sec)},
+        {"NtOpenThread", &g_nt_openthread, reinterpret_cast<void*>(&nt_open_thread)},
+        {"NtOpenProcess", &g_nt_openprocess, reinterpret_cast<void*>(&nt_open_process)},
+        {"NtSuspendThread", &g_nt_suspend, reinterpret_cast<void*>(&nt_suspend)},
+        {"NtResumeThread", &g_nt_resume, reinterpret_cast<void*>(&nt_resume)},
+        {"NtSetContextThread", &g_nt_setctx, reinterpret_cast<void*>(&nt_set_ctx)},
+        {"NtReadVirtualMemory", &g_nt_readvm, reinterpret_cast<void*>(&nt_read_vm)},
+        {"NtWriteVirtualMemory", &g_nt_writevm, reinterpret_cast<void*>(&nt_write_vm)},
+        {"NtFreeVirtualMemory", &g_nt_freevm, reinterpret_cast<void*>(&nt_free_vm)},
+        {"NtDuplicateObject", &g_nt_dupobj, reinterpret_cast<void*>(&nt_dup_obj)},
+        {"NtQueryDirectoryFile", &g_nt_querydir, reinterpret_cast<void*>(&nt_query_dir)},
+        {"NtQueryDirectoryFileEx", &g_nt_querydir_ex, reinterpret_cast<void*>(&nt_query_dir_ex)},
+        {"NtGetNextThread", &g_ntgnt, reinterpret_cast<void*>(&nt_gnt)},
+    };
+    count = sizeof(kTargets) / sizeof(kTargets[0]);
+    return kTargets;
+}
+
+bool ntdll_stub_shape(const uint8_t* addr) {
+    static constexpr uint8_t kHead[16] = {0x4C, 0x8B, 0xD1, 0xB8, 0, 0, 0, 0,
+                                          0xF6, 0x04, 0x25, 0x08, 0x03, 0xFE, 0x7F, 0x01};
+    if (!addr) return false;
+    for (size_t i = 0; i < 16; ++i) {
+        if (i >= 4 && i <= 7) continue;
+        if (addr[i] != kHead[i]) return false;
+    }
+    return true;
+}
+
+}
+
+size_t populate_nt_ssn_map() {
+    std::lock_guard<std::mutex> lock(g_nt_ssn_mu);
+    size_t existing = g_nt_ssn_count.load(std::memory_order_acquire);
+    if (existing != 0) return existing;
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    if (!nt) return 0;
+    size_t target_count = 0;
+    const NtTarget* targets = nt_targets(target_count);
+    size_t count = 0;
+    for (size_t ti = 0; ti < target_count && count < NT_SSN_CAP; ++ti) {
+        FARPROC p = GetProcAddress(nt, targets[ti].name);
+        if (!p) continue;
+        const auto* addr = reinterpret_cast<const uint8_t*>(p);
+        if (!ntdll_stub_shape(addr)) continue;
+        uint32_t ssn = 0;
+        std::memcpy(&ssn, addr + 4, sizeof(ssn));
+        bool seen = false;
+        for (size_t i = 0; i < count; ++i) {
+            if (g_nt_ssn[i].ssn == ssn) {
+                seen = true;
+                break;
+            }
+        }
+        if (seen) continue;
+        g_nt_ssn[count].ssn = ssn;
+        g_nt_ssn[count].wrap = targets[ti].wrap;
+        g_nt_ssn[count].relay = nullptr;
+        ++count;
+    }
+    g_nt_ssn_count.store(count, std::memory_order_release);
+    return count;
+}
+
+void* nt_wrapper_for_ssn(uint32_t ssn) {
+    size_t count = g_nt_ssn_count.load(std::memory_order_acquire);
+    for (size_t i = 0; i < count && i < NT_SSN_CAP; ++i) {
+        if (g_nt_ssn[i].ssn == ssn) return g_nt_ssn[i].wrap;
+    }
+    return nullptr;
+}
+
+uint32_t raw_stub_ssn(const uint8_t* bytes, size_t len) {
+    return raw_stub_ssn_impl(bytes, len);
+}
+
+bool find_nt_text_cave(uint8_t* module_base, size_t need, uintptr_t& cave, size_t& avail) {
+    cave = 0;
+    avail = 0;
+    return locate_nt_text_cave(module_base, need, cave, avail);
+}
+
+size_t nt_patch_plan(uint8_t out[16], const uint8_t orig[16], uintptr_t stub_addr, uintptr_t wrap_addr,
+                     uintptr_t thunk_addr) {
+    if (!out || !orig || stub_addr == 0 || wrap_addr == 0) return 0;
+    std::memcpy(out, orig, 16);
+    if (thunk_addr != 0) {
+        const int64_t diff = static_cast<int64_t>(thunk_addr) -
+                             static_cast<int64_t>(stub_addr + 5);
+        if (diff >= -2147483647LL - 1 && diff <= 2147483647LL) {
+            out[0] = 0xE9;
+            const int32_t rel = static_cast<int32_t>(diff);
+            std::memcpy(out + 1, &rel, sizeof(rel));
+            return 5;
+        }
+    }
+    std::memset(out, 0x90, 16);
+    out[0] = 0xFF;
+    out[1] = 0x25;
+    std::memset(out + 2, 0, 4);
+    std::memcpy(out + 6, &wrap_addr, 8);
+    return 16;
+}
+
+size_t scan_raw_syscall_surveillance() {
+    std::lock_guard<std::mutex> lock(g_raw_surv_mu);
+    g_raw_scans.fetch_add(1, std::memory_order_relaxed);
+    const std::vector<RawRegionKey> current = enumerate_exec_regions();
+    if (!g_raw_baselined) {
+        g_raw_seen.clear();
+        for (const auto& r : current) raw_region_remember(r);
+        g_raw_baselined = true;
+        g_raw_regions.store(static_cast<uint32_t>(g_raw_seen.size()), std::memory_order_release);
+        return 0;
+    }
+    uint32_t found = 0, patched = 0, skipped = 0;
+    const bool rescan_known = (g_raw_scans.load(std::memory_order_relaxed) % 16 == 0);
+    for (const auto& r : current) {
+        const bool known = raw_region_known(r);
+        if (known && !rescan_known) continue;
+        if (!known) raw_region_remember(r);
+        scan_exec_region(r, found, patched, skipped);
+    }
+    g_raw_regions.store(static_cast<uint32_t>(g_raw_seen.size()), std::memory_order_release);
+    g_raw_found.fetch_add(found, std::memory_order_relaxed);
+    g_raw_patched.fetch_add(patched, std::memory_order_relaxed);
+    g_raw_skipped.fetch_add(skipped, std::memory_order_relaxed);
+    return found;
+}
+
+void service_raw_syscall_surveillance() {
+    const uint64_t now = GetTickCount64();
+    uint64_t prev = g_raw_last_tick.load(std::memory_order_acquire);
+    if (prev != 0 && now >= prev && (now - prev) < 1000) return;
+    if (!g_raw_last_tick.compare_exchange_strong(prev, now, std::memory_order_acq_rel, std::memory_order_acquire)) {
+        return;
+    }
+    scan_raw_syscall_surveillance();
+}
+
+void reset_raw_syscall_surveillance() {
+    std::lock_guard<std::mutex> lock(g_raw_surv_mu);
+    g_raw_seen.clear();
+    g_raw_baselined = false;
+    g_raw_last_tick.store(0, std::memory_order_release);
+    g_raw_scans.store(0, std::memory_order_release);
+    g_raw_regions.store(0, std::memory_order_release);
+    g_raw_found.store(0, std::memory_order_release);
+    g_raw_patched.store(0, std::memory_order_release);
+    g_raw_skipped.store(0, std::memory_order_release);
+}
+
+RawSyscallStats raw_syscall_stats() {
+    RawSyscallStats s{};
+    s.scans = g_raw_scans.load(std::memory_order_acquire);
+    s.regions_seen = g_raw_regions.load(std::memory_order_acquire);
+    s.stubs_found = g_raw_found.load(std::memory_order_acquire);
+    s.stubs_patched = g_raw_patched.load(std::memory_order_acquire);
+    s.stubs_skipped = g_raw_skipped.load(std::memory_order_acquire);
+    return s;
 }
 
 bool dir_entry_layout_for(uint32_t cls, uint32_t& name_len_off, uint32_t& name_off) {
@@ -2437,6 +2992,313 @@ uint64_t smooth_timing_step(uint64_t prev_real, uint64_t cur_real, uint64_t prev
         delta = clamp_step;
     }
     return prev_virt + delta;
+}
+
+bool patch16_suspended(uint8_t* addr, const uint8_t* patch16) {
+    std::vector<HANDLE> handles;
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return false;
+    THREADENTRY32 te{};
+    te.dwSize = sizeof(te);
+    const DWORD self = GetCurrentThreadId();
+    const DWORD pid = GetCurrentProcessId();
+    if (Thread32First(snap, &te)) {
+        do {
+            if (te.th32OwnerProcessID == pid && te.th32ThreadID != self) {
+                HANDLE h = OpenThread(THREAD_SUSPEND_RESUME, FALSE, te.th32ThreadID);
+                if (h) handles.push_back(h);
+            }
+        } while (Thread32Next(snap, &te));
+    }
+    CloseHandle(snap);
+    for (HANDLE h : handles) SuspendThread(h);
+    DWORD old = 0;
+    bool ok = VirtualProtect(addr, 16, PAGE_EXECUTE_READWRITE, &old) != FALSE;
+    if (ok) {
+        std::memcpy(addr, patch16, 16);
+        FlushInstructionCache(GetCurrentProcess(), addr, 16);
+        DWORD dummy = 0;
+        VirtualProtect(addr, 16, old, &dummy);
+    }
+    for (HANDLE h : handles) {
+        ResumeThread(h);
+        CloseHandle(h);
+    }
+    return ok;
+}
+
+bool apply_nt_patch16(uint8_t* addr, const uint8_t* expect16, const uint8_t* patch16) {
+    if ((reinterpret_cast<uintptr_t>(addr) & 15) != 0)
+        return patch16_suspended(addr, patch16);
+    __try {
+        for (int attempt = 0; attempt < 4; ++attempt) {
+            uint8_t cur[16]{};
+            std::memcpy(cur, addr, 16);
+            if (std::memcmp(cur, patch16, 16) == 0) return true;
+            if (std::memcmp(cur, expect16, 16) != 0) return false;
+            int64_t comparand[2]{};
+            std::memcpy(comparand, cur, 16);
+            int64_t desire_lo = 0;
+            int64_t desire_hi = 0;
+            std::memcpy(&desire_lo, patch16, 8);
+            std::memcpy(&desire_hi, patch16 + 8, 8);
+            DWORD old = 0;
+            if (!VirtualProtect(addr, 16, PAGE_EXECUTE_READWRITE, &old)) return false;
+            unsigned char swapped = _InterlockedCompareExchange128(
+                reinterpret_cast<volatile long long*>(addr), desire_hi, desire_lo, comparand);
+            DWORD dummy = 0;
+            VirtualProtect(addr, 16, old, &dummy);
+            if (swapped) {
+                FlushInstructionCache(GetCurrentProcess(), addr, 16);
+                return true;
+            }
+        }
+        return false;
+    } __except (EXCEPTION_EXECUTE_HANDLER) {
+        return false;
+    }
+}
+
+bool install_nt_inline() {
+    HMODULE nt = GetModuleHandleW(L"ntdll.dll");
+    if (!nt) return false;
+    populate_nt_ssn_map();
+    size_t target_count = 0;
+    const NtTarget* targets = nt_targets(target_count);
+    struct Installed {
+        uint8_t* addr;
+        uint8_t* tramp;
+        void* wrap;
+    };
+    Installed installed[32]{};
+    size_t count = 0;
+
+
+
+
+
+    for (size_t ti = 0; ti < target_count; ++ti) {
+        const NtTarget& t = targets[ti];
+        FARPROC p = GetProcAddress(nt, t.name);
+        if (!p) continue;
+        auto* addr = reinterpret_cast<uint8_t*>(p);
+        uint8_t* tramp = nullptr;
+        for (size_t i = 0; i < count; ++i) {
+            if (installed[i].addr == addr) {
+                tramp = installed[i].tramp;
+                break;
+            }
+        }
+        if (!tramp) {
+            if (count >= 32) continue;
+            if (!ntdll_stub_shape(addr)) continue;
+
+
+            uint8_t code[32]{};
+            std::memcpy(code, addr, 16);
+
+
+            uint64_t back = reinterpret_cast<uint64_t>(addr + 16);
+            code[16] = 0xFF;
+            code[17] = 0x25;
+            code[18] = 0x00;
+            code[19] = 0x00;
+            code[20] = 0x00;
+            code[21] = 0x00;
+            std::memcpy(code + 22, &back, 8);
+            auto* tr = static_cast<uint8_t*>(hooks::alloc_image_code(code, 30));
+            if (!tr) continue;
+            tramp = tr;
+            installed[count++] = {addr, tramp, t.wrap};
+        }
+        t.slot->store(tramp, std::memory_order_release);
+    }
+
+
+
+
+
+
+
+    constexpr size_t CAVE_STRIDE = 16;
+    const size_t cave_need = count * CAVE_STRIDE;
+    uintptr_t cave_base = 0;
+    size_t cave_avail = 0;
+    bool cave_ready = count > 0 && cave_need <= 0x1000 &&
+                      locate_nt_text_cave(reinterpret_cast<uint8_t*>(nt), cave_need, cave_base, cave_avail) &&
+                      cave_avail >= cave_need;
+    if (cave_ready) {
+        uint8_t thunks[32 * CAVE_STRIDE]{};
+        if (count > 32) {
+            cave_ready = false;
+        } else {
+            std::memset(thunks, 0x90, sizeof(thunks));
+            for (size_t i = 0; i < count; ++i) {
+                uint8_t* thunk = thunks + i * CAVE_STRIDE;
+                thunk[0] = 0xFF;
+                thunk[1] = 0x25;
+                std::memset(thunk + 2, 0, 4);
+                const uint64_t wrap = reinterpret_cast<uint64_t>(installed[i].wrap);
+                std::memcpy(thunk + 6, &wrap, sizeof(wrap));
+            }
+            cave_ready = write_code_bytes(reinterpret_cast<uint8_t*>(cave_base), thunks, cave_need);
+        }
+    }
+
+    size_t patched = 0;
+    size_t compact = 0;
+    size_t full = 0;
+    for (size_t i = 0; i < count; ++i) {
+        uint8_t* addr = installed[i].addr;
+        uint8_t patch[16]{};
+        const uintptr_t thunk = cave_ready ? (cave_base + i * CAVE_STRIDE) : 0;
+        uint8_t orig16[16]{};
+        std::memcpy(orig16, addr, 16);
+        const size_t patch_len = nt_patch_plan(patch, orig16, reinterpret_cast<uintptr_t>(addr),
+                                               reinterpret_cast<uintptr_t>(installed[i].wrap), thunk);
+        if (patch_len == 0) continue;
+        if (!apply_nt_patch16(addr, orig16, patch)) continue;
+        ++patched;
+        if (patch_len == 5) {
+            ++compact;
+        } else {
+            ++full;
+        }
+    }
+    if (detlog::enabled() || detlog::active()) {
+        detlog::trace_fmt("nt inline: compact=%zu full=%zu cave=%d", compact, full, cave_ready ? 1 : 0);
+    }
+    return patched != 0;
+}
+
+size_t install_raw_syscall_guard(uint8_t* base) {
+    if (!base) return 0;
+    if (g_nt_ssn_count.load(std::memory_order_acquire) == 0) populate_nt_ssn_map();
+    size_t ssn_count = g_nt_ssn_count.load(std::memory_order_acquire);
+    if (ssn_count == 0) return 0;
+    const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+    if (dos->e_magic != IMAGE_DOS_SIGNATURE || dos->e_lfanew <= 0 || dos->e_lfanew >= 0x1000) return 0;
+    const auto* nt = win::nt_headers(base);
+    if (nt->Signature != IMAGE_NT_SIGNATURE || nt->OptionalHeader.Magic != IMAGE_NT_OPTIONAL_HDR64_MAGIC) return 0;
+
+    const size_t relay_size = ((ssn_count * 16) + 15u) & ~size_t(15u);
+    uint8_t relay_code[NT_SSN_CAP * 16];
+    std::memset(relay_code, 0x90, sizeof(relay_code));
+    for (size_t i = 0; i < ssn_count && i < NT_SSN_CAP; ++i) {
+        uint8_t* thunk = relay_code + i * 16;
+        uint64_t wrap = reinterpret_cast<uint64_t>(g_nt_ssn[i].wrap);
+        thunk[0] = 0x48;
+        thunk[1] = 0xB8;
+        std::memcpy(thunk + 2, &wrap, sizeof(wrap));
+        thunk[10] = 0xFF;
+        thunk[11] = 0xE0;
+    }
+
+
+
+
+
+    uint8_t* relay = nullptr;
+    bool relay_private = false;
+    void* image_relay = hooks::alloc_image_code(relay_code, relay_size);
+    if (image_relay) {
+        const uintptr_t ir = reinterpret_cast<uintptr_t>(image_relay);
+        const uintptr_t dist = ir > reinterpret_cast<uintptr_t>(base)
+                                   ? ir - reinterpret_cast<uintptr_t>(base)
+                                   : reinterpret_cast<uintptr_t>(base) - ir;
+        if (dist < 0x70000000ull) relay = static_cast<uint8_t*>(image_relay);
+    }
+    if (!relay) {
+        relay = alloc_relay_page_near(reinterpret_cast<uintptr_t>(base), 0x1000);
+        if (!relay) return 0;
+        relay_private = true;
+        std::memset(relay, 0x90, 0x1000);
+        std::memcpy(relay, relay_code, relay_size);
+        DWORD relay_old = 0;
+        if (!VirtualProtect(relay, 0x1000, PAGE_EXECUTE_READ, &relay_old)) {
+            VirtualFree(relay, 0, MEM_RELEASE);
+            return 0;
+        }
+        FlushInstructionCache(GetCurrentProcess(), relay, 0x1000);
+    }
+    for (size_t i = 0; i < ssn_count && i < NT_SSN_CAP; ++i) {
+        g_nt_ssn[i].relay = relay + i * 16;
+    }
+
+    size_t patched = 0;
+    const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+    const size_t image_size = nt->OptionalHeader.SizeOfImage;
+    for (WORD si = 0; si < nt->FileHeader.NumberOfSections; ++si, ++sec) {
+        if ((sec->Characteristics & IMAGE_SCN_MEM_EXECUTE) == 0) continue;
+        size_t span = sec->Misc.VirtualSize ? sec->Misc.VirtualSize : sec->SizeOfRawData;
+        if (span < 11 || sec->VirtualAddress >= image_size) continue;
+        if (span > image_size - sec->VirtualAddress) span = image_size - sec->VirtualAddress;
+        uint8_t* start = base + sec->VirtualAddress;
+        for (size_t off = 0; off + 11 <= span; ++off) {
+            uint32_t ssn = raw_stub_ssn_impl(start + off, 11);
+            if (ssn == RAW_STUB_INVALID) continue;
+            uint8_t* relay_slot = nullptr;
+            for (size_t i = 0; i < ssn_count && i < NT_SSN_CAP; ++i) {
+                if (g_nt_ssn[i].ssn == ssn) {
+                    relay_slot = g_nt_ssn[i].relay;
+                    break;
+                }
+            }
+            if (!relay_slot) continue;
+            uint8_t* stub = start + off;
+            intptr_t diff = reinterpret_cast<intptr_t>(relay_slot) - reinterpret_cast<intptr_t>(stub + 5);
+            if (diff < INT32_MIN || diff > INT32_MAX) continue;
+            uintptr_t page = reinterpret_cast<uintptr_t>(stub) & ~uintptr_t(0xFFF);
+            const size_t span = (reinterpret_cast<uintptr_t>(stub) - page) + 10 > 0x1000 ? 0x2000 : 0x1000;
+            DWORD old = 0;
+            if (!VirtualProtect(reinterpret_cast<void*>(page), span, PAGE_EXECUTE_READWRITE, &old)) continue;
+            uint8_t patch[10];
+            patch[0] = 0xE9;
+            int32_t rel32 = static_cast<int32_t>(diff);
+            std::memcpy(patch + 1, &rel32, sizeof(rel32));
+            std::memset(patch + 5, 0x90, 5);
+            std::memcpy(stub, patch, sizeof(patch));
+            DWORD dummy = 0;
+            VirtualProtect(reinterpret_cast<void*>(page), span, old, &dummy);
+            FlushInstructionCache(GetCurrentProcess(), stub, sizeof(patch));
+            ++patched;
+            off += 9;
+        }
+    }
+    if (patched == 0) {
+        for (size_t i = 0; i < ssn_count && i < NT_SSN_CAP; ++i) g_nt_ssn[i].relay = nullptr;
+        if (relay_private) VirtualFree(relay, 0, MEM_RELEASE);
+        return 0;
+    }
+
+
+    if (relay_private) {
+        state::add_hidden_region(reinterpret_cast<uintptr_t>(relay), 0x1000);
+    } else {
+        state::add_hidden_region(reinterpret_cast<uintptr_t>(relay), relay_size);
+    }
+    return patched;
+}
+
+bool nt_install_check(void* gpa_ptr) {
+    if (!config::stealth()) return true;
+    if (!gpa_ptr) return false;
+    HMODULE mod = GetModuleHandleW(L"ntdll.dll");
+    if (!mod) return false;
+    auto proc_addr = reinterpret_cast<ProcAddrFn>(gpa_ptr);
+    FARPROC detour = proc_addr(mod, "NtQueryInformationProcess");
+    if (reinterpret_cast<uintptr_t>(detour) != reinterpret_cast<uintptr_t>(&nt_qip)) return false;
+    auto query = reinterpret_cast<NtQipFn>(detour);
+    ULONG flags = 0;
+    NTSTATUS st = query(reinterpret_cast<HANDLE>(-1), PROCESS_DEBUG_FLAGS, &flags, 4, nullptr);
+    return st == 0 && flags == 1;
+}
+
+bool nt_selftest(uint8_t* base) {
+    const resolver::Layout L = resolver::layout();
+    if (!base || L.getproc_rva == 0) return false;
+    auto* slot = reinterpret_cast<void* const*>(base + L.getproc_rva);
+    return nt_install_check(*slot);
 }
 
 bool hook(const char* name, void* real, void** out) {
@@ -2842,6 +3704,203 @@ uintptr_t wrapper_for(const char* symbol) {
         }
     }
     return 0;
+}
+
+namespace {
+
+
+
+
+
+
+uint64_t g_dr_target = 0;
+
+const uint64_t dr_watch_fallback[8] = {0xC382300000000001ULL, 0xC382300000000002ULL, 0xC382300000000003ULL,
+                                       0xC382300000000004ULL, 0xC382300000000005ULL, 0xC382300000000006ULL,
+                                       0xC382300000000007ULL, 0xC382300000000008ULL};
+
+uint64_t dr_watch_target() {
+    if (g_dr_target) return g_dr_target;
+    const auto* base = reinterpret_cast<const uint8_t*>(GetModuleHandleW(nullptr));
+    if (base) {
+        const auto* dos = reinterpret_cast<const IMAGE_DOS_HEADER*>(base);
+        if (dos->e_magic == IMAGE_DOS_SIGNATURE && dos->e_lfanew > 0 && dos->e_lfanew < 0x1000) {
+            const auto* nt = reinterpret_cast<const IMAGE_NT_HEADERS64*>(base + dos->e_lfanew);
+            if (nt->Signature == IMAGE_NT_SIGNATURE) {
+                const IMAGE_SECTION_HEADER* sec = IMAGE_FIRST_SECTION(nt);
+                for (WORD i = 0; i < nt->FileHeader.NumberOfSections; ++i, ++sec) {
+                    if (std::memcmp(sec->Name, ".rdata", 6) == 0) {
+                        g_dr_target = reinterpret_cast<uint64_t>(base + sec->VirtualAddress + 0x40);
+                        return g_dr_target;
+                    }
+                }
+            }
+        }
+    }
+    g_dr_target = reinterpret_cast<uint64_t>(&dr_watch_fallback[0]);
+    return g_dr_target;
+}
+
+constexpr size_t ARMED_SLOTS = 512;
+std::atomic<DWORD> g_armed_tids[ARMED_SLOTS]{};
+std::atomic<DWORD> g_dr_blocked_tids[ARMED_SLOTS]{};
+std::mutex g_dr_sweep_mu;
+std::atomic<uint64_t> g_dr_last_sweep{0};
+constexpr uint64_t DR_SWEEP_INTERVAL_MS = 250;
+
+bool already_armed(DWORD tid) {
+    for (const auto& slot : g_armed_tids) {
+        if (slot.load(std::memory_order_acquire) == tid) return true;
+    }
+    return false;
+}
+
+bool is_dr_blocked(DWORD tid) {
+    for (const auto& slot : g_dr_blocked_tids) {
+        if (slot.load(std::memory_order_acquire) == tid) return true;
+    }
+    return false;
+}
+
+void remember_blocked(DWORD tid) {
+    for (auto& slot : g_dr_blocked_tids) {
+        DWORD v = slot.load(std::memory_order_acquire);
+        if (v == tid) return;
+        if (v == 0) {
+            DWORD expected = 0;
+            if (slot.compare_exchange_strong(expected, tid, std::memory_order_acq_rel,
+                                            std::memory_order_acquire) ||
+                expected == tid) {
+                return;
+            }
+        }
+    }
+}
+
+void remember_armed(DWORD tid) {
+    for (auto& slot : g_armed_tids) {
+        DWORD v = slot.load(std::memory_order_acquire);
+        if (v == tid) return;
+        if (v == 0) {
+            DWORD expected = 0;
+            if (slot.compare_exchange_strong(expected, tid, std::memory_order_acq_rel,
+                                             std::memory_order_acquire) ||
+                expected == tid) {
+                return;
+            }
+        }
+    }
+}
+
+
+
+void prune_armed(const std::vector<DWORD>& live) {
+    for (auto& slot : g_armed_tids) {
+        DWORD v = slot.load(std::memory_order_acquire);
+        if (v != 0 && std::find(live.begin(), live.end(), v) == live.end()) {
+            slot.store(0, std::memory_order_release);
+        }
+    }
+    for (auto& slot : g_dr_blocked_tids) {
+        DWORD v = slot.load(std::memory_order_acquire);
+        if (v != 0 && std::find(live.begin(), live.end(), v) == live.end()) {
+            slot.store(0, std::memory_order_release);
+        }
+    }
+}
+
+int arm_thread_handle(HANDLE h, uint64_t target) {
+    if (!h || !target) return -1;
+    int result = -1;
+    if (SuspendThread(h) != static_cast<DWORD>(-1)) {
+        CONTEXT ctx{};
+        ctx.ContextFlags = CONTEXT_DEBUG_REGISTERS;
+        if (GetThreadContext(h, &ctx)) {
+            if (ctx.Dr0 == 0) {
+                ctx.Dr0 = target;
+                ctx.Dr7 = (ctx.Dr7 & ~0xD0001ULL) | 0xD0001ULL;
+                result = SetThreadContext(h, &ctx) != FALSE ? 1 : -1;
+            } else {
+                result = 0;
+            }
+        }
+        ResumeThread(h);
+    }
+    return result;
+}
+
+bool arm_thread_dr(DWORD tid, uint64_t target) {
+    if (!tid || !target) return false;
+    HANDLE h = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, tid);
+    if (!h) return false;
+    const int result = arm_thread_handle(h, target);
+    CloseHandle(h);
+    return result == 1;
+}
+
+void sweep_client_threads(bool skip_self) {
+    std::lock_guard<std::mutex> lock(g_dr_sweep_mu);
+    g_dr_last_sweep.store(GetTickCount64(), std::memory_order_release);
+    const DWORD self = skip_self ? GetCurrentThreadId() : 0;
+    const DWORD pid = GetCurrentProcessId();
+    HANDLE snap = CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0);
+    if (snap == INVALID_HANDLE_VALUE) return;
+
+    std::vector<DWORD> live;
+    live.reserve(64);
+    THREADENTRY32 te{};
+    te.dwSize = sizeof(te);
+    if (Thread32First(snap, &te)) {
+        do {
+            if (te.th32OwnerProcessID != pid) continue;
+            const DWORD tid = te.th32ThreadID;
+            live.push_back(tid);
+            if (tid == self || already_armed(tid) || is_dr_blocked(tid)) continue;
+
+            HANDLE th = OpenThread(THREAD_SUSPEND_RESUME | THREAD_GET_CONTEXT | THREAD_SET_CONTEXT, FALSE, tid);
+            if (!th) continue;
+            const int arm_result = arm_thread_handle(th, g_dr_target);
+            CloseHandle(th);
+            if (arm_result == 1) remember_armed(tid);
+            else if (arm_result == 0) remember_blocked(tid);
+        } while (Thread32Next(snap, &te));
+    }
+    CloseHandle(snap);
+    if (!live.empty()) prune_armed(live);
+}
+
+}
+
+void prepare_dr_watch() {
+    dr_watch_target();
+}
+
+void start_dr_arming() {
+    static std::once_flag once;
+    std::call_once(once, [] {
+        g_dr_target = dr_watch_target();
+
+
+
+
+        sweep_client_threads(true);
+    });
+}
+
+size_t dr_armed_count() {
+    size_t n = 0;
+    for (const auto& slot : g_armed_tids) {
+        if (slot.load(std::memory_order_acquire) != 0) ++n;
+    }
+    return n;
+}
+
+void service_dr_arming() {
+    if (g_dr_target == 0) return;
+    const uint64_t now = GetTickCount64();
+    const uint64_t last = g_dr_last_sweep.load(std::memory_order_acquire);
+    if (last != 0 && now - last < DR_SWEEP_INTERVAL_MS) return;
+    sweep_client_threads(true);
 }
 
 bool query_committed_raw(const void* addr) {
