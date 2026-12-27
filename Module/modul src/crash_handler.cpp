@@ -71,7 +71,7 @@ void WriteCrashHeader(FILE* file, const char* title)
             "time:          %04u-%02u-%02u %02u:%02u:%02u\n"
             "pid:           %lu\n"
             "tid:           %lu\n"
-            "aurion_version: %s\n"
+            "runtime_version: %s\n"
             "target_client: %s (%s)\n"
             "process_base:  0x%016llX\n"
             "\nactive_offsets_rva:\n"
@@ -84,7 +84,7 @@ void WriteCrashHeader(FILE* file, const char* title)
             "  ScriptContextResume  = 0x%llX\n"
             "  CastArgs             = 0x%llX\n"
             "  LuauLoadDtcPatch     = 0x%llX\n",
-            title ? title : "Aurion Crash Log", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute,
+            title ? title : "Crash Log", time.wYear, time.wMonth, time.wDay, time.wHour, time.wMinute,
             time.wSecond, GetCurrentProcessId(), GetCurrentThreadId(), ModuleInfo::Version,
             ModuleInfo::SupportedClientVersion, ModuleInfo::SupportedClientTag, static_cast<unsigned long long>(base),
             OffsetFromBase(ClientOffsets::RawScheduler, base),
@@ -284,14 +284,14 @@ LONG WINAPI Handler(EXCEPTION_POINTERS* ep)
     wchar_t folder[MAX_PATH]{};
     wchar_t path[MAX_PATH]{};
 
-    if (!ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion\\Crashlogs", folder, MAX_PATH))
+    if (!ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime\\Crashlogs", folder, MAX_PATH))
     {
         InterlockedExchange(&g_handlingCrash, 0);
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
     wchar_t base[MAX_PATH]{};
-    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion", base, MAX_PATH))
+    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime", base, MAX_PATH))
     {
         CreateDirectoryW(base, nullptr);
     }
@@ -307,7 +307,7 @@ LONG WINAPI Handler(EXCEPTION_POINTERS* ep)
         return EXCEPTION_CONTINUE_SEARCH;
     }
 
-    WriteCrashHeader(file, "Aurion Crash Log");
+    WriteCrashHeader(file, "Crash Log");
     WriteModuleList(file);
     fprintf(file, "\n");
 
@@ -363,17 +363,17 @@ LONG WINAPI ContinueHandler(EXCEPTION_POINTERS* ep)
 
     wchar_t folder[MAX_PATH]{};
     wchar_t path[MAX_PATH]{};
-    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion\\Crashlogs", folder, MAX_PATH))
+    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime\\Crashlogs", folder, MAX_PATH))
     {
         wchar_t base[MAX_PATH]{};
-        if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion", base, MAX_PATH))
+        if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime", base, MAX_PATH))
             CreateDirectoryW(base, nullptr);
         CreateDirectoryW(folder, nullptr);
         swprintf_s(path, L"%s\\Crashlog_%lu.txt", folder, GetCurrentProcessId());
         FILE* file = nullptr;
         if (_wfopen_s(&file, path, L"w") == 0 && file)
         {
-            WriteCrashHeader(file, "Aurion Crash Log (VCH)");
+            WriteCrashHeader(file, "Crash Log (VCH)");
             WriteModuleList(file);
             fprintf(file, "\n");
             __try
@@ -417,17 +417,17 @@ LONG WINAPI VehLogger(EXCEPTION_POINTERS* ep)
     EnterCriticalSection(&g_vehLock);
     static wchar_t folder[MAX_PATH]{};
     static wchar_t path[MAX_PATH]{};
-    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion\\Crashlogs", folder, MAX_PATH))
+    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime\\Crashlogs", folder, MAX_PATH))
     {
         static wchar_t base[MAX_PATH]{};
-        if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion", base, MAX_PATH))
+        if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime", base, MAX_PATH))
             CreateDirectoryW(base, nullptr);
         CreateDirectoryW(folder, nullptr);
         swprintf_s(path, L"%s\\Veh_%lu.log", folder, GetCurrentProcessId());
         FILE* file = nullptr;
         if (_wfopen_s(&file, path, L"a") == 0 && file)
         {
-            WriteCrashHeaderIfEmpty(file, "Aurion VEH Log");
+            WriteCrashHeaderIfEmpty(file, "VEH Log");
             static char addr[512]{};
             GetModuleName(excAddr, addr, sizeof(addr));
             fprintf(file, "\n==== exception tid=%lu code=0x%08lX flags=0x%08lX addr=%s ====\n", GetCurrentThreadId(),
@@ -446,17 +446,17 @@ void WriteCrashNote(const char* reason)
 {
     wchar_t folder[MAX_PATH]{};
     wchar_t path[MAX_PATH]{};
-    if (!ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion\\Crashlogs", folder, MAX_PATH))
+    if (!ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime\\Crashlogs", folder, MAX_PATH))
         return;
     wchar_t base[MAX_PATH]{};
-    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Aurion", base, MAX_PATH))
+    if (ExpandEnvironmentStringsW(L"%LOCALAPPDATA%\\Runtime", base, MAX_PATH))
         CreateDirectoryW(base, nullptr);
     CreateDirectoryW(folder, nullptr);
     swprintf_s(path, L"%s\\Veh_%lu.log", folder, GetCurrentProcessId());
     FILE* file = nullptr;
     if (_wfopen_s(&file, path, L"a") == 0 && file)
     {
-        WriteCrashHeaderIfEmpty(file, "Aurion VEH Log");
+        WriteCrashHeaderIfEmpty(file, "VEH Log");
         SYSTEMTIME t{};
         GetLocalTime(&t);
         fprintf(file, "\n==== %s at %02u:%02u:%02u.%03u tid=%lu ====\n", reason ? reason : "abort/terminate", t.wHour,

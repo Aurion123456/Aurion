@@ -21,7 +21,7 @@ inline void Initialize()
         []()
         {
 #ifdef _DEBUG
-            OutputDebugStringA("[Aurion] TPHandler: starting\n");
+            OutputDebugStringA("[TPHandler] starting\n");
 #endif
             LOG_INFO("TPHandler", "Starting TPHandler...");
 

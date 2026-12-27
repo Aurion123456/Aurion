@@ -160,7 +160,7 @@ void App::RenderWelcome(Gfx& g) {
 
 
     DrawLogo(g, R(contentX, topY, 42, 42), Col::Text);
-    g.Text(R(contentX + 56, topY - 2, contentW - 180, 30), L"Aurion V1", 24.0f, Col::Text, 600, false, Align::Near, Align::Center);
+    g.Text(R(contentX + 56, topY - 2, contentW - 180, 30), L"Runtime", 24.0f, Col::Text, 600, false, Align::Near, Align::Center);
     g.Text(R(contentX + 57, topY + 24, contentW - 180, 20), L"Roblox script loader", 11.5f, Hex(0x8A8A8A), 400, false, Align::Near, Align::Center);
 
     if (IsOn(L"showAccountChip")) {

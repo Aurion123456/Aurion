@@ -5,14 +5,14 @@
 #include <algorithm>
 #include <filesystem>
 
-namespace AurionInstall
+namespace RuntimeInstall
 {
 namespace
 {
 constexpr wchar_t kExampleAutoExecute[] =
     L"-- Put scripts here that should run when Roblox starts.\n";
 constexpr wchar_t kDefaultCss[] =
-    L"/* Aurion V1 custom stylesheet. Enable it under Settings > Custom CSS. */\n";
+    L"/* Runtime custom stylesheet. Enable it under Settings > Custom CSS. */\n";
 
 std::wstring EnvironmentPath(const wchar_t* name)
 {
@@ -96,16 +96,16 @@ void CopyIfMissing(const std::filesystem::path& from, const std::filesystem::pat
 
 std::wstring RootDirectory()
 {
-    const std::wstring overrideDir = EnvironmentPath(L"AURION_INSTALL_DIR");
+    const std::wstring overrideDir = EnvironmentPath(L"RT_INSTALL_DIR");
     if (!overrideDir.empty())
         return overrideDir;
     const std::wstring local = EnvironmentPath(L"LOCALAPPDATA");
     if (!local.empty())
-        return (std::filesystem::path(local) / L"Aurion").wstring();
+        return (std::filesystem::path(local) / L"Runtime").wstring();
     wchar_t exePath[MAX_PATH]{};
     const DWORD len = GetModuleFileNameW(nullptr, exePath, MAX_PATH);
     std::filesystem::path dir = len > 0 ? std::filesystem::path(exePath).parent_path() : std::filesystem::path(L".");
-    return (dir / L"Aurion").wstring();
+    return (dir / L"Runtime").wstring();
 }
 
 std::wstring LoaderExePath() { return (std::filesystem::path(RootDirectory()) / L"AurionLoader.exe").wstring(); }

@@ -103,7 +103,7 @@ var suppress=false, timer=null, version=0;
 function post(o){ if(window.chrome&&chrome.webview) chrome.webview.postMessage(JSON.stringify(o)); }
 require.config({paths:{vs:'https://cdnjs.cloudflare.com/ajax/libs/monaco-editor/0.39.0/min/vs'}});
 require(['vs/editor/editor.main'], function(){
-  monaco.editor.defineTheme('aurion',{base:'vs-dark',inherit:true,rules:[
+  monaco.editor.defineTheme('editor',{base:'vs-dark',inherit:true,rules:[
     {token:'',foreground:'F2F3F8'},{token:'comment',foreground:'8E909C',fontStyle:'italic'},
     {token:'keyword',foreground:'FFFFFF'},{token:'string',foreground:'9EE6B0'},
     {token:'number',foreground:'F5C97B'},{token:'type',foreground:'84D6F7'},{token:'operator',foreground:'D2D3DC'}],colors:{
@@ -111,15 +111,15 @@ require(['vs/editor/editor.main'], function(){
     'editorLineNumber.activeForeground':'#FFFFFF','editor.selectionBackground':'#45464B','editor.inactiveSelectionBackground':'#45464B80',
     'editor.lineHighlightBackground':'#2A2B31','editorCursor.foreground':'#FFFFFF'}});
   var ed = monaco.editor.create(document.getElementById('c'), {
-    value:'', language:'lua', theme:'aurion', automaticLayout:true, minimap:{enabled:false},
+    value:'', language:'lua', theme:'editor', automaticLayout:true, minimap:{enabled:false},
     fontFamily:'Cascadia Mono, Consolas, monospace', fontSize:15, lineHeight:22, scrollBeyondLastLine:false,
     renderLineHighlight:'all', padding:{top:8,bottom:8}, tabSize:4, insertSpaces:true
   });
-  window.aurionSetCode = function(v){ if(ed.getValue()!==v){ suppress=true; ed.setValue(v); suppress=false; version++; } };
-  window.aurionSetTheme = function(t){ try { monaco.editor.defineTheme('aurion', t); monaco.editor.setTheme('aurion'); } catch (e) {} };
-  window.aurionGetCode = function(){ return ed.getValue(); };
-  window.aurionGetVersion = function(){ return version; };
-  window.aurionGetCursor = function(){ var p=ed.getPosition(); return {line:p?p.lineNumber:1,col:p?p.column:1}; };
+  window.edSetCode = function(v){ if(ed.getValue()!==v){ suppress=true; ed.setValue(v); suppress=false; version++; } };
+  window.edSetTheme = function(t){ try { monaco.editor.defineTheme('editor', t); monaco.editor.setTheme('editor'); } catch (e) {} };
+  window.edGetCode = function(){ return ed.getValue(); };
+  window.edGetVersion = function(){ return version; };
+  window.edGetCursor = function(){ var p=ed.getPosition(); return {line:p?p.lineNumber:1,col:p?p.column:1}; };
   function flushText(){ clearTimeout(timer); post({type:'text', value:ed.getValue(), version:version}); }
   ed.onDidChangeModelContent(function(){
     if(suppress) return;
@@ -218,8 +218,8 @@ void poll_editor_state(ICoreWebView2* webview)
 
 
 
-    const wchar_t* js = L"({ready:!!window.aurionGetCode,version:window.aurionGetVersion?window.aurionGetVersion():-1,"
-                        L"cursor:window.aurionGetCursor?window.aurionGetCursor():null})";
+    const wchar_t* js = L"({ready:!!window.edGetCode,version:window.edGetVersion?window.edGetVersion():-1,"
+                        L"cursor:window.edGetCursor?window.edGetCursor():null})";
     webview->ExecuteScript(js, new ScriptHandler(
                                    [webview](HRESULT hr, LPCWSTR result)
                                    {
@@ -256,7 +256,7 @@ void poll_editor_state(ICoreWebView2* webview)
                                            }
                                            if (fetchVersion >= 0 && webview)
                                            {
-                                               webview->ExecuteScript(L"window.aurionGetCode()", new ScriptHandler([fetchVersion](HRESULT fetchHr, LPCWSTR fetchResult) {
+                                               webview->ExecuteScript(L"window.edGetCode()", new ScriptHandler([fetchVersion](HRESULT fetchHr, LPCWSTR fetchResult) {
                                                    if (FAILED(fetchHr) || !fetchResult)
                                                        return;
                                                    try
@@ -394,7 +394,7 @@ const EmbeddedMonacoEntry kEmbeddedMonaco[] = {
     {107, L"vs\\base\\browser\\ui\\codicons\\codicon\\codicon.ttf"},
 };
 
-const char* const kEmbeddedMonacoStamp = "monaco-0.39.0-aurion-3";
+const char* const kEmbeddedMonacoStamp = "monaco-0.39.0-3";
 
 bool ensure_directory(const std::wstring& path)
 {
@@ -474,13 +474,13 @@ std::wstring executable_directory()
     return slash == std::wstring::npos ? std::wstring{} : dir.substr(0, slash + 1);
 }
 
-std::wstring aurion_folder_monaco()
+std::wstring folder_monaco()
 {
     wchar_t local[MAX_PATH] = {};
     const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
     if (n == 0 || n >= MAX_PATH)
         return {};
-    return std::wstring(local) + L"\\Roblox\\Versions\\Aurion\\monaco";
+    return std::wstring(local) + L"\\Roblox\\Versions\\Runtime\\monaco";
 }
 
 std::wstring find_dll_path_for_resources(HMODULE mod)
@@ -529,7 +529,7 @@ bool extract_embedded_monaco(std::wstring& folder)
             if (tn > 0 && tn < MAX_PATH)
             {
                 tempCopy =
-                    std::wstring(tempDir) + L"aurion_monaco_res_" + std::to_wstring(GetCurrentProcessId()) + L".dll";
+                    std::wstring(tempDir) + L"monaco_res_" + std::to_wstring(GetCurrentProcessId()) + L".dll";
                 if (CopyFileW(dllPath.c_str(), tempCopy.c_str(), FALSE))
                 {
                     dataMod = LoadLibraryExW(tempCopy.c_str(), nullptr, LOAD_LIBRARY_AS_DATAFILE);
@@ -555,9 +555,9 @@ bool extract_embedded_monaco(std::wstring& folder)
 
 
         std::vector<std::wstring> destinations;
-        const std::wstring aurionMonaco = aurion_folder_monaco();
-        if (!aurionMonaco.empty())
-            destinations.push_back(aurionMonaco);
+        const std::wstring runtimeMonaco = folder_monaco();
+        if (!runtimeMonaco.empty())
+            destinations.push_back(runtimeMonaco);
         const std::wstring exeDir = executable_directory();
         if (!exeDir.empty())
             destinations.push_back(exeDir + L"monaco");
@@ -565,7 +565,7 @@ bool extract_embedded_monaco(std::wstring& folder)
             wchar_t local[MAX_PATH] = {};
             const DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH);
             if (n > 0 && n < MAX_PATH)
-                destinations.push_back(std::wstring(local) + L"\\Aurion\\monaco");
+                destinations.push_back(std::wstring(local) + L"\\Runtime\\monaco");
         }
         for (const auto& candidate : destinations)
         {
@@ -649,9 +649,9 @@ bool map_local_monaco(ICoreWebView2* webview, std::wstring& folder)
 
 
     std::vector<std::wstring> candidates;
-    const std::wstring aurionMonaco = aurion_folder_monaco();
-    if (!aurionMonaco.empty())
-        candidates.push_back(aurionMonaco);
+    const std::wstring runtimeMonaco = folder_monaco();
+    if (!runtimeMonaco.empty())
+        candidates.push_back(runtimeMonaco);
     const std::wstring modDir = module_directory();
     const std::wstring exeDir = executable_directory();
     if (!modDir.empty())
@@ -758,7 +758,7 @@ void on_web_message(ICoreWebView2WebMessageReceivedEventArgs* args)
             if (s.webview)
             {
                 const std::string js =
-                    "window.aurionToggleVk=" + std::to_string(module::core::graphics::c_graphics::get_toggle_key()) +
+                    "window.edToggleVk=" + std::to_string(module::core::graphics::c_graphics::get_toggle_key()) +
                     ";";
                 const std::wstring wjs = widen(js);
                 s.webview->ExecuteScript(wjs.c_str(), new ScriptHandler([](HRESULT, LPCWSTR) {}));
@@ -911,7 +911,7 @@ void push_text_locked(const std::string& text)
     State& s = S();
     if (!s.webview || !s.ready.load())
         return;
-    const std::string js = "window.aurionSetCode(" + nlohmann::json(text).dump() + ");";
+    const std::string js = "window.edSetCode(" + nlohmann::json(text).dump() + ");";
     const std::wstring wjs = widen(js);
     s.webview->ExecuteScript(wjs.c_str(), new ScriptHandler([](HRESULT, LPCWSTR) {}));
 }
@@ -1015,7 +1015,7 @@ LRESULT CALLBACK host_proc(HWND hwnd, UINT msg, WPARAM wparam, LPARAM lparam)
                 }
                 if (has_theme && s.webview)
                 {
-                    const std::string js = "window.aurionSetTheme && window.aurionSetTheme(" + theme_json + ");";
+                    const std::string js = "window.edSetTheme && window.edSetTheme(" + theme_json + ");";
                     const std::wstring wjs = widen(js);
                     s.webview->ExecuteScript(wjs.c_str(), new ScriptHandler([](HRESULT, LPCWSTR) {}));
                 }
@@ -1113,7 +1113,7 @@ void host_thread()
     wchar_t data_dir[MAX_PATH] = {};
     if (!GetEnvironmentVariableW(L"LOCALAPPDATA", data_dir, MAX_PATH))
         wcscpy_s(data_dir, L".");
-    const std::wstring user_data = std::wstring(data_dir) + L"\\Aurion\\webview2";
+    const std::wstring user_data = std::wstring(data_dir) + L"\\Runtime\\webview2";
 
 
 

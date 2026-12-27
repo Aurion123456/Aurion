@@ -22,7 +22,7 @@ struct ProtoProxyData
     int keepRef = LUA_NOREF;
 };
 
-static constexpr const char* kProtoProxyMtName = "Aurion.ProtoProxy";
+static constexpr const char* kProtoProxyMtName = "Runtime.ProtoProxy";
 static constexpr const char* kProtoProxyType = "ProtoProxy";
 
 static int32_t proto_instruction_hash(const Proto* p)

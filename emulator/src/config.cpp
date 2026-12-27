@@ -55,20 +55,20 @@ INIT_ONCE g_once = INIT_ONCE_STATIC_INIT;
 
 
 
-constexpr aurion::emu_api::FlagInfo FLAGS[] = {
-    {"debug_log", BIT_DEBUG, aurion::emu_api::Effect::Live, "boot.log traces and detlog JSONL (memory-only in stealth)"},
-    {"debug_console", BIT_DEBUG_CONSOLE, aurion::emu_api::Effect::Live, "status console window"},
-    {"status_file", BIT_STATUS_FILE, aurion::emu_api::Effect::Live, "emu_status.txt snapshots (off in stealth)"},
-    {"rotate_hwid", BIT_ROTATE, aurion::emu_api::Effect::NextAttach, "rotate stored profile seed once per launch"},
-    {"rand_hwid", BIT_RAND_HWID, aurion::emu_api::Effect::NextAttach, "spoof hardware identifiers"},
-    {"rand_id", BIT_RAND_ID, aurion::emu_api::Effect::NextAttach, "spoof session identifiers"},
-    {"tls_enable", BIT_TLS, aurion::emu_api::Effect::NextAttach, "TLS callback"},
-    {"mux_write", BIT_MUX, aurion::emu_api::Effect::NextAttach, "multiplex write path"},
-    {"violation_enable", BIT_VIOLATION, aurion::emu_api::Effect::NextAttach, "violation monitor"},
-    {"stealth", BIT_STEALTH, aurion::emu_api::Effect::NextAttach, "hide from PEB and wipe headers"},
-    {"iat_clean", BIT_IAT_CLEAN, aurion::emu_api::Effect::NextAttach, "keep sensitive IAT slots original"},
-    {"load_module", BIT_LOAD_MODULE, aurion::emu_api::Effect::NextAttach, "load Module.dll at boot"},
-    {"win_crash_dialog", BIT_WIN_CRASH_DIALOG, aurion::emu_api::Effect::NextAttach, "let Windows show its crash dialog"},
+constexpr runtime::emu_api::FlagInfo FLAGS[] = {
+    {"debug_log", BIT_DEBUG, runtime::emu_api::Effect::Live, "trace.log and diag JSONL records (memory-only in stealth)"},
+    {"debug_console", BIT_DEBUG_CONSOLE, runtime::emu_api::Effect::Live, "status console window"},
+    {"status_file", BIT_STATUS_FILE, runtime::emu_api::Effect::Live, "status.txt snapshots (off in stealth)"},
+    {"rotate_hwid", BIT_ROTATE, runtime::emu_api::Effect::NextAttach, "rotate stored profile seed once per launch"},
+    {"rand_hwid", BIT_RAND_HWID, runtime::emu_api::Effect::NextAttach, "spoof hardware identifiers"},
+    {"rand_id", BIT_RAND_ID, runtime::emu_api::Effect::NextAttach, "spoof session identifiers"},
+    {"tls_enable", BIT_TLS, runtime::emu_api::Effect::NextAttach, "TLS callback"},
+    {"mux_write", BIT_MUX, runtime::emu_api::Effect::NextAttach, "multiplex write path"},
+    {"violation_enable", BIT_VIOLATION, runtime::emu_api::Effect::NextAttach, "violation monitor"},
+    {"stealth", BIT_STEALTH, runtime::emu_api::Effect::NextAttach, "hide from PEB and wipe headers"},
+    {"iat_clean", BIT_IAT_CLEAN, runtime::emu_api::Effect::NextAttach, "keep sensitive IAT slots original"},
+    {"load_module", BIT_LOAD_MODULE, runtime::emu_api::Effect::NextAttach, "load Module.dll at boot"},
+    {"win_crash_dialog", BIT_WIN_CRASH_DIALOG, runtime::emu_api::Effect::NextAttach, "let Windows show its crash dialog"},
 };
 
 bool w_ieq(const wchar_t* a, size_t len, const wchar_t* b) {
@@ -264,19 +264,19 @@ BOOL CALLBACK init_once_cb(PINIT_ONCE, PVOID, PVOID*) {
         uint32_t mask;
     };
     static constexpr RegEnvKey REG_ENV_KEYS[] = {
-        {L"DebugLog", L"EMU_DEBUG_LOG", BIT_DEBUG},
-        {L"DebugConsole", L"EMU_DEBUG_CONSOLE", BIT_DEBUG_CONSOLE},
-        {L"RotateHwid", L"EMU_ROTATE_HWID", BIT_ROTATE},
-        {L"TlsEnable", L"EMU_TLS_ENABLE", BIT_TLS},
-        {L"MuxWrite", L"EMU_MUX_WRITE", BIT_MUX},
-        {L"ViolationEnable", L"EMU_VIOLATION_ENABLE", BIT_VIOLATION},
-        {L"RandHwid", L"EMU_RAND_HWID", BIT_RAND_HWID},
-        {L"RandId", L"EMU_RAND_ID", BIT_RAND_ID},
-        {L"LoadModule", L"EMU_LOAD_MODULE", BIT_LOAD_MODULE},
-        {L"Stealth", L"EMU_STEALTH", BIT_STEALTH},
-        {L"StatusFile", L"EMU_STATUS_FILE", BIT_STATUS_FILE},
-        {L"IatClean", L"EMU_IAT_CLEAN", BIT_IAT_CLEAN},
-        {L"WinCrashDialog", L"EMU_WIN_CRASH_DIALOG", BIT_WIN_CRASH_DIALOG},
+        {L"DebugLog", L"RT_DEBUG_LOG", BIT_DEBUG},
+        {L"DebugConsole", L"RT_DEBUG_CONSOLE", BIT_DEBUG_CONSOLE},
+        {L"RotateHwid", L"RT_ROTATE_HWID", BIT_ROTATE},
+        {L"TlsEnable", L"RT_TLS_ENABLE", BIT_TLS},
+        {L"MuxWrite", L"RT_MUX_WRITE", BIT_MUX},
+        {L"ViolationEnable", L"RT_VIOLATION_ENABLE", BIT_VIOLATION},
+        {L"RandHwid", L"RT_RAND_HWID", BIT_RAND_HWID},
+        {L"RandId", L"RT_RAND_ID", BIT_RAND_ID},
+        {L"LoadModule", L"RT_LOAD_MODULE", BIT_LOAD_MODULE},
+        {L"Stealth", L"RT_STEALTH", BIT_STEALTH},
+        {L"StatusFile", L"RT_STATUS_FILE", BIT_STATUS_FILE},
+        {L"IatClean", L"RT_IAT_CLEAN", BIT_IAT_CLEAN},
+        {L"WinCrashDialog", L"RT_WIN_CRASH_DIALOG", BIT_WIN_CRASH_DIALOG},
     };
 
 
@@ -290,17 +290,17 @@ BOOL CALLBACK init_once_cb(PINIT_ONCE, PVOID, PVOID*) {
 
     wchar_t ebuf[1024]{};
     size_t elen = 0;
-    if (env_str(L"EMU_MODULE_DLL", ebuf, 1024, elen)) {
+    if (env_str(L"RT_MODULE_DLL", ebuf, 1024, elen)) {
         set_module_dll_w(v, ebuf, elen);
     }
-    if (env_str(L"EMU_MODULE_SHA256", ebuf, 1024, elen)) {
+    if (env_str(L"RT_MODULE_SHA256", ebuf, 1024, elen)) {
         set_module_pins_w(v, ebuf, elen);
     }
-    if (env_str(L"EMU_HWID_SEED", ebuf, 260, elen)) {
+    if (env_str(L"RT_HWID_SEED", ebuf, 260, elen)) {
         apply_seed_w(v, ebuf, elen);
     }
     bool obs = false;
-    if (env_bool(L"EMU_OBSERVE", obs)) g_observe.store(obs, std::memory_order_release);
+    if (env_bool(L"RT_OBSERVE", obs)) g_observe.store(obs, std::memory_order_release);
 
 
 
@@ -392,7 +392,7 @@ bool parse_seed_str(const wchar_t* buf, size_t len, uint32_t& out) {
     if (!valid_profile_w(buf, len)) return false;
 
     uint64_t hash = 0xcbf29ce484222325ULL;
-    constexpr const char TAG[] = "emu-4080-profile-v1";
+    constexpr const char TAG[] = "rt-profile-v1";
     for (size_t i = 0; i < sizeof(TAG) - 1; ++i) {
         hash ^= static_cast<uint8_t>(TAG[i]);
         hash *= 0x00000100000001B3ULL;
@@ -518,8 +518,7 @@ void scrub_env() {
     if (block) {
         for (const wchar_t* p = block; p && *p; p += std::wcslen(p) + 1) {
             if (p[0] == L'=') continue;
-            if ((p[0] == L'E' || p[0] == L'e') && (p[1] == L'M' || p[1] == L'm') &&
-                (p[2] == L'U' || p[2] == L'u') && p[3] == L'_') {
+            if ((p[0] == L'R' || p[0] == L'r') && (p[1] == L'T' || p[1] == L't') && p[2] == L'_') {
                 const wchar_t* eq = std::wcschr(p, L'=');
                 if (eq && eq > p) names.emplace_back(p, static_cast<size_t>(eq - p));
             }
@@ -533,7 +532,7 @@ size_t flag_count() {
     return sizeof(FLAGS) / sizeof(FLAGS[0]);
 }
 
-const aurion::emu_api::FlagInfo* flag_table() {
+const runtime::emu_api::FlagInfo* flag_table() {
     return FLAGS;
 }
 

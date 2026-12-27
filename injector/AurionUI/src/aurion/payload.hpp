@@ -10,7 +10,7 @@
 
 
 
-namespace AurionPayload
+namespace RuntimePayload
 {
 using ProgressFn = std::function<void(const std::string&)>;
 

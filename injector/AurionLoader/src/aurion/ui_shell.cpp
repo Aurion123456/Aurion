@@ -246,8 +246,8 @@ void App::RenderTitleBar(Gfx& g) {
 
 
     DrawLogo(g, R(10, 4, 24, 24), Col::Text);
-    g.Text(R(42, 0, 180, h), L"Aurion V1", 12.0f, Col::Text, 600, false, Align::Near, Align::Center);
-    g.Text(R(42 + g.MeasureW(L"Aurion V1", 12.0f, 600, false) + 10, 0, 120, h), L"Loader", 11.0f, Hex(0x6A6A6A), 500, false, Align::Near, Align::Center);
+    g.Text(R(42, 0, 180, h), L"Runtime", 12.0f, Col::Text, 600, false, Align::Near, Align::Center);
+    g.Text(R(42 + g.MeasureW(L"Runtime", 12.0f, 600, false) + 10, 0, 120, h), L"Loader", 11.0f, Hex(0x6A6A6A), 500, false, Align::Near, Align::Center);
 
     if (shared && shared->updateAvailable.load(std::memory_order_acquire)) {
         std::wstring ver;
@@ -259,7 +259,7 @@ void App::RenderTitleBar(Gfx& g) {
             const bool ready = shared->updateDownloaded.load(std::memory_order_acquire);
             const std::wstring label = L"v" + ver + (ready ? L" ready" : L" available");
             const float tw = g.MeasureW(label.c_str(), 11.0f, 600, false);
-            const float px = 42 + g.MeasureW(L"Aurion V1", 12.0f, 600, false) + 10 + g.MeasureW(L"Loader", 11.0f, 500, false) + 20;
+            const float px = 42 + g.MeasureW(L"Runtime", 12.0f, 600, false) + 10 + g.MeasureW(L"Loader", 11.0f, 500, false) + 20;
             RectF pr = R(px, (h - 22) * 0.5f, tw + 20, 22);
             const bool hot = Hover(pr);
             g.FillRound(pr, 11.0f, hot ? Col::Accent : Alpha(Col::Accent, 0.82f));
@@ -441,7 +441,7 @@ void App::RenderStatusBar(Gfx& g) {
         g.Text(R(rx, y, tw + 6, Metrics::StatusH), text, 11.0f, c, 400, false, Align::Near, Align::Center);
         rightX = rx - 14.0f;
     };
-    rightItem(L"Aurion V1 Loader v1.1.6", Hex(0x5E5E5E));
+    rightItem(L"Runtime Loader v1.1.6", Hex(0x5E5E5E));
     rightItem(IsProcessElevated() ? L"Elevated" : L"Standard user", IsProcessElevated() ? Hex(0xBDBDBD) : Hex(0x8A8A8A));
     rightItem(L"Auto-download", Hex(0x7C7C7C));
 }
@@ -500,7 +500,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
     }
 
     std::vector<std::wstring> shownFiles;
-    for (const std::wstring& path : AurionInstall::ListLuaFiles(AurionInstall::ScriptDirectory(), 24)) {
+    for (const std::wstring& path : RuntimeInstall::ListLuaFiles(RuntimeInstall::ScriptDirectory(), 24)) {
         const size_t slash = path.find_last_of(L"\\/");
         const std::wstring name = slash == std::wstring::npos ? path : path.substr(slash + 1);
         if (!explorerSearch.empty() && !ContainsStr(name, explorerSearch)) continue;
@@ -1606,7 +1606,7 @@ void App::RenderConfirmModal(Gfx& g) {
     case ConfirmKind::CloseApp:
         title = L"Quit with unsaved changes?";
         message = L"Scripts have changes that are not on disk yet. Save " + std::to_wstring(dirtyCount) +
-                  (dirtyCount == 1 ? L" script" : L" scripts") + L" before closing Aurion V1 Loader?";
+                  (dirtyCount == 1 ? L" script" : L" scripts") + L" before closing Runtime Loader?";
         break;
     default:
         return;
@@ -1697,9 +1697,9 @@ void App::RenderUpdateOverlay(Gfx& g) {
            ready ? L"Update ready" : L"Update available", 15.0f, Col::Text, 600, false, Align::Near, Align::Center);
 
     const std::wstring message = downloading
-        ? L"Downloading Aurion v" + ver + L" from GitHub. This will only take a moment."
-        : (ready ? L"Aurion v" + ver + L" has been downloaded. Install it now and Aurion will relaunch on the new version."
-                 : L"A newer version of Aurion (v" + ver + L") is available on GitHub. Download it now, or choose Later.");
+        ? L"Downloading Runtime v" + ver + L" from GitHub. This will only take a moment."
+        : (ready ? L"Runtime v" + ver + L" has been downloaded. Install it now and Runtime will relaunch on the new version."
+                 : L"A newer version of Runtime (v" + ver + L") is available on GitHub. Download it now, or choose Later.");
     {
         const float bodyW = dlgW - 46.0f;
         const float lineH = 19.0f;

@@ -784,11 +784,11 @@ inline int module::core::environment::c_http::http_get(lua_State* L)
     headers.insert({("Roblox-Session-Id"), session_id_json.dump()});
     headers.insert({("Roblox-Place-Id"), place_id});
     headers.insert({("Roblox-Game-Id"), game_id});
-    headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::IdentifyExecutorName});
 
 
     if (luarmorTarget)
     {
+        headers.insert({("Exploit-Identifier"), ("Seliware")});
         const std::string hwid = get_hwid();
         headers.insert({("Exploit-Guid"), hwid});
         headers.insert({("Fingerprint"), hwid});
@@ -960,12 +960,12 @@ inline int module::core::environment::c_http::request(lua_State* L)
         headers.insert({("Roblox-Place-Id"), place_id});
     if (!has_header(("Roblox-Game-Id")))
         headers.insert({("Roblox-Game-Id"), game_id});
-    if (!has_header(("Exploit-Identifier")))
-        headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::IdentifyExecutorName});
 
 
     if (luarmorTarget)
     {
+        if (!has_header(("Exploit-Identifier")))
+            headers.insert({("Exploit-Identifier"), ("Seliware")});
         const std::string hwid = get_hwid();
         if (!has_header(("Exploit-Guid")))
             headers.insert({("Exploit-Guid"), hwid});
@@ -1131,11 +1131,11 @@ inline int module::core::environment::c_http::http_post(lua_State* L)
     headers.insert({("Roblox-Session-Id"), session_id_json.dump()});
     headers.insert({("Roblox-Place-Id"), place_id});
     headers.insert({("Roblox-Game-Id"), game_id});
-    headers.insert({("Exploit-Identifier"), luarmorTarget ? ("Seliware") : ModuleInfo::IdentifyExecutorName});
 
 
     if (luarmorTarget)
     {
+        headers.insert({("Exploit-Identifier"), ("Seliware")});
         const std::string hwid = get_hwid();
         headers.insert({("Exploit-Guid"), hwid});
         headers.insert({("Fingerprint"), hwid});

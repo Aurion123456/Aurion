@@ -1,7 +1,7 @@
 ﻿#pragma once
 
 #include "globals.hpp"
-#include "aurion_mark.hpp"
+#include "runtime_mark.hpp"
 #include "roblox_icons.hpp"
 #include "solar_icons.hpp"
 
@@ -380,7 +380,7 @@ class c_ui
 
     static inline void* explorer_icon_atlas = nullptr;
 
-    static inline void* aurion_mark_atlas = nullptr;
+    static inline void* runtime_mark_atlas = nullptr;
 };
 
 inline std::unique_ptr<c_ui> ui = std::make_unique<c_ui>();

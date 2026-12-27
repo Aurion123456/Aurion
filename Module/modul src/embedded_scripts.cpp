@@ -8,14 +8,14 @@
 
 namespace
 {
-constexpr uint32_t kBlobCount = static_cast<uint32_t>(sizeof(AurionLuaBlobs::Blobs) / sizeof(AurionLuaBlobs::Blobs[0]));
+constexpr uint32_t kBlobCount = static_cast<uint32_t>(sizeof(LuaBlobs::Blobs) / sizeof(LuaBlobs::Blobs[0]));
 static_assert(kBlobCount == static_cast<uint32_t>(EmbeddedScripts::Id::Count) - 1,
               "embedded script enum and generated blob table diverged");
 
 uint64_t BaseSeed()
 {
     uint64_t state = 0xCBF29CE484222325ULL;
-    for (uint32_t part : AurionWatermark::Parts)
+    for (uint32_t part : BuildMark::Parts)
     {
         state ^= static_cast<uint64_t>(part);
         state *= 0x100000001B3ULL;
@@ -38,7 +38,7 @@ uint64_t BlobSeed(uint64_t base, uint32_t index, uint32_t size)
 
 std::string DecodeBlob(uint32_t index)
 {
-    const AurionLuaBlobs::Blob& blob = AurionLuaBlobs::Blobs[index];
+    const LuaBlobs::Blob& blob = LuaBlobs::Blobs[index];
     uint64_t state = BlobSeed(BaseSeed(), index, blob.size);
     std::string out(blob.size, '\0');
     for (uint32_t i = 0; i < blob.size; ++i)
@@ -62,7 +62,7 @@ const std::string& Get(Id id)
     const uint32_t raw = static_cast<uint32_t>(id);
     if (raw == 0 || raw > kBlobCount)
         return empty;
-    if (!BuildIdentity::IsIntact() || AurionWatermark::BrandId[0] == '\0')
+    if (!BuildIdentity::IsIntact() || BuildMark::BrandId[0] == BuildMark::kKey)
         return empty;
 
     static std::array<std::string, kBlobCount> cache;

@@ -1,5 +1,5 @@
 
-"""Deterministic local/CI smoke checks for Aurion.
+"""Deterministic local/CI smoke checks for Runtime.
 
 
 
@@ -23,7 +23,7 @@ Optional --live mode sends not/local_smoke.lua through the module's legacy
 
 port 7799 listener to a running Roblox instance and reads the JSON result from
 
-the Aurion workspace.
+the Runtime workspace.
 
 """
 
@@ -491,7 +491,7 @@ def static_checks() -> None:
 
         "Output viewer exports .log files",
 
-        "##log_export" in ui_text and "aurion_log_" in ui_text and "Log Files (*.log)" in ui_text,
+        "##log_export" in ui_text and "rt_log_" in ui_text and "Log Files (*.log)" in ui_text,
 
         "ui.cpp should export filtered output to a .log file",
 
@@ -543,9 +543,9 @@ def static_checks() -> None:
 
         and "table_details" in manifest_text
 
-        and "__aurion_api_meta" in manifest_text
+        and "__rt_api_meta" in manifest_text
 
-        and "__aurion_api_meta" in misc_text
+        and "__rt_api_meta" in misc_text
 
         and "signature" in misc_text
 
@@ -599,11 +599,11 @@ def static_checks() -> None:
 
         "build watermark generator and identity layer are wired",
 
-        "AurionWatermark" in generator_text
+        "BuildMark" in generator_text
 
         and "PartsChecksum" in generator_text
 
-        and "AURION_BUILD_SALT" in generator_text
+        and "BUILD_MARK_SALT" in generator_text
 
         and "build_watermark.generated.hpp" in read_text(ROOT / "not" / ".gitignore")
 
@@ -647,7 +647,7 @@ def static_checks() -> None:
 
     signature_text = read_text(SRC / "signature.cpp")
 
-    pubkey_text = read_text(SRC / "aurion_pubkey.hpp")
+    pubkey_text = read_text(SRC / "release_pubkey.hpp")
 
     sign_tool_text = read_text(ROOT / "not" / "sign_release.py")
 
@@ -661,7 +661,7 @@ def static_checks() -> None:
 
         "GroupChecksum" in generator_text
 
-        and "AurionWatermark::GroupChecksum" in read_text(SRC / "build_identity.hpp")
+        and "BuildMark::GroupChecksum" in read_text(SRC / "build_identity.hpp")
 
         and "Anchors::Entry" in entry_text
 
@@ -713,7 +713,7 @@ def static_checks() -> None:
 
         "embedded Lua scripts are build-time encrypted with watermark key",
 
-        "AurionLuaBlobs" in generator_text
+        "LuaBlobs" in generator_text
 
         and "encrypt_blob" in generator_text
 
@@ -725,7 +725,7 @@ def static_checks() -> None:
 
         and "BuildIdentity::IsIntact" in embed_scripts_text
 
-        and "AurionLuaBlobs::Blobs" in embed_scripts_text
+        and "LuaBlobs::Blobs" in embed_scripts_text
 
         and "EmbeddedScripts::Get" in manifest_text
 
@@ -759,15 +759,15 @@ def static_checks() -> None:
 
         "PE watermark section and public verifier are present",
 
-        'section(".aurion"' in pe_marker_text
+        "kModuleMarker" in pe_marker_text
 
         and "PeMarker::Touch" in entry_text
 
-        and "AURION_BUILD_ID_STR" in generator_text
+        and "BrandTag" in generator_text
 
-        and "kAurionSectionMarker" in pe_marker_text
+        and "MarkerData" in pe_marker_text
 
-        and "aurion_pubkey.hpp" in verify_tool_text
+        and "release_pubkey.hpp" in verify_tool_text
 
         and "--expect-build" in verify_tool_text
 
@@ -779,7 +779,7 @@ def static_checks() -> None:
 
         and "id-token: write" in workflow_text,
 
-        "binary should carry .aurion marker section and attestation step",
+        "binary marker and release attestation step",
 
     )
 
@@ -929,7 +929,7 @@ def protocol_roundtrip() -> None:
 
         return
 
-    spec = importlib.util.spec_from_file_location("aurion_send_script", send_script_path)
+    spec = importlib.util.spec_from_file_location("runtime_send_script", send_script_path)
 
     module = importlib.util.module_from_spec(spec)
 
@@ -941,7 +941,7 @@ def protocol_roundtrip() -> None:
 
     token = bytes(range(32))
 
-    payload = b"print('aurion-smoke')"
+    payload = b"print('runtime-smoke')"
 
     server = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
@@ -1025,7 +1025,7 @@ def find_workspace_candidates() -> list[Path]:
 
     candidates: list[Path] = []
 
-    override = os.environ.get("AURION_WORKSPACE", "").strip()
+    override = os.environ.get("RUNTIME_WORKSPACE", "").strip()
 
     if override:
 
@@ -1035,7 +1035,7 @@ def find_workspace_candidates() -> list[Path]:
 
     if local:
 
-        candidates.append(Path(local) / "Roblox" / "Versions" / "Aurion" / "Workspace")
+        candidates.append(Path(local) / "Roblox" / "Versions" / "Runtime" / "Workspace")
 
     try:
 
@@ -1070,7 +1070,7 @@ def find_workspace_candidates() -> list[Path]:
 
             roblox_dir = Path(exe).parent
 
-            candidates.append(roblox_dir.parent / "Aurion" / "Workspace")
+            candidates.append(roblox_dir.parent / "Runtime" / "Workspace")
 
     except (OSError, subprocess.SubprocessError):
 
@@ -1100,7 +1100,7 @@ def live_smoke(timeout: float) -> int:
 
     send_script_path = ROOT / "not" / "send_script.py"
 
-    spec = importlib.util.spec_from_file_location("aurion_send_script", send_script_path)
+    spec = importlib.util.spec_from_file_location("runtime_send_script", send_script_path)
 
     module = importlib.util.module_from_spec(spec)
 
@@ -1114,7 +1114,7 @@ def live_smoke(timeout: float) -> int:
 
     for workspace in workspaces:
 
-        result_path = workspace / "aurion_smoke_result.json"
+        result_path = workspace / "runtime_smoke_result.json"
 
         try:
 
@@ -1148,7 +1148,7 @@ def live_smoke(timeout: float) -> int:
 
         for workspace in workspaces:
 
-            candidate = workspace / "aurion_smoke_result.json"
+            candidate = workspace / "runtime_smoke_result.json"
 
             if candidate.is_file():
 
@@ -1168,7 +1168,7 @@ def live_smoke(timeout: float) -> int:
 
         checked = ", ".join(str(w) for w in workspaces) or "(no workspace candidates)"
 
-        print(f"timed out waiting for aurion_smoke_result.json; checked: {checked}", file=sys.stderr)
+        print(f"timed out waiting for runtime_smoke_result.json; checked: {checked}", file=sys.stderr)
 
         return 1
 
@@ -1186,7 +1186,7 @@ def live_smoke(timeout: float) -> int:
 
 def main() -> int:
 
-    parser = argparse.ArgumentParser(description="Aurion deterministic smoke checks")
+    parser = argparse.ArgumentParser(description="Runtime deterministic smoke checks")
 
     parser.add_argument("--live", action="store_true", help="send not/local_smoke.lua to a running instance")
 

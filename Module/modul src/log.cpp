@@ -86,7 +86,7 @@ LogFileState MakeState()
         if (len > 0 && len < MAX_PATH - 32)
         {
             char dirPath[MAX_PATH]{};
-            snprintf(dirPath, MAX_PATH, "%s\\Aurion", localAppData);
+            snprintf(dirPath, MAX_PATH, "%s\\Runtime", localAppData);
             CreateDirectoryA(dirPath, nullptr);
             snprintf(state.path, MAX_PATH, "%s\\Logs.log", dirPath);
             snprintf(state.prevPath, MAX_PATH, "%s\\Logs.prev.log", dirPath);

@@ -1202,7 +1202,7 @@ void request_localplayer_profile()
                     "if not ok or not plr then return nil end\n"
                     "return plr.UserId, plr.Name, plr.DisplayName\n";
                 lua_pushstring(L, kSrc);
-                lua_pushstring(L, "aurion_localplayer_profile");
+                lua_pushstring(L, "rt_localplayer_profile");
                 if (lua_pcall(L, 2, 1, 0) == LUA_OK && lua_isfunction(L, -1))
                 {
                     if (lua_pcall(L, 0, 3, 0) == LUA_OK && lua_isnumber(L, -3))
@@ -1309,7 +1309,7 @@ void module::core::graphics::ui::c_ui::initialize()
     blaze::load();
     apply_blaze_style();
     if (!load_editor_tabs_from_disk())
-        add_tab("Untitled tab", "print(\"Aurion ready\")");
+        add_tab("Untitled tab", "print(\"ready\")");
 }
 
 
@@ -5618,7 +5618,7 @@ void tool_apply_highlight(lua_State* L, int inst_idx)
         "local inst = ...\n"
         "local ok, hl = pcall(function()\n"
         "    local h = Instance.new('Highlight')\n"
-        "    h.Name = 'AurionSelection'\n"
+        "    h.Name = 'RtSelection'\n"
         "    h.Adornee = inst\n"
         "    h.FillColor = Color3.fromRGB(85, 150, 255)\n"
         "    h.FillTransparency = 0.72\n"
@@ -5637,7 +5637,7 @@ void tool_apply_highlight(lua_State* L, int inst_idx)
         return;
     }
     lua_pushlstring(L, kHighlightScript, strlen(kHighlightScript));
-    lua_pushstring(L, "aurion_highlight");
+    lua_pushstring(L, "rt_highlight");
     if (lua_pcall(L, 2, 1, 0) != LUA_OK || !lua_isfunction(L, -1))
     {
         lua_settop(L, top);
@@ -5672,7 +5672,7 @@ bool tool_load_script(lua_State* L, int script_id, const char* body)
         return false;
     }
     lua_pushlstring(L, source.data(), source.size());
-    lua_pushstring(L, "aurion_tool");
+    lua_pushstring(L, "rt_tool");
     if (lua_pcall(L, 2, 1, 0) != LUA_OK)
     {
         lua_settop(L, top);
@@ -5997,7 +5997,7 @@ void explorer_launch_decompile_thread(std::string bytecode, std::string script_n
             if (status == 200)
             {
                 char header[512];
-                snprintf(header, sizeof(header), "-- Decompiled by Aurion in %.1fs\n-- Source: %s\n\n", elapsed,
+                snprintf(header, sizeof(header), "-- Decompiled in %.1fs\n-- Source: %s\n\n", elapsed,
                          script_name.c_str());
                 result.source = std::string(header) + source;
             }
@@ -6702,7 +6702,7 @@ void external_tool_select_path(const std::vector<std::string>& parts, const std:
             if (lua_isfunction(L, -1))
             {
                 lua_pushlstring(L, src.data(), src.size());
-                lua_pushstring(L, "aurion_external_select");
+                lua_pushstring(L, "rt_external_select");
                 if (lua_pcall(L, 2, 1, 0) == LUA_OK && lua_isfunction(L, -1))
                 {
                     if (lua_pcall(L, 0, 1, 0) == LUA_OK && lua_type(L, -1) == LUA_TUSERDATA)
@@ -6793,7 +6793,7 @@ bool module::core::graphics::ui::c_ui::floating_window_focused()
     if (!ctx || !ctx->NavWindow || !ctx->NavWindow->Name)
         return false;
     const char* name = ctx->NavWindow->Name;
-    return std::strstr(name, "###aurion_property_") != nullptr || std::strstr(name, "###aurion_script_") != nullptr;
+    return std::strstr(name, "###rt_property_") != nullptr || std::strstr(name, "###rt_script_") != nullptr;
 }
 
 void module::core::graphics::ui::c_ui::draw()
@@ -7021,7 +7021,7 @@ void module::core::graphics::ui::c_ui::draw()
         PushStyleColor(ImGuiCol_Border, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
         PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
 
-        if (Begin("##aurion_root", nullptr,
+        if (Begin("##rt_root", nullptr,
                   ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
                       ImGuiWindowFlags_NoBackground | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_NoDocking |
                       ImGuiWindowFlags_NoBringToFrontOnFocus))
@@ -7179,16 +7179,16 @@ void module::core::graphics::ui::c_ui::draw()
                     drag_window();
                 const float mark_sz = 30.0f * scale;
                 const float brand_cy = s_org.y + 34.0f * scale;
-                draw_solar_icon(sdl, ICON_AURION_MARK, ImVec2(s_org.x + 18.0f * scale + mark_sz * 0.5f, brand_cy),
+                draw_solar_icon(sdl, ICON_RUNTIME_MARK, ImVec2(s_org.x + 18.0f * scale + mark_sz * 0.5f, brand_cy),
                                 mark_sz, kAccent);
                 {
                     ImFont* bf = blaze_brand_font();
                     const float bw_sz = 18.5f * scale;
-                    const float bw_h = bf->CalcTextSizeA(bw_sz, FLT_MAX, 0.0f, "AURION").y;
+                    const float bw_h = bf->CalcTextSizeA(bw_sz, FLT_MAX, 0.0f, "RUNTIME").y;
                     blaze_text_tracked(
                         sdl, bf, bw_sz,
                         ImVec2(s_org.x + 18.0f * scale + mark_sz + 10.0f * scale, brand_cy - bw_h * 0.5f), kTextPrimary,
-                        "AURION", 2.0f * scale);
+                        "RUNTIME", 2.0f * scale);
                 }
 
                 static const char* const kNavLabels[6] = {"Editor",   "Console",    "Scripts",
@@ -7480,7 +7480,7 @@ void module::core::graphics::ui::c_ui::draw()
                         SYSTEMTIME st{};
                         GetLocalTime(&st);
                         char name[64]{};
-                        snprintf(name, sizeof(name), "aurion_log_%04u%02u%02u_%02u%02u%02u.log", st.wYear, st.wMonth,
+                        snprintf(name, sizeof(name), "rt_log_%04u%02u%02u_%02u%02u%02u.log", st.wYear, st.wMonth,
                                  st.wDay, st.wHour, st.wMinute, st.wSecond);
                         launch_save_file_dialog(name, std::move(out), SaveFileKind::Log);
                     }
@@ -7762,7 +7762,7 @@ void module::core::graphics::ui::c_ui::draw()
                     }
                     SetCursorScreenPos(ImVec2(x_folder, ib_y));
                     if (blaze_icon_btn("##hdr_settings_folder", ICON_FOLDER_OPEN, scale, false,
-                                       "Open Aurion data folder"))
+                                       "Open data folder"))
                     {
                         if (!Shared::workspace_folder.empty())
                         {
@@ -8024,7 +8024,7 @@ void module::core::graphics::ui::c_ui::draw()
                                             }
                                             else if (entry.kind == "system")
                                             {
-                                                tag = "AURION";
+                                                tag = "RUNTIME";
                                                 tag_col = kTextMuted;
                                             }
                                             const ImVec2 msz =
@@ -8474,7 +8474,7 @@ void module::core::graphics::ui::c_ui::draw()
                                             c_graphics::capturing_toggle_key.load(std::memory_order_acquire);
                                         row_text("Toggle keybind",
                                                  listening ? "Press any key to bind (Esc to cancel)"
-                                                           : "Primary key to show/hide Aurion overlay",
+                                                           : "Primary key to show/hide overlay",
                                                  ry);
                                         const std::string toggle_key_name =
                                             c_graphics::get_toggle_key_name(c_graphics::get_toggle_key());
@@ -9139,7 +9139,7 @@ void module::core::graphics::ui::c_ui::draw()
                                         ry += row_h;
                                         if (toggle_row(
                                                 "##si_progress_window", "Progress window",
-                                                "Show the floating AURION SAVE INSTANCE window with cancel button",
+                                                "Show the floating SAVE INSTANCE window with cancel button",
                                                 &si_cfg.showProgressWindow, ry, true))
                                             si_flush_save();
                                         y = top + card_h + 8.0f * scale;
@@ -9318,7 +9318,7 @@ void module::core::graphics::ui::c_ui::draw()
                             {
 
                                 section_label("EMULATOR");
-                                const aurion::emu_api::Api* emu_api = EmuBridge::Api();
+                                const runtime::emu_api::Api* emu_api = EmuBridge::Api();
                                 if (emu_api)
                                 {
                                     static char emu_status[4096] = {};
@@ -9370,7 +9370,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                                     for (uint32_t i = 0; i < emu_api->flag_count; ++i)
                                     {
-                                        const aurion::emu_api::FlagInfo& flag = emu_api->flags[i];
+                                        const runtime::emu_api::FlagInfo& flag = emu_api->flags[i];
                                         if (!flag.name)
                                             continue;
                                         PushID(flag.name);
@@ -9385,7 +9385,7 @@ void module::core::graphics::ui::c_ui::draw()
 
                                         const float ty = ry + (flag_h - GetFontSize()) * 0.5f;
                                         sdl->AddText(ImVec2(x + card_pad, ty), kTextPrimary, flag.name);
-                                        if (flag.effect == aurion::emu_api::Effect::NextAttach)
+                                        if (flag.effect == runtime::emu_api::Effect::NextAttach)
                                         {
                                             const float name_w = CalcTextSize(flag.name).x;
                                             sdl->AddText(
@@ -9668,18 +9668,18 @@ void module::core::graphics::ui::c_ui::draw()
                                 const float card_h = 232.0f * scale;
                                 card(card_h);
                                 const ImVec2 logo_c(x + 40.0f * scale, top + 42.0f * scale);
-                                if (c_ui::aurion_mark_atlas)
+                                if (c_ui::runtime_mark_atlas)
                                 {
                                     const float mw = 40.0f * scale;
-                                    const float mh = mw * static_cast<float>(aurion_mark_height) /
-                                                     static_cast<float>(aurion_mark_width);
-                                    sdl->AddImage(reinterpret_cast<ImTextureID>(c_ui::aurion_mark_atlas),
+                                    const float mh = mw * static_cast<float>(runtime_mark_height) /
+                                                     static_cast<float>(runtime_mark_width);
+                                    sdl->AddImage(reinterpret_cast<ImTextureID>(c_ui::runtime_mark_atlas),
                                                   ImVec2(logo_c.x - mw * 0.5f, logo_c.y - mh * 0.5f),
                                                   ImVec2(logo_c.x + mw * 0.5f, logo_c.y + mh * 0.5f));
                                 }
                                 else
                                 {
-                                    draw_solar_icon(sdl, ICON_AURION_MARK, logo_c, 38.0f * scale, kTextPrimary);
+                                    draw_solar_icon(sdl, ICON_RUNTIME_MARK, logo_c, 38.0f * scale, kTextPrimary);
                                 }
                                 sdl->AddText(ImVec2(x + 64.0f * scale, top + 22.0f * scale), kTextPrimary,
                                              ModuleInfo::ExecutorName);
@@ -9702,7 +9702,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     ry += 32.0f * scale;
                                 }
                                 sdl->AddText(ImVec2(x + card_pad, top + card_h - 30.0f * scale), kTextSecondary,
-                                             "Built for the Roblox client by the Aurion project.");
+                                             "Built for the Roblox client.");
                                 y = top + card_h + 8.0f * scale;
                             }
 
@@ -11931,7 +11931,7 @@ void module::core::graphics::ui::c_ui::draw()
             PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.031f, 0.031f, 0.031f, 0.99f));
             PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.20f, 0.23f, 1.0f));
             bool open = win.open;
-            const std::string window_title = "###aurion_property_" + std::to_string(win.id);
+            const std::string window_title = "###rt_property_" + std::to_string(win.id);
             const bool visible =
                 Begin(window_title.c_str(), nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |
@@ -12277,7 +12277,7 @@ void module::core::graphics::ui::c_ui::draw()
             PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.043f, 0.043f, 0.051f, 0.99f));
             PushStyleColor(ImGuiCol_Border, ImVec4(0.20f, 0.20f, 0.23f, 1.0f));
             bool open = win.open;
-            const std::string window_title = "###aurion_script_" + std::to_string(win.id);
+            const std::string window_title = "###rt_script_" + std::to_string(win.id);
             const bool visible =
                 Begin(window_title.c_str(), nullptr,
                       ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoDocking |

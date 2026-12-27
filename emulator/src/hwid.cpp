@@ -156,7 +156,7 @@ bool profile_seed_path(wchar_t (&out)[MAX_PATH]) {
     wchar_t local[MAX_PATH]{};
     DWORD n = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
     if (n == 0 || n >= std::size(local)) return false;
-    const std::wstring dir = std::wstring(local, n) + L"\\Aurion";
+    const std::wstring dir = std::wstring(local, n) + L"\\Runtime";
     CreateDirectoryW(dir.c_str(), nullptr);
     const std::wstring full = dir + L"\\" + PROFILE_SEED_FILE;
     if (full.size() >= std::size(out)) return false;
@@ -377,7 +377,7 @@ bool stable_seed(uint32_t& out) {
     uint8_t guid[514]{};
     size_t guid_len = 0;
     if (!read_machine_guid(guid, guid_len)) return false;
-    static constexpr uint8_t tag[] = "emu-4080-hwid-v1";
+    static constexpr uint8_t tag[] = "rt-hwid-v1";
     out = derive_seed(tag, sizeof(tag) - 1, guid, guid_len);
     return true;
 }
@@ -389,8 +389,8 @@ bool rotating_seed(uint32_t& out) {
     uint64_t pid = GetCurrentProcessId();
     uint64_t mix = tick ^ (pid << 32);
 
-    static constexpr uint8_t tag1[] = "emu-4080-hwid-rotate-v1";
-    static constexpr uint8_t tag2[] = "emu-4080-hwid-clock-v1";
+    static constexpr uint8_t tag1[] = "rt-hwid-rotate-v1";
+    static constexpr uint8_t tag2[] = "rt-hwid-clock-v1";
     uint32_t clock = derive_seed(tag1, sizeof(tag1) - 1, reinterpret_cast<const uint8_t*>(&random), 4) ^
                      derive_seed(tag2, sizeof(tag2) - 1, reinterpret_cast<const uint8_t*>(&mix), 8);
     if (st < 0 || clock == 0) return false;
@@ -514,7 +514,7 @@ UINT WINAPI hook_firmware(DWORD provider, DWORD id, PVOID buf, DWORD len) {
     void* real = state::firmware();
     if (!real) return 0;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_FIRMWARE, provider, id, 0);
+                RT_RETURN_ADDRESS(), SRC_FIRMWARE, provider, id, 0);
     UINT got = reinterpret_cast<FirmwareFn>(real)(provider, id, buf, len);
     if (config::rand_hwid() && provider == 0x52534D42u && buf && got != 0 && got <= len) {
         smbios_impl(static_cast<uint8_t*>(buf), got, state::seed());
@@ -528,7 +528,7 @@ ULONG WINAPI hook_adapters(ULONG family, ULONG flags, PVOID reserved, PIP_ADAPTE
     ULONG st = real ? reinterpret_cast<AdaptersFn>(real)(family, flags, reserved, buf, size)
                     : static_cast<ULONG>(ERROR_INVALID_FUNCTION);
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_ADAPTERS, family, flags, 0);
+                RT_RETURN_ADDRESS(), SRC_ADAPTERS, family, flags, 0);
     if (!config::rand_hwid() || st != 0 || !buf || !size || cap == 0) return st;
 
     uintptr_t lo = reinterpret_cast<uintptr_t>(buf);
@@ -624,7 +624,7 @@ BOOL WINAPI hook_vol_info(LPCWSTR root, LPWSTR vol_name, DWORD vol_len, LPDWORD 
         *serial = volume_serial_key(state::seed(), root);
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_VOLUME, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
+                RT_RETURN_ADDRESS(), SRC_VOLUME, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
     return ok;
 }
 
@@ -642,7 +642,7 @@ BOOL WINAPI hook_vol_info_a(LPCSTR root, LPSTR vol_name, DWORD vol_len, LPDWORD 
         *serial = volume_serial_key(state::seed(), wide);
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_VOLUME, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
+                RT_RETURN_ADDRESS(), SRC_VOLUME, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
     return ok;
 }
 
@@ -659,7 +659,7 @@ BOOL WINAPI hook_vol_info_handle(HANDLE file, LPWSTR vol_name, DWORD vol_len, LP
         }
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_VOLUME, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
+                RT_RETURN_ADDRESS(), SRC_VOLUME, static_cast<uint64_t>(ok), serial ? *serial : 0, 0);
     return ok;
 }
 
@@ -686,7 +686,7 @@ BOOL WINAPI hook_device_io(HANDLE device, DWORD code, LPVOID input, DWORD input_
         }
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_DEVICE, code, static_cast<uint64_t>(ok), bytes);
+                RT_RETURN_ADDRESS(), SRC_DEVICE, code, static_cast<uint64_t>(ok), bytes);
     return ok;
 }
 
@@ -708,7 +708,7 @@ BOOL WINAPI hook_comp_name(LPWSTR buf, LPDWORD size) {
     buf[15] = L'\0';
     *size = 15;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_NAME, static_cast<uint64_t>(ok), *size, 0);
+                RT_RETURN_ADDRESS(), SRC_NAME, static_cast<uint64_t>(ok), *size, 0);
     return TRUE;
 }
 
@@ -728,7 +728,7 @@ BOOL WINAPI hook_comp_name_a(LPSTR buf, LPDWORD size) {
     std::memcpy(buf, name, 16);
     *size = 15;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_NAME, static_cast<uint64_t>(ok), *size, 0);
+                RT_RETURN_ADDRESS(), SRC_NAME, static_cast<uint64_t>(ok), *size, 0);
     return TRUE;
 }
 
@@ -884,7 +884,7 @@ BOOL WINAPI hook_setup_instance_id(PVOID dev_info, PVOID dev_data, PWSTR id, DWO
         spoof_instance_suffix_w(id, std::min<size_t>(buf_len, 1024));
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(ok), buf_len, 0);
+                RT_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(ok), buf_len, 0);
     return ok;
 }
 
@@ -896,7 +896,7 @@ BOOL WINAPI hook_setup_instance_id_a(PVOID dev_info, PVOID dev_data, PSTR id, DW
         spoof_instance_suffix_a(id, std::min<size_t>(buf_len, 1024));
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(ok), buf_len, 0);
+                RT_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(ok), buf_len, 0);
     return ok;
 }
 
@@ -908,7 +908,7 @@ ULONG WINAPI hook_cm_dev_id_a(DWORD dev, PSTR buf, ULONG len, ULONG flags) {
         spoof_instance_suffix_a(buf, std::min<size_t>(len, 1024));
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(st), len, 0);
+                RT_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(st), len, 0);
     return st;
 }
 
@@ -920,7 +920,7 @@ ULONG WINAPI hook_cm_dev_id_w(DWORD dev, PWSTR buf, ULONG len, ULONG flags) {
         spoof_instance_suffix_w(buf, std::min<size_t>(len, 1024));
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(st), len, 0);
+                RT_RETURN_ADDRESS(), SRC_SETUP, static_cast<uint64_t>(st), len, 0);
     return st;
 }
 
@@ -1163,7 +1163,7 @@ BOOL WINAPI hook_enum_disp_dev_w(LPCWSTR device, DWORD num, PDISPLAY_DEVICEW inf
         }
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_GPU, num, device ? hash_wide(device) : 0, 0);
+                RT_RETURN_ADDRESS(), SRC_GPU, num, device ? hash_wide(device) : 0, 0);
     return ok;
 }
 
@@ -1185,7 +1185,7 @@ BOOL WINAPI hook_enum_disp_dev_a(LPCSTR device, DWORD num, PDISPLAY_DEVICEA info
         wide_to_ansi_field(dk, 128, info->DeviceKey, 128);
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HwidRead, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), SRC_GPU, num, 0, 0);
+                RT_RETURN_ADDRESS(), SRC_GPU, num, 0, 0);
     return ok;
 }
 
@@ -1491,298 +1491,59 @@ HRESULT WINAPI hook_create_dxgi2(UINT flags, const void* riid, void** factory) {
 
 
 
-constexpr size_t REG_HANDLE_SLOTS = 64;
-std::atomic<uintptr_t> g_software_handles[REG_HANDLE_SLOTS]{};
-std::atomic<uint32_t> g_handle_cursor{0};
-
-bool path_eq_a(const char* c, size_t len, const char* want) {
-    size_t wlen = std::strlen(want);
-    return len == wlen && std::memcmp(c, want, wlen) == 0;
-}
-
-bool path_under_a(const char* c, size_t len, const char* prefix) {
-    size_t plen = std::strlen(prefix);
-    if (len < plen || std::memcmp(c, prefix, plen) != 0) return false;
-    return len == plen || c[plen] == '\\';
-}
-
-bool path_eq_w(const wchar_t* c, size_t len, const char* want) {
-    size_t wlen = std::strlen(want);
-    if (len != wlen) return false;
-    for (size_t i = 0; i < len; ++i) {
-        if (c[i] != static_cast<wchar_t>(want[i])) return false;
-    }
-    return true;
-}
-
-bool path_under_w(const wchar_t* c, size_t len, const char* prefix) {
-    size_t plen = std::strlen(prefix);
-    if (len < plen) return false;
-    for (size_t i = 0; i < plen; ++i) {
-        if (c[i] != static_cast<wchar_t>(prefix[i])) return false;
-    }
-    return len == plen || c[plen] == L'\\';
-}
-
-void canon_path_a(const char* s, char* out, size_t cap, size_t& out_len) {
-    out_len = 0;
-    if (!out || cap == 0) return;
-    out[0] = 0;
-    if (!s) return;
-    while (*s == '\\' || *s == '/') ++s;
-    bool sep = false;
-    for (; *s && out_len + 1 < cap; ++s) {
-        char c = *s;
-        if (c == '\\' || c == '/') {
-            if (sep) continue;
-            c = '\\';
-            sep = true;
-        } else {
-            sep = false;
-            if (c >= 'A' && c <= 'Z') c = static_cast<char>(c + 32);
-        }
-        out[out_len++] = c;
-    }
-    while (out_len > 0 && out[out_len - 1] == '\\') --out_len;
-    out[out_len] = 0;
-}
-
-void canon_path_w(const wchar_t* s, wchar_t* out, size_t cap, size_t& out_len) {
-    out_len = 0;
-    if (!out || cap == 0) return;
-    out[0] = 0;
-    if (!s) return;
-    while (*s == L'\\' || *s == L'/') ++s;
-    bool sep = false;
-    for (; *s && out_len + 1 < cap; ++s) {
-        wchar_t c = *s;
-        if (c == L'\\' || c == L'/') {
-            if (sep) continue;
-            c = L'\\';
-            sep = true;
-        } else {
-            sep = false;
-            if (c >= L'A' && c <= L'Z') c = static_cast<wchar_t>(c + 32);
-        }
-        out[out_len++] = c;
-    }
-    while (out_len > 0 && out[out_len - 1] == L'\\') --out_len;
-    out[out_len] = 0;
-}
-
-void track_software_key(HKEY key) {
-    if (!key) return;
-    uintptr_t v = reinterpret_cast<uintptr_t>(key);
-    for (auto& slot : g_software_handles) {
-        if (slot.load(std::memory_order_acquire) == v) return;
-    }
-    uint32_t n = g_handle_cursor.fetch_add(1, std::memory_order_relaxed);
-    g_software_handles[n % REG_HANDLE_SLOTS].store(v, std::memory_order_release);
-}
-
-void untrack_software_key(HKEY key) {
-    uintptr_t v = reinterpret_cast<uintptr_t>(key);
-    for (auto& slot : g_software_handles) {
-        if (slot.load(std::memory_order_acquire) == v) {
-            slot.store(0, std::memory_order_release);
-        }
-    }
-}
-
-bool is_tracked_software_key(HKEY key) {
-    if (!key) return false;
-    uintptr_t v = reinterpret_cast<uintptr_t>(key);
-    for (const auto& slot : g_software_handles) {
-        if (slot.load(std::memory_order_acquire) == v) return true;
-    }
-    return false;
-}
-
-bool reg_target_hidden_a(HKEY key, const char* sub) {
-    if (!config::stealth() || reinterpret_cast<uintptr_t>(sub) <= 0xFFFF) return false;
-    char c[260]{};
-    size_t n = 0;
-    canon_path_a(sub, c, sizeof(c), n);
-    if (n == 0) return false;
-    if (key == HKEY_CURRENT_USER && path_under_a(c, n, "software\\emu4080")) return true;
-    if (is_tracked_software_key(key) && path_under_a(c, n, "emu4080")) return true;
-    return false;
-}
-
-bool reg_target_hidden_w(HKEY key, const wchar_t* sub) {
-    if (!config::stealth() || reinterpret_cast<uintptr_t>(sub) <= 0xFFFF) return false;
-    wchar_t c[260]{};
-    size_t n = 0;
-    canon_path_w(sub, c, sizeof(c) / sizeof(c[0]), n);
-    if (n == 0) return false;
-    if (key == HKEY_CURRENT_USER && path_under_w(c, n, "software\\emu4080")) return true;
-    if (is_tracked_software_key(key) && path_under_w(c, n, "emu4080")) return true;
-    return false;
-}
-
-bool reg_is_software_a(HKEY key, const char* sub) {
-    if (key != HKEY_CURRENT_USER || reinterpret_cast<uintptr_t>(sub) <= 0xFFFF) return false;
-    char c[260]{};
-    size_t n = 0;
-    canon_path_a(sub, c, sizeof(c), n);
-    return path_eq_a(c, n, "software");
-}
-
-bool reg_is_software_w(HKEY key, const wchar_t* sub) {
-    if (key != HKEY_CURRENT_USER || reinterpret_cast<uintptr_t>(sub) <= 0xFFFF) return false;
-    wchar_t c[260]{};
-    size_t n = 0;
-    canon_path_w(sub, c, sizeof(c) / sizeof(c[0]), n);
-    return path_eq_w(c, n, "software");
-}
-
-bool emu_child_exists(HKEY key) {
-    for (DWORD i = 0; i < 512; ++i) {
-        wchar_t name[256]{};
-        DWORD len = static_cast<DWORD>(sizeof(name) / sizeof(name[0]));
-        if (RegEnumKeyExW(key, i, name, &len, nullptr, nullptr, nullptr, nullptr) != ERROR_SUCCESS) return false;
-        wchar_t c[256]{};
-        size_t n = 0;
-        canon_path_w(name, c, sizeof(c) / sizeof(c[0]), n);
-        if (path_eq_w(c, n, "emu4080")) return true;
-    }
-    return false;
-}
-
 LSTATUS WINAPI hook_reg_open_a(HKEY key, LPCSTR sub, DWORD opts, REGSAM sam, PHKEY out) {
-    if (reg_target_hidden_a(key, sub)) {
-        if (out) *out = nullptr;
-        SetLastError(ERROR_FILE_NOT_FOUND);
-        return ERROR_FILE_NOT_FOUND;
-    }
     auto fn = reinterpret_cast<RegOpenExAFn>(g_reg_open_a.load(std::memory_order_acquire));
-    LSTATUS st = fn ? fn(key, sub, opts, sam, out) : ERROR_INVALID_FUNCTION;
-    if (st == ERROR_SUCCESS && out && config::stealth() && reg_is_software_a(key, sub)) {
-        track_software_key(*out);
-    }
-    return st;
+    return fn ? fn(key, sub, opts, sam, out) : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_open_w(HKEY key, LPCWSTR sub, DWORD opts, REGSAM sam, PHKEY out) {
-    if (reg_target_hidden_w(key, sub)) {
-        if (out) *out = nullptr;
-        SetLastError(ERROR_FILE_NOT_FOUND);
-        return ERROR_FILE_NOT_FOUND;
-    }
     auto fn = reinterpret_cast<RegOpenExWFn>(g_reg_open_w.load(std::memory_order_acquire));
-    LSTATUS st = fn ? fn(key, sub, opts, sam, out) : ERROR_INVALID_FUNCTION;
-    if (st == ERROR_SUCCESS && out && config::stealth() && reg_is_software_w(key, sub)) {
-        track_software_key(*out);
-    }
-    return st;
+    return fn ? fn(key, sub, opts, sam, out) : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_create_a(HKEY key, LPCSTR sub, LPDWORD reserved, LPSTR cls, DWORD opts, REGSAM sam,
                                  LPSECURITY_ATTRIBUTES sa, PHKEY out, LPDWORD disp) {
-    if (reg_target_hidden_a(key, sub)) {
-        if (out) *out = nullptr;
-        SetLastError(ERROR_ACCESS_DENIED);
-        return ERROR_ACCESS_DENIED;
-    }
     auto fn = reinterpret_cast<RegCreateExAFn>(g_reg_create_a.load(std::memory_order_acquire));
-    LSTATUS st = fn ? fn(key, sub, reserved, cls, opts, sam, sa, out, disp) : ERROR_INVALID_FUNCTION;
-    if (st == ERROR_SUCCESS && out && config::stealth() && reg_is_software_a(key, sub)) {
-        track_software_key(*out);
-    }
-    return st;
+    return fn ? fn(key, sub, reserved, cls, opts, sam, sa, out, disp) : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_create_w(HKEY key, LPCWSTR sub, LPDWORD reserved, LPWSTR cls, DWORD opts, REGSAM sam,
                                  LPSECURITY_ATTRIBUTES sa, PHKEY out, LPDWORD disp) {
-    if (reg_target_hidden_w(key, sub)) {
-        if (out) *out = nullptr;
-        SetLastError(ERROR_ACCESS_DENIED);
-        return ERROR_ACCESS_DENIED;
-    }
     auto fn = reinterpret_cast<RegCreateExWFn>(g_reg_create_w.load(std::memory_order_acquire));
-    LSTATUS st = fn ? fn(key, sub, reserved, cls, opts, sam, sa, out, disp) : ERROR_INVALID_FUNCTION;
-    if (st == ERROR_SUCCESS && out && config::stealth() && reg_is_software_w(key, sub)) {
-        track_software_key(*out);
-    }
-    return st;
+    return fn ? fn(key, sub, reserved, cls, opts, sam, sa, out, disp) : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_enum_a(HKEY key, DWORD idx, LPSTR name, LPDWORD name_len, LPDWORD reserved, LPSTR cls,
                                LPDWORD cls_len, PFILETIME ft) {
     auto fn = reinterpret_cast<RegEnumKeyExAFn>(g_reg_enumkey_a.load(std::memory_order_acquire));
-    if (!fn) return ERROR_INVALID_FUNCTION;
-    if (!config::stealth() || !is_tracked_software_key(key)) return fn(key, idx, name, name_len, reserved, cls, cls_len, ft);
-    DWORD physical = 0;
-    DWORD logical = 0;
-    for (int guard = 0; guard < 4096; ++guard, ++physical) {
-        char tmp[256]{};
-        DWORD tlen = static_cast<DWORD>(sizeof(tmp));
-        LSTATUS st = fn(key, physical, tmp, &tlen, nullptr, nullptr, nullptr, nullptr);
-        if (st == ERROR_MORE_DATA) continue;
-        if (st != ERROR_SUCCESS) return st;
-        char c[256]{};
-        size_t n = 0;
-        canon_path_a(tmp, c, sizeof(c), n);
-        if (path_eq_a(c, n, "emu4080")) continue;
-        if (logical == idx) return fn(key, physical, name, name_len, reserved, cls, cls_len, ft);
-        ++logical;
-    }
-    return ERROR_NO_MORE_ITEMS;
+    return fn ? fn(key, idx, name, name_len, reserved, cls, cls_len, ft) : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_enum_w(HKEY key, DWORD idx, LPWSTR name, LPDWORD name_len, LPDWORD reserved, LPWSTR cls,
                                LPDWORD cls_len, PFILETIME ft) {
     auto fn = reinterpret_cast<RegEnumKeyExWFn>(g_reg_enumkey_w.load(std::memory_order_acquire));
-    if (!fn) return ERROR_INVALID_FUNCTION;
-    if (!config::stealth() || !is_tracked_software_key(key)) return fn(key, idx, name, name_len, reserved, cls, cls_len, ft);
-    DWORD physical = 0;
-    DWORD logical = 0;
-    for (int guard = 0; guard < 4096; ++guard, ++physical) {
-        wchar_t tmp[256]{};
-        DWORD tlen = static_cast<DWORD>(sizeof(tmp) / sizeof(tmp[0]));
-        LSTATUS st = fn(key, physical, tmp, &tlen, nullptr, nullptr, nullptr, nullptr);
-        if (st == ERROR_MORE_DATA) continue;
-        if (st != ERROR_SUCCESS) return st;
-        wchar_t c[256]{};
-        size_t n = 0;
-        canon_path_w(tmp, c, sizeof(c) / sizeof(c[0]), n);
-        if (path_eq_w(c, n, "emu4080")) continue;
-        if (logical == idx) return fn(key, physical, name, name_len, reserved, cls, cls_len, ft);
-        ++logical;
-    }
-    return ERROR_NO_MORE_ITEMS;
+    return fn ? fn(key, idx, name, name_len, reserved, cls, cls_len, ft) : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_qinfo_a(HKEY key, LPSTR cls, LPDWORD cls_len, LPDWORD reserved, LPDWORD subkeys,
                                 LPDWORD max_sub, LPDWORD max_cls, LPDWORD values, LPDWORD max_value_name,
                                 LPDWORD max_value_data, LPDWORD sec_desc, PFILETIME ft) {
     auto fn = reinterpret_cast<RegQueryInfoKeyAFn>(g_reg_qinfo_a.load(std::memory_order_acquire));
-    LSTATUS st = fn ? fn(key, cls, cls_len, reserved, subkeys, max_sub, max_cls, values, max_value_name,
-                         max_value_data, sec_desc, ft)
-                    : ERROR_INVALID_FUNCTION;
-    if (st == ERROR_SUCCESS && config::stealth() && subkeys && *subkeys > 0 && is_tracked_software_key(key) &&
-        emu_child_exists(key)) {
-        --*subkeys;
-    }
-    return st;
+    return fn ? fn(key, cls, cls_len, reserved, subkeys, max_sub, max_cls, values, max_value_name,
+                   max_value_data, sec_desc, ft)
+              : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_qinfo_w(HKEY key, LPWSTR cls, LPDWORD cls_len, LPDWORD reserved, LPDWORD subkeys,
                                 LPDWORD max_sub, LPDWORD max_cls, LPDWORD values, LPDWORD max_value_name,
                                 LPDWORD max_value_data, LPDWORD sec_desc, PFILETIME ft) {
     auto fn = reinterpret_cast<RegQueryInfoKeyWFn>(g_reg_qinfo_w.load(std::memory_order_acquire));
-    LSTATUS st = fn ? fn(key, cls, cls_len, reserved, subkeys, max_sub, max_cls, values, max_value_name,
-                         max_value_data, sec_desc, ft)
-                    : ERROR_INVALID_FUNCTION;
-    if (st == ERROR_SUCCESS && config::stealth() && subkeys && *subkeys > 0 && is_tracked_software_key(key) &&
-        emu_child_exists(key)) {
-        --*subkeys;
-    }
-    return st;
+    return fn ? fn(key, cls, cls_len, reserved, subkeys, max_sub, max_cls, values, max_value_name,
+                   max_value_data, sec_desc, ft)
+              : ERROR_INVALID_FUNCTION;
 }
 
 LSTATUS WINAPI hook_reg_close(HKEY key) {
-    untrack_software_key(key);
     auto fn = reinterpret_cast<RegCloseKeyFn>(g_reg_close.load(std::memory_order_acquire));
     return fn ? fn(key) : ERROR_INVALID_FUNCTION;
 }
@@ -1817,10 +1578,6 @@ LSTATUS WINAPI hook_reg_qexw(HKEY key, LPCWSTR value, LPDWORD reserved, LPDWORD 
 
 LSTATUS WINAPI hook_reg_getw(HKEY key, LPCWSTR sub_key, LPCWSTR value, DWORD flags, LPDWORD kind, PVOID data,
                              LPDWORD size) {
-    if (reg_target_hidden_w(key, sub_key)) {
-        SetLastError(ERROR_FILE_NOT_FOUND);
-        return ERROR_FILE_NOT_FOUND;
-    }
     void* real = g_reg_getw.load(std::memory_order_acquire);
     LSTATUS st =
         real ? reinterpret_cast<RegGetWFn>(real)(key, sub_key, value, flags, kind, data, size) : ERROR_INVALID_FUNCTION;
@@ -1837,10 +1594,6 @@ LSTATUS WINAPI hook_reg_getw(HKEY key, LPCWSTR sub_key, LPCWSTR value, DWORD fla
 
 LSTATUS WINAPI hook_reg_geta(HKEY key, LPCSTR sub_key, LPCSTR value, DWORD flags, LPDWORD kind, PVOID data,
                              LPDWORD size) {
-    if (reg_target_hidden_a(key, sub_key)) {
-        SetLastError(ERROR_FILE_NOT_FOUND);
-        return ERROR_FILE_NOT_FOUND;
-    }
     void* real = g_reg_geta.load(std::memory_order_acquire);
     LSTATUS st =
         real ? reinterpret_cast<RegGetAFn>(real)(key, sub_key, value, flags, kind, data, size) : ERROR_INVALID_FUNCTION;

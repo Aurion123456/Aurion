@@ -125,7 +125,7 @@ bool ReadExecutableVersion(const wchar_t* path, std::string& outVersion, std::st
 bool OverrideRequested()
 {
     char value[16]{};
-    const DWORD len = GetEnvironmentVariableA("AURION_ALLOW_UNSUPPORTED_CLIENT", value, sizeof(value));
+    const DWORD len = GetEnvironmentVariableA("ALLOW_UNSUPPORTED_CLIENT", value, sizeof(value));
     if (len == 0 || len >= sizeof(value))
         return false;
     return value[0] == '1' || value[0] == 't' || value[0] == 'T' || value[0] == 'y' || value[0] == 'Y';
@@ -177,7 +177,7 @@ Result BuildResult()
     {
         result.supported = true;
         result.overrideUsed = true;
-        result.error = "override requested via AURION_ALLOW_UNSUPPORTED_CLIENT";
+        result.error = "override requested via ALLOW_UNSUPPORTED_CLIENT";
         return result;
     }
 
@@ -200,7 +200,7 @@ const Result& Evaluate()
                            if (cached.overrideUsed)
                            {
                                LOG_WARN("VersionGuard",
-                                        "Unsupported client %s allowed by AURION_ALLOW_UNSUPPORTED_CLIENT (expected %s)",
+                                        "Unsupported client %s allowed by ALLOW_UNSUPPORTED_CLIENT (expected %s)",
                                         cached.actualVersion.c_str(), cached.supportedVersion.c_str());
                            }
                            else if (!cached.error.empty())

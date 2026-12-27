@@ -16,7 +16,7 @@ struct LoaderConfig
     int mcpPort = 8765;
     bool mcpReadOnly = true;
     int mcpBind = 0;
-    std::wstring themeName = L"Aurion V1";
+    std::wstring themeName = L"Runtime";
     std::wstring accounts;
     std::wstring activeAccount;
     int language = 0;

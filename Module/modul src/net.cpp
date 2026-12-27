@@ -358,7 +358,7 @@ void fire_signal(lua_State* L, int signalRef, const uint8_t* data, uint32_t size
 void require_enabled(lua_State* L)
 {
     if (!g_enabled.load(std::memory_order_acquire))
-        luaL_error(L, "net library is not enabled (create %%APPDATA%%\\Aurion\\net.on and rejoin)");
+        luaL_error(L, "net library is not enabled (create %%APPDATA%%\\Runtime\\net.on and rejoin)");
 }
 
 int net_is_available(lua_State* L)

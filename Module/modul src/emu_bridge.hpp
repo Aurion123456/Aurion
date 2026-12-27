@@ -7,9 +7,9 @@ namespace EmuBridge
 
 
 
-void Attach(const aurion::emu_api::Api* api);
+void Attach(const runtime::emu_api::Api* api);
 
 
-const aurion::emu_api::Api* Api();
+const runtime::emu_api::Api* Api();
 
 }

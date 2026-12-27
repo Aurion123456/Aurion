@@ -15,8 +15,8 @@ end
 local functions = {}
 local tables = {}
 local meta = {}
-if type(__aurion_api_meta) == "function" then
-    local ok, value = pcall(__aurion_api_meta)
+if type(__rt_api_meta) == "function" then
+    local ok, value = pcall(__rt_api_meta)
     if ok and type(value) == "table" then meta = value end
 end
 for name, value in pairs(genv) do

@@ -34,7 +34,7 @@ fn set_result(text: String, status: i32, out_len: *mut usize, out_status: *mut i
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn aurion_tovek_decompile(
+pub unsafe extern "C" fn tk_decompile(
     bytecode: *const u8,
     bytecode_len: usize,
     encode_key: u8,
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn aurion_tovek_decompile(
 }
 
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn aurion_tovek_free(ptr: *mut u8, len: usize) {
+pub unsafe extern "C" fn tk_free(ptr: *mut u8, len: usize) {
     if !ptr.is_null() {
         let _ = unsafe { Vec::from_raw_parts(ptr, len, len) };
     }

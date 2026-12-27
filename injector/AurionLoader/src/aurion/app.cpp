@@ -94,9 +94,9 @@ std::vector<SetRow> AppearanceRows(const std::wstring& tab) {
     if (tab == L"Background") {
         return {
             Tog(L"bgEnable", L"Show background", L"Paint the soft radial backdrop behind the interface.", true),
-            Tog(L"bgAnimated", L"Animate background", L"Slowly drift the light glows while Aurion V1 is focused.", true),
+            Tog(L"bgAnimated", L"Animate background", L"Slowly drift the light glows while Runtime is focused.", true),
             Sld(L"bgIntensity", L"Glow intensity", L"Opacity of the radial light layers.", 10, 100, 5, 70, L" %"),
-            Tog(L"bgTexture", L"Logo watermark", L"Blend the faint Aurion V1 mark into the backdrop.", true),
+            Tog(L"bgTexture", L"Logo watermark", L"Blend the faint Runtime mark into the backdrop.", true),
         };
     }
     if (tab == L"Effects") {
@@ -108,7 +108,7 @@ std::vector<SetRow> AppearanceRows(const std::wstring& tab) {
         };
     }
     return {
-        Tog(L"musicEnable", L"Background music", L"Play the selected Aurion V1 soundtrack on loop.", false),
+        Tog(L"musicEnable", L"Background music", L"Play the selected Runtime soundtrack on loop.", false),
         Sld(L"musicVolume", L"Volume", L"Playback level for the background music.", 0, 100, 5, 45, L" %"),
         Tog(L"musicFocus", L"Mute when unfocused", L"Pause the soundtrack while another window is active.", true),
     };
@@ -243,19 +243,19 @@ void App::Init(HWND h) {
 
     AddCategory(*this, L"General", L"Core app behavior, startup, performance.", Icon::Sliders, {
         Tog(L"autoExecutePrimary", L"Auto-execute primary script", L"Offer to run your primary script.", false),
-        Tog(L"alwaysOnTop", L"Always on top", L"Keep Aurion V1 above other windows.", false),
-        Tog(L"capturePrivacy", L"Capture privacy", L"Hide Aurion V1 in captures.", false),
-        Tog(L"discordRpc", L"Discord Rich Presence", L"Show \"Using Aurion V1\" on your Discord profile.", true),
+        Tog(L"alwaysOnTop", L"Always on top", L"Keep Runtime above other windows.", false),
+        Tog(L"capturePrivacy", L"Capture privacy", L"Hide Runtime in captures.", false),
+        Tog(L"discordRpc", L"Discord Rich Presence", L"Show \"Using Runtime\" on your Discord profile.", true),
         Tog(L"autoOpenConsole", L"Auto-open console on output", L"Show console on new output.", true),
         Sld(L"maxConsoleLines", L"Max console lines", L"Trim oldest lines when exceeded.", 100, 5000, 100, 500, L" lines"),
         Tog(L"hardwareAcceleration", L"Hardware acceleration", L"Use the GPU for rendering.", true),
-        Tog(L"unlockFps", L"Unlock FPS", L"Let Aurion V1 set Roblox's frame-rate cap, including above 240. Off leaves Roblox's own setting alone.", false),
+        Tog(L"unlockFps", L"Unlock FPS", L"Let Runtime set Roblox's frame-rate cap, including above 240. Off leaves Roblox's own setting alone.", false),
         Sld(L"fpsCap", L"FPS cap", L"Roblox's frame-rate cap while Unlock FPS is on. All the way right is unlimited.", 30, 480, 10, 240, L" fps"),
-        ActR(L"excludeAv", L"Exclude Aurion from the anti-virus", L"Add the Aurion folder to Windows Defender exclusions (asks for administrator approval).", L"Exclude"),
+        ActR(L"excludeAv", L"Exclude Runtime from the anti-virus", L"Add the Runtime folder to Windows Defender exclusions (asks for administrator approval).", L"Exclude"),
     });
 
     AddCategory(*this, L"Client", L"Roblox client attachment and execution behavior.", Icon::Plug, {
-        Tog(L"autoAttach", L"Auto-attach on launch", L"Inject Aurion V1 as soon as a Roblox client starts.", true),
+        Tog(L"autoAttach", L"Auto-attach on launch", L"Inject Runtime as soon as a Roblox client starts.", true),
         Tog(L"executeOnJoin", L"Execute on join", L"Run the primary script after a place finishes loading.", false),
         Tog(L"blockUpdates", L"Block Roblox updates", L"Keep the installed Roblox build from updating.", false),
         Tog(L"clientOverlay", L"Show attach notifications", L"Display a toast when a client attaches or detaches.", true),
@@ -284,14 +284,14 @@ void App::Init(HWND h) {
     AddCategory(*this, L"Appearance", L"Theme, colors, and visual settings.", Icon::Palette, {});
 
     AddCategory(*this, L"Custom CSS", L"Personalize the interface with your own stylesheet.", Icon::FilePen, {
-        Tog(L"enableCustomCss", L"Enable custom CSS", L"Load the stylesheet from the Aurion V1 folder on startup.", false),
-        Tog(L"cssReload", L"Reload on save", L"Apply edits without restarting Aurion V1.", true),
+        Tog(L"enableCustomCss", L"Enable custom CSS", L"Load the stylesheet from the Runtime folder on startup.", false),
+        Tog(L"cssReload", L"Reload on save", L"Apply edits without restarting Runtime.", true),
         Tog(L"cssRemote", L"Allow remote imports", L"@import rules pointing at http(s) URLs.", false),
-        ActR(L"cssFile", L"Stylesheet path", L"Located inside the Aurion V1 root folder.", AurionInstall::CustomCssPath()),
+        ActR(L"cssFile", L"Stylesheet path", L"Located inside the Runtime root folder.", RuntimeInstall::CustomCssPath()),
     });
 
-    AddCategory(*this, L"MCP server", L"Expose Aurion V1 tools to external MCP clients.", Icon::Server, {
-        Tog(L"mcpEnable", L"Enable MCP server", L"Let external tools query Aurion V1 over HTTP.", false),
+    AddCategory(*this, L"MCP server", L"Expose Runtime tools to external MCP clients.", Icon::Server, {
+        Tog(L"mcpEnable", L"Enable MCP server", L"Let external tools query Runtime over HTTP.", false),
         Sld(L"mcpPort", L"Port", L"Local port for the MCP endpoint.", 3000, 9000, 1, 8765, L""),
         Tog(L"mcpReadOnly", L"Read-only mode", L"Expose inspection tools only; block execution.", true),
         Chc(L"mcpBind", L"Bind address", L"Network interface the server listens on.", { L"127.0.0.1", L"0.0.0.0" }, 0),
@@ -309,20 +309,20 @@ void App::Init(HWND h) {
 
     AddCategory(*this, L"Language", L"Interface language and script dialect.", Icon::Globe, {
         Tog(L"langAuto", L"Auto-detect language", L"Follow the Windows display language.", false),
-        Chc(L"langChoice", L"Interface language", L"Language used across the Aurion V1 UI.", { L"English (US)", L"Deutsch", L"Espa\u00f1ol", L"Fran\u00e7ais", L"Portugu\u00eas (BR)", L"\u65e5\u672c\u8a9e" }, 0),
+        Chc(L"langChoice", L"Interface language", L"Language used across the Runtime UI.", { L"English (US)", L"Deutsch", L"Espa\u00f1ol", L"Fran\u00e7ais", L"Portugu\u00eas (BR)", L"\u65e5\u672c\u8a9e" }, 0),
         Chc(L"langDialect", L"Script dialect", L"Parser mode for the script editor.", { L"Luau", L"Lua 5.1" }, 0),
     });
 
     AddCategory(*this, L"System", L"Startup, updates, and background behavior.", Icon::Shield, {
-        Tog(L"startWithWindows", L"Start with Windows", L"Open Aurion V1 when you sign in.", false),
-        Tog(L"minimizeTray", L"Minimize to tray", L"Keep Aurion V1 running when the window is closed.", false),
+        Tog(L"startWithWindows", L"Start with Windows", L"Open Runtime when you sign in.", false),
+        Tog(L"minimizeTray", L"Minimize to tray", L"Keep Runtime running when the window is closed.", false),
         Tog(L"checkUpdates", L"Check for updates", L"Look for new releases on startup.", true),
         Chc(L"updateChannel", L"Update channel", L"Which release channel to follow.", { L"Stable", L"Beta", L"Nightly" }, 0),
-        Chc(L"startupPage", L"Startup page", L"What to show when Aurion V1 opens.", { L"Home", L"Script Hub", L"Editor" }, 0),
+        Chc(L"startupPage", L"Startup page", L"What to show when Runtime opens.", { L"Home", L"Script Hub", L"Editor" }, 0),
     });
 
     AddCategory(*this, L"Files", L"Workspace paths, saving, and session restore.", Icon::Folder, {
-        ActR(L"workspaceFolder", L"Workspace folder", L"Root folder used for scripts and packages.", AurionInstall::RootDirectory()),
+        ActR(L"workspaceFolder", L"Workspace folder", L"Root folder used for scripts and packages.", RuntimeInstall::RootDirectory()),
         Tog(L"autoSave", L"Auto save", L"Write editor changes to disk after a pause.", true),
         Sld(L"autoSaveDelay", L"Auto save delay", L"Idle time before an auto save.", 250, 5000, 250, 1000, L" ms"),
         Tog(L"confirmClose", L"Confirm before closing tabs", L"Warn when closing a tab with unsaved changes.", false),
@@ -331,9 +331,9 @@ void App::Init(HWND h) {
 
     AddCategory(*this, L"Account", L"License and Roblox account preferences.", Icon::Key, {
         Tog(L"rememberAccount", L"Remember account", L"Keep the Roblox session between launches.", false),
-        Tog(L"syncLicense", L"Sync license automatically", L"Refresh the Aurion V1 license in the background.", true),
+        Tog(L"syncLicense", L"Sync license automatically", L"Refresh the Runtime license in the background.", true),
         Tog(L"showAccountChip", L"Show account chip on Home", L"Display the ACCOUNT TIME card.", true),
-        ActR(L"licenseManage", L"Loader build", L"Aurion V1 Loader v1.1.6 \u2014 Module.dll injection and PDX script execution.", L"Active"),
+        ActR(L"licenseManage", L"Loader build", L"Runtime Loader v1.1.6 \u2014 Module.dll injection and PDX script execution.", L"Active"),
     });
 
     for (auto& c : categories) StoreDefaults(*this, c.rows);
@@ -343,7 +343,7 @@ void App::Init(HWND h) {
 
 
     themes = {
-        { L"Aurion V1",        0x1E1E1E, 0x262626, 0x1A1A1A, 0x8A8A8A, { 0xD4D4D4, 0xA8A8A8, 0xE0E0E0, 0x8A8A8A }, 0xF2F2F2, false, false, 0 },
+        { L"Runtime",        0x1E1E1E, 0x262626, 0x1A1A1A, 0x8A8A8A, { 0xD4D4D4, 0xA8A8A8, 0xE0E0E0, 0x8A8A8A }, 0xF2F2F2, false, false, 0 },
         { L"Obsidian",      0x0B0D10, 0x1B1F27, 0x07090C, 0x8A92A3, { 0xE0E0E0, 0x7AA2F7, 0xA9B1D6, 0x565F89 }, 0xE6E6E6, false, true, 0 },
         { L"Pearl",         0xE9E9EE, 0xF7F7FA, 0xDCDCE4, 0x6B6B76, { 0xC586C0, 0x3B82F6, 0xE07A5F, 0x3F9D63 }, 0x18181B, true, true, 0 },
         { L"Aurora",        0x06231F, 0x0B3B34, 0x041815, 0x7FB8AE, { 0x7DE2D1, 0x63B3ED, 0xF6E05E, 0x5EEAD4 }, 0x34D399, false, true, 0 },
@@ -354,7 +354,7 @@ void App::Init(HWND h) {
         { L"Lagoon",        0x03202B, 0x0B4F5C, 0x021820, 0x7FB3BD, { 0x67E8F9, 0x5EEAD4, 0x93C5FD, 0xA7F3D0 }, 0x2DD4BF, false, true, 0 },
         { L"Borealis",      0x07211C, 0x136B5A, 0x051714, 0x7FBFAE, { 0x86EFAC, 0x6EE7B7, 0x5EEAD4, 0xFDE68A }, 0x34D399, false, true, 0 },
         { L"Glass",         0x0B1220, 0x13203A, 0x070D18, 0x8CA3C7, { 0x93C5FD, 0x7DD3FC, 0xC4B5FD, 0x86EFAC }, 0x60A5FA, false, false, 0 },
-        { L"Aurion V1 Classic", 0x101010, 0x1A1A1A, 0x0B0B0B, 0x8A8A8A, { 0xFF8A3D, 0xE6E6E6, 0xFFD166, 0x8A8A8A }, 0xF2F2F2, false, false, 0 },
+        { L"Runtime Classic", 0x101010, 0x1A1A1A, 0x0B0B0B, 0x8A8A8A, { 0xFF8A3D, 0xE6E6E6, 0xFFD166, 0x8A8A8A }, 0xF2F2F2, false, false, 0 },
         { L"Graphite",      0x161616, 0x232323, 0x0F0F0F, 0x8C8C8C, { 0xD4D4D4, 0xA3A3A3, 0xE5E5E5, 0x737373 }, 0xE5E5E5, false, false, 0 },
         { L"Midnight",      0x070B1A, 0x0F1830, 0x050813, 0x8193B8, { 0x60A5FA, 0x818CF8, 0x93C5FD, 0x38BDF8 }, 0x3B82F6, false, false, 0 },
         { L"Nord",          0x2E3440, 0x3B4252, 0x242933, 0x9AA4B8, { 0x88C0D0, 0x81A1C1, 0xA3BE8C, 0xB48EAD }, 0x88C0D0, false, false, 0 },
@@ -368,7 +368,7 @@ void App::Init(HWND h) {
 
 
     snippets = {
-        { L"Print header", L"-- Script created in Aurion V1\nprint(\"[Aurion V1] loaded\")\n" },
+        { L"Print header", L"-- Script created in Runtime\nprint(\"[Runtime] loaded\")\n" },
         { L"Player helper", L"local Players = game:GetService(\"Players\")\nlocal LocalPlayer = Players.LocalPlayer\n\nlocal function getCharacter()\n    return LocalPlayer.Character or LocalPlayer.CharacterAdded:Wait()\nend\n" },
         { L"Loop with delay", L"while true do\n    -- your code here\n    task.wait(1)\nend\n" },
         { L"Safe remote call", L"local ok, result = pcall(function()\n    return game:GetService(\"ReplicatedStorage\"):WaitForChild(\"Remote\"):InvokeServer()\nend)\n\nif not ok then\n    warn(\"remote failed: \" .. tostring(result))\nend\n" },
@@ -403,7 +403,7 @@ void App::Init(HWND h) {
 
 
     addHub(L"Saved", L"Saved", L"Test.lua", 0, 0, false, false, false, 2, 0,
-        L"-- Saved script\nprint(\"Hello from Aurion V1!\")\n");
+        L"-- Saved script\nprint(\"Hello from Runtime!\")\n");
 
     startupAnimDone = false;
     RebuildSettingsRows();
@@ -631,18 +631,18 @@ void App::ApplyStartWithWindows(bool enabled) {
     if (RegOpenKeyExW(HKEY_CURRENT_USER, L"Software\\Microsoft\\Windows\\CurrentVersion\\Run", 0, KEY_SET_VALUE, &key) != ERROR_SUCCESS)
         return;
     if (enabled) {
-        std::wstring exePath = AurionInstall::LoaderExePath();
+        std::wstring exePath = RuntimeInstall::LoaderExePath();
         if (GetFileAttributesW(exePath.c_str()) == INVALID_FILE_ATTRIBUTES) {
             wchar_t module[MAX_PATH]{};
             const DWORD len = GetModuleFileNameW(nullptr, module, MAX_PATH);
             if (len > 0 && len < MAX_PATH) exePath.assign(module, len);
         }
         const std::wstring command = L"\"" + exePath + L"\"";
-        RegSetValueExW(key, L"Aurion V1", 0, REG_SZ,
+        RegSetValueExW(key, L"Runtime", 0, REG_SZ,
                        reinterpret_cast<const BYTE*>(command.c_str()),
                        static_cast<DWORD>((command.size() + 1) * sizeof(wchar_t)));
     } else {
-        RegDeleteValueW(key, L"Aurion V1");
+        RegDeleteValueW(key, L"Runtime");
     }
     RegCloseKey(key);
 }
@@ -998,11 +998,11 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
         break;
     case 7:
         m = {
-            Item(L"About Aurion V1", L"", ActAbout),
+            Item(L"About Runtime", L"", ActAbout),
             Item(L"Join the Discord", L"", ActDiscord),
             Item(L"Open Logs Folder", L"", ActOpenLogs),
             Sep(),
-            Item(L"Aurion V1 Loader v1.1.6", L"", 0, 0, false),
+            Item(L"Runtime Loader v1.1.6", L"", 0, 0, false),
         };
         break;
     case 8:
@@ -1407,10 +1407,10 @@ void App::Do(int action, int arg) {
         Toast(L"Discord invite copied to clipboard.");
         break;
     case ActAbout:
-        Toast(L"Aurion V1 Loader v1.1.6 \u2014 native Aurion V1 interface");
+        Toast(L"Runtime Loader v1.1.6 \u2014 native Runtime interface");
         break;
     case ActOpenLogs: {
-        const std::wstring dir = AurionInstall::LogsDirectory();
+        const std::wstring dir = RuntimeInstall::LogsDirectory();
         std::error_code ec;
         std::filesystem::create_directories(dir, ec);
         const HINSTANCE launched = ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
@@ -1449,7 +1449,7 @@ void App::Do(int action, int arg) {
                 else if (r.type == SetType::Slider) numbers[r.id] = _wtoi(r.key.c_str());
             }
         }
-        selectedTheme = L"Aurion V1";
+        selectedTheme = L"Runtime";
         if (!themes.empty()) ApplyThemePalette(themes.front());
         config.mcpEnabled = IsOn(L"mcpEnable");
         config.mcpPort = Num(L"mcpPort");
@@ -1462,7 +1462,7 @@ void App::Do(int action, int arg) {
         toggles[L"langAuto"] = false;
         numbers[L"langChoice"] = config.language;
         ApplyStartWithWindows(false);
-        AurionMusic::Shutdown();
+        RuntimeMusic::Shutdown();
         SetMcpMarker(config.mcpEnabled);
         PersistSettings();
         settingsScroll = 0;
@@ -1528,21 +1528,21 @@ void App::Do(int action, int arg) {
                     }
                 } else if (row.id == L"workspaceFolder") {
                     std::error_code ec;
-                    std::filesystem::create_directories(AurionInstall::RootDirectory(), ec);
-                    ShellExecuteW(nullptr, L"open", AurionInstall::RootDirectory().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                    Toast(L"Workspace folder: " + AurionInstall::RootDirectory());
+                    std::filesystem::create_directories(RuntimeInstall::RootDirectory(), ec);
+                    ShellExecuteW(nullptr, L"open", RuntimeInstall::RootDirectory().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    Toast(L"Workspace folder: " + RuntimeInstall::RootDirectory());
                 } else if (row.id == L"cssFile") {
                     std::error_code ec;
-                    std::filesystem::create_directories(AurionInstall::RootDirectory(), ec);
-                    if (GetFileAttributesW(AurionInstall::CustomCssPath().c_str()) == INVALID_FILE_ATTRIBUTES) {
-                        HANDLE f = CreateFileW(AurionInstall::CustomCssPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+                    std::filesystem::create_directories(RuntimeInstall::RootDirectory(), ec);
+                    if (GetFileAttributesW(RuntimeInstall::CustomCssPath().c_str()) == INVALID_FILE_ATTRIBUTES) {
+                        HANDLE f = CreateFileW(RuntimeInstall::CustomCssPath().c_str(), GENERIC_WRITE, 0, nullptr, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
                         if (f != INVALID_HANDLE_VALUE) CloseHandle(f);
                     }
-                    ShellExecuteW(nullptr, L"open", AurionInstall::CustomCssPath().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
-                    Toast(L"Stylesheet: " + AurionInstall::CustomCssPath());
+                    ShellExecuteW(nullptr, L"open", RuntimeInstall::CustomCssPath().c_str(), nullptr, nullptr, SW_SHOWNORMAL);
+                    Toast(L"Stylesheet: " + RuntimeInstall::CustomCssPath());
                 } else if (row.id == L"excludeAv") {
                     StartExcludeFromAntivirus();
-                } else if (row.id == L"licenseManage") Toast(L"Aurion V1 Loader v1.1.6");
+                } else if (row.id == L"licenseManage") Toast(L"Runtime Loader v1.1.6");
             }
         } else if (action == ActSetKeybind) {
             Toast(L"Shortcut: " + row.key);
@@ -1579,7 +1579,7 @@ void App::Do(int action, int arg) {
         }
         if (arg == 0) {
             std::error_code ec;
-            std::filesystem::create_directories(AurionInstall::ThemesDirectory(), ec);
+            std::filesystem::create_directories(RuntimeInstall::ThemesDirectory(), ec);
             auto parseColor = [](const nlohmann::json& j, const char* key, unsigned& out) {
                 if (!j.contains(key)) return;
                 const auto& v = j[key];
@@ -1596,7 +1596,7 @@ void App::Do(int action, int arg) {
             };
             size_t firstIdx = static_cast<size_t>(-1);
             int imported = 0;
-            for (const auto& entry : std::filesystem::directory_iterator(AurionInstall::ThemesDirectory(), ec)) {
+            for (const auto& entry : std::filesystem::directory_iterator(RuntimeInstall::ThemesDirectory(), ec)) {
                 if (ec) break;
                 if (!entry.is_regular_file(ec)) continue;
                 std::wstring ext = entry.path().extension().wstring();
@@ -1645,9 +1645,9 @@ void App::Do(int action, int arg) {
                 PersistSettings();
                 appearanceFilter = 0;
                 RebuildSettingsRows();
-                Toast(L"Imported " + std::to_wstring(imported) + L" theme(s) from " + AurionInstall::ThemesDirectory());
+                Toast(L"Imported " + std::to_wstring(imported) + L" theme(s) from " + RuntimeInstall::ThemesDirectory());
             } else {
-                Toast(L"Theme import: no new .json theme files found in " + AurionInstall::ThemesDirectory() + L".");
+                Toast(L"Theme import: no new .json theme files found in " + RuntimeInstall::ThemesDirectory() + L".");
             }
         } else if (arg == 1) {
             std::wstring clip = GetClipboardText(hwnd);
@@ -1929,10 +1929,10 @@ void App::Do(int action, int arg) {
         return;
     case ActExplorerFolder: {
         std::error_code ec;
-        std::wstring dir = arg == 1 ? AurionInstall::AutoExecuteDirectory()
-                        : arg == 2 ? AurionInstall::WorkspaceDirectory()
-                        : arg == 3 ? AurionInstall::RootDirectory()
-                                   : AurionInstall::ScriptDirectory();
+        std::wstring dir = arg == 1 ? RuntimeInstall::AutoExecuteDirectory()
+                        : arg == 2 ? RuntimeInstall::WorkspaceDirectory()
+                        : arg == 3 ? RuntimeInstall::RootDirectory()
+                                   : RuntimeInstall::ScriptDirectory();
         std::filesystem::create_directories(dir, ec);
         ShellExecuteW(nullptr, L"open", dir.c_str(), nullptr, nullptr, SW_SHOWNORMAL);
         Toast(L"Opened folder: " + dir);

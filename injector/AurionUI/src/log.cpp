@@ -59,7 +59,7 @@ bool OpenFileLogLocked(FileLogState& state)
     if (len == 0 || len >= MAX_PATH)
         return false;
 
-    const std::wstring directory = std::wstring(localAppData, len) + L"\\Aurion";
+    const std::wstring directory = std::wstring(localAppData, len) + L"\\Runtime";
     CreateDirectoryW(directory.c_str(), nullptr);
     state.path = directory + L"\\loader.log";
 

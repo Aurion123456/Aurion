@@ -13,7 +13,7 @@ namespace {
 
 void AnimLog(const char* fmt, ...) {
     wchar_t path[MAX_PATH];
-    if (GetEnvironmentVariableW(L"AURION_ANIM_LOG", path, MAX_PATH) == 0) return;
+    if (GetEnvironmentVariableW(L"RT_ANIM_LOG", path, MAX_PATH) == 0) return;
     FILE* f = nullptr;
     if (_wfopen_s(&f, path, L"a") != 0 || !f) return;
     std::fprintf(f, "[%llu] ", static_cast<unsigned long long>(GetTickCount64() % 100000));
@@ -32,7 +32,7 @@ constexpr DWORD kFrameMs = 8;
 constexpr DWORD kMinimizeMs = 120;
 constexpr DWORD kRestoreMs = 130;
 constexpr int kMaxSnapshotDim = 8192;
-constexpr wchar_t kOverlayClass[] = L"AurionTransitionOverlay";
+constexpr wchar_t kOverlayClass[] = L"RuntimeTransitionOverlay";
 
 Mode g_mode = Mode::Idle;
 HWND g_owner = nullptr;

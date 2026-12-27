@@ -21,7 +21,7 @@ while not player do
 end
 
 local pg = player.PlayerGui
-if pg:FindFirstChild("__aurion_quest_shim") then
+if pg:FindFirstChild("__rt_quest_shim") then
     return
 end
 
@@ -65,7 +65,7 @@ end
 
 
 local marker = Instance.new("Frame")
-marker.Name = "__aurion_quest_shim"
+marker.Name = "__rt_quest_shim"
 marker.Visible = false
 marker.Parent = pg
 
@@ -116,4 +116,4 @@ task.spawn(function()
     end
 end)
 
-print("[Aurion] Blox Fruits quest UI shim installed")
+print("[Runtime] Blox Fruits quest UI shim installed")

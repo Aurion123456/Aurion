@@ -99,13 +99,13 @@ public:
 			case ImGuiToastType_None:
 				return NULL;
 			case ImGuiToastType_Success:
-				return "Aurion";
+				return "Runtime";
 			case ImGuiToastType_Warning:
-				return "Aurion";
+				return "Runtime";
 			case ImGuiToastType_Error:
-				return "Aurion";
+				return "Runtime";
 			case ImGuiToastType_Info:
-				return "Aurion";
+				return "Runtime";
 			default:
 				return NULL;
 			}

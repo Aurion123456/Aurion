@@ -57,7 +57,7 @@ bool InstallFile(const std::filesystem::path& source, const std::filesystem::pat
     if (!CopyFileW(source.c_str(), temp.c_str(), FALSE))
     {
         error = L"Could not copy " + source.filename().wstring() + L" (" + std::to_wstring(GetLastError()) +
-                L"). Close Aurion V1 if it is running and try again.";
+                L"). Close Runtime if it is running and try again.";
         return false;
     }
     if (!MoveFileExW(temp.c_str(), dest.c_str(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH))
@@ -65,7 +65,7 @@ bool InstallFile(const std::filesystem::path& source, const std::filesystem::pat
         const DWORD moveError = GetLastError();
         std::filesystem::remove(temp, ec);
         error = L"Could not replace " + dest.filename().wstring() + L" (" + std::to_wstring(moveError) +
-                L"). Close Aurion V1 if it is running and try again.";
+                L"). Close Runtime if it is running and try again.";
         return false;
     }
     return true;
@@ -121,7 +121,7 @@ bool WriteInstallMetadata(const std::filesystem::path& root, const std::filesyst
         return false;
     }
     out << "{\n";
-    out << "  \"product\": \"Aurion V1\",\n";
+    out << "  \"product\": \"Runtime\",\n";
     out << "  \"version\": \"" << JsonEscape(kProductVersion) << "\",\n";
     out << "  \"launcher\": \"AurionLauncher.exe\",\n";
     out << "  \"loader\": \"AurionLoader.exe\",\n";
@@ -144,7 +144,7 @@ bool WriteInstallMetadata(const std::filesystem::path& root, const std::filesyst
 
 void ShowError(const std::wstring& message)
 {
-    MessageBoxW(nullptr, message.c_str(), L"Aurion V1 Launcher", MB_OK | MB_ICONERROR);
+    MessageBoxW(nullptr, message.c_str(), L"Runtime Launcher", MB_OK | MB_ICONERROR);
 }
 }
 
@@ -172,14 +172,14 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     std::wstring error;
 
 
-    AurionInstall::MigrateLegacy(sourceDir);
-    if (!AurionInstall::EnsureLayout(&error))
+    RuntimeInstall::MigrateLegacy(sourceDir);
+    if (!RuntimeInstall::EnsureLayout(&error))
     {
-        ShowError(L"Could not create the Aurion install folders.\n\n" + error);
+        ShowError(L"Could not create the Runtime install folders.\n\n" + error);
         return 2;
     }
 
-    const std::filesystem::path installRoot(AurionInstall::RootDirectory());
+    const std::filesystem::path installRoot(RuntimeInstall::RootDirectory());
     const std::filesystem::path source(sourceDir);
 
     for (const wchar_t* fileName : kPayloadFiles)
@@ -195,7 +195,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
             if (isRequired || !std::filesystem::is_regular_file(to, ec))
             {
                 error = std::wstring(L"Missing ") + fileName + L" next to " + source.filename().wstring() +
-                        L". Extract the full Aurion archive before running the launcher.";
+                        L". Extract the full Runtime archive before running the launcher.";
                 ShowError(error);
                 return 3;
             }
@@ -217,7 +217,7 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int)
     if (!launchAfterInstall)
         return 0;
 
-    const std::wstring loaderPath = AurionInstall::LoaderExePath();
+    const std::wstring loaderPath = RuntimeInstall::LoaderExePath();
     const HINSTANCE launched = ShellExecuteW(nullptr, L"open", loaderPath.c_str(), nullptr,
                                              installRoot.wstring().c_str(), SW_SHOWNORMAL);
     if (reinterpret_cast<INT_PTR>(launched) <= 32)

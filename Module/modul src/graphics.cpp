@@ -1017,8 +1017,8 @@ bool module::core::graphics::c_graphics::initialize_imgui()
 
     {
         D3D11_TEXTURE2D_DESC desc{};
-        desc.Width = (UINT)ui::aurion_mark_width;
-        desc.Height = (UINT)ui::aurion_mark_height;
+        desc.Width = (UINT)ui::runtime_mark_width;
+        desc.Height = (UINT)ui::runtime_mark_height;
         desc.MipLevels = 1;
         desc.ArraySize = 1;
         desc.Format = DXGI_FORMAT_R8G8B8A8_UNORM;
@@ -1027,15 +1027,15 @@ bool module::core::graphics::c_graphics::initialize_imgui()
         desc.BindFlags = D3D11_BIND_SHADER_RESOURCE;
 
         D3D11_SUBRESOURCE_DATA data{};
-        data.pSysMem = ui::aurion_mark_rgba;
-        data.SysMemPitch = (UINT)ui::aurion_mark_width * 4;
+        data.pSysMem = ui::runtime_mark_rgba;
+        data.SysMemPitch = (UINT)ui::runtime_mark_width * 4;
 
         ID3D11Texture2D* texture = nullptr;
         if (SUCCEEDED(d3d11_device->CreateTexture2D(&desc, &data, &texture)))
         {
             ID3D11ShaderResourceView* view = nullptr;
             if (SUCCEEDED(d3d11_device->CreateShaderResourceView(texture, nullptr, &view)))
-                ui::c_ui::aurion_mark_atlas = view;
+                ui::c_ui::runtime_mark_atlas = view;
             texture->Release();
         }
     }
@@ -1244,7 +1244,7 @@ HRESULT WINAPI module::core::graphics::c_graphics::hk_present(IDXGISwapChain* sw
 
 
             const char* owner = list->_OwnerName ? list->_OwnerName : "";
-            if (std::strcmp(owner, "##aurion_root") != 0)
+            if (std::strcmp(owner, "##rt_root") != 0)
                 continue;
             for (int v = 0; v < list->VtxBuffer.Size; ++v)
             {

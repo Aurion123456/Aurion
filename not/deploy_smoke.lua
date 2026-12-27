@@ -47,7 +47,7 @@ check("build identity is intact and trusted", function()
     assertEqual(type(info.brand), "string", "brand")
     assertTrue(#info.build >= 8, "build id length")
     assertTrue(#info.commit >= 4, "commit length")
-    assertTrue(string.find(info.brand, "aurion", 1, true) ~= nil, "brand includes aurion")
+    assertTrue(string.find(info.brand, "rt-", 1, true) ~= nil, "brand includes rt prefix")
     assertEqual(type(info.protocol_salt), "number", "protocol_salt")
     assertTrue(info.protocol_salt >= 0 and info.protocol_salt <= 4294967295, "protocol_salt unsigned uint32")
     assertEqual(info.lua_anchor, true, "lua watermark anchor")
@@ -59,7 +59,7 @@ check("build identity is intact and trusted", function()
     assertEqual(type(version), "string", "executor version")
     assertTrue(string.find(version, info.build, 1, true) ~= nil, "executor version includes build")
 
-    local expected = rawget(env, "__aurion_expected_build")
+    local expected = rawget(env, "__rt_expected_build")
     if type(expected) == "string" and #expected > 0 then
         assertEqual(info.build, expected, "expected build id")
     end
@@ -198,7 +198,7 @@ end)
 check("DirectoryWatcher global decrypts and watches", function()
     assertEqual(type(DirectoryWatcher), "table", "DirectoryWatcher table")
     assertEqual(type(DirectoryWatcher.new), "function", "DirectoryWatcher.new")
-    local dir = "__aurion_watch_smoke_4080"
+    local dir = "__rt_watch_smoke"
     pcall(delfolder, dir)
     makefolder(dir)
     writefile(dir .. "/probe.txt", "a")
@@ -254,10 +254,10 @@ local report = {
 
 for _, result in ipairs(results) do
     if not result.pass then
-        print(string.format("[aurion-deploy-smoke] FAIL %s: %s", result.name, result.error))
+        print(string.format("[runtime-deploy-smoke] FAIL %s: %s", result.name, result.error))
     end
 end
 
-writefile("aurion_deploy_smoke_result.json", HttpService:JSONEncode(report))
-print(string.format("[aurion-deploy-smoke] %d/%d passed (%d failed) build=%s", passed, #results, failed, build))
+writefile("runtime_deploy_smoke_result.json", HttpService:JSONEncode(report))
+print(string.format("[runtime-deploy-smoke] %d/%d passed (%d failed) build=%s", passed, #results, failed, build))
 return report

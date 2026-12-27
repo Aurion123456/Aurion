@@ -68,7 +68,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
       <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalManifestFiles>$(ProjectDir)AurionLoader.manifest</AdditionalManifestFiles>
@@ -90,7 +90,7 @@
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
-      <GenerateDebugInformation>true</GenerateDebugInformation>
+      <GenerateDebugInformation>false</GenerateDebugInformation>
       <EnableUAC>false</EnableUAC>
       <AdditionalDependencies>d2d1.lib;dwrite.lib;windowscodecs.lib;ole32.lib;dwmapi.lib;ws2_32.lib;comdlg32.lib;shell32.lib;advapi32.lib;user32.lib;gdi32.lib;winhttp.lib;bcrypt.lib;winmm.lib;%(AdditionalDependencies)</AdditionalDependencies>
       <AdditionalManifestFiles>$(ProjectDir)AurionLoader.manifest</AdditionalManifestFiles>

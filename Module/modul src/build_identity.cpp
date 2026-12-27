@@ -19,26 +19,42 @@ std::string g_Commit;
 std::string g_BrandId;
 std::mutex g_Mutex;
 
+std::string DecodeMark(const unsigned char* data)
+{
+    std::string out;
+    if (!data)
+        return out;
+    constexpr size_t kMaxMarkLength = 256;
+    for (size_t i = 0; i < kMaxMarkLength; ++i)
+    {
+        const unsigned char encoded = data[i];
+        if (encoded == BuildMark::kKey)
+            break;
+        out.push_back(static_cast<char>(encoded ^ BuildMark::kKey));
+    }
+    return out;
+}
+
 uint32_t ComputePartsChecksum()
 {
     uint32_t checksum = 0x9E3779B9u;
     for (int i = 0; i < 8; ++i)
     {
         checksum =
-            ((checksum ^ AurionWatermark::Parts[i]) * 16777619u + static_cast<uint32_t>(i) * 0x45D9F3Bu) & 0xFFFFFFFFu;
+            ((checksum ^ BuildMark::Parts[i]) * 16777619u + static_cast<uint32_t>(i) * 0x45D9F3Bu) & 0xFFFFFFFFu;
     }
     return checksum;
 }
 
 bool VerifyInvariant()
 {
-    if (AurionWatermark::BrandTag != 0x41555249u)
+    if (BuildMark::BrandTag != 0x6D2F91C4u)
         return false;
-    if (AurionWatermark::BuildId[0] == '\0')
+    if (DecodeMark(BuildMark::BuildId).empty())
         return false;
-    if (AurionWatermark::Commit[0] == '\0')
+    if (DecodeMark(BuildMark::Commit).empty())
         return false;
-    if (ComputePartsChecksum() != AurionWatermark::PartsChecksum)
+    if (ComputePartsChecksum() != BuildMark::PartsChecksum)
         return false;
     for (int i = 0; i < 6; ++i)
     {
@@ -47,8 +63,8 @@ bool VerifyInvariant()
     }
 
 
-    const uint64_t fold = (static_cast<uint64_t>(AurionWatermark::Parts[0]) << 32) ^
-                          (static_cast<uint64_t>(AurionWatermark::Parts[7]) ^ AurionWatermark::PartsChecksum);
+    const uint64_t fold = (static_cast<uint64_t>(BuildMark::Parts[0]) << 32) ^
+                          (static_cast<uint64_t>(BuildMark::Parts[7]) ^ BuildMark::PartsChecksum);
     return fold != 0;
 }
 }
@@ -73,9 +89,9 @@ void Initialize()
 {
     std::lock_guard<std::mutex> lock(g_Mutex);
     g_Initialized.store(true, std::memory_order_release);
-    g_BuildId = AurionWatermark::BuildId;
-    g_Commit = AurionWatermark::Commit;
-    g_BrandId = AurionWatermark::BrandId;
+    g_BuildId = DecodeMark(BuildMark::BuildId);
+    g_Commit = DecodeMark(BuildMark::Commit);
+    g_BrandId = DecodeMark(BuildMark::BrandId);
     const bool intact = VerifyInvariant();
     g_Intact.store(intact, std::memory_order_release);
 
@@ -157,7 +173,7 @@ std::string VersionWithBuild()
 
 uint32_t ProtocolSalt()
 {
-    return (AurionWatermark::Parts[4] ^ (AurionWatermark::Parts[5] << 1) ^ AurionWatermark::BrandTag) & 0xFFFFFFFFu;
+    return (BuildMark::Parts[4] ^ (BuildMark::Parts[5] << 1) ^ BuildMark::BrandTag) & 0xFFFFFFFFu;
 }
 
 std::string Details()

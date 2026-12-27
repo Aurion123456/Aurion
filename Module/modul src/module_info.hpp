@@ -9,10 +9,10 @@
 namespace ModuleInfo
 {
 
-inline const char* ExecutorName = XORSTR_STATIC("Aurion");
-inline constexpr const wchar_t* ExecutorNameW = L"Aurion";
+inline const char* ExecutorName = XORSTR_STATIC("Runtime");
+inline constexpr const wchar_t* ExecutorNameW = L"Runtime";
 inline const char* IdentifyExecutorName = XORSTR_STATIC("");
-inline const char* BrandTitle = XORSTR_STATIC("AURION");
+inline const char* BrandTitle = XORSTR_STATIC("RUNTIME");
 inline constexpr const char* Version = AURION_VERSION;
 inline constexpr const char* VersionLabel = "v" AURION_VERSION;
 
@@ -34,8 +34,6 @@ inline const char* UpdaterUserAgent = XORSTR_STATIC("Updater");
 
 
 inline const char* ExecutorUserAgent = XORSTR_STATIC("1.0");
-inline const char* FingerprintHeader = XORSTR_STATIC("Aurion-Fingerprint");
-inline const char* UserIdentifierHeader = XORSTR_STATIC("Aurion-User-Identifier");
 
 
 inline constexpr const char* CommHost = "127.0.0.1";

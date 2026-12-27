@@ -633,7 +633,7 @@ void App::RenderVersions(Gfx& g) {
         };
         heading(80, L"FILTER BY LAUNCHER");
         sideRow(111, L"All launchers", Icon::LayoutGrid, installedCount, verSideSel == 0, ActVerFilter, 0, false, false, Hex(0xBDBDBD));
-        heading(160, L"AURION V1");
+        heading(160, L"RUNTIME");
         sideRow(192, L"All versions", Icon::LayoutGrid, installedCount, verSideSel == 1, ActVerFilter, 1, false, false, Hex(0xBDBDBD));
         sideRow(228, L"Running builds", Icon::LayoutGrid, runningInstalled, verSideSel == 2, ActVerFilter, 2, false, false, Hex(0x7C7C7C));
         sideRow(264, L"Idle builds", Icon::LayoutGrid, idleInstalled, verSideSel == 3, ActVerFilter, 3, false, false, Hex(0x7C7C7C));
@@ -685,7 +685,7 @@ void App::RenderVersions(Gfx& g) {
             bool amber = (i == 2 && installedVersions.empty());
             g.FillRound(c, 10.0f, Hex(0x1A1A1A));
             g.StrokeRound(c, 10.0f, amber ? Color{ 0.38f, 0.38f, 0.38f, 0.40f } : Hex(0x262626), 1.0f);
-            const wchar_t* labels[3] = { L"AURION V1 SUPPORTS", L"ROBLOX LIVE", L"YOUR SETUP" };
+            const wchar_t* labels[3] = { L"RUNTIME SUPPORTS", L"ROBLOX LIVE", L"YOUR SETUP" };
             g.TextSpaced(R(c.left + 14, c.top + 9, infoW - 24, 14), labels[i], 10.0f, Hex(0x8A8A8A), 600, 0.08f, Align::Near, Align::Center);
             if (i == 0) {
                 g.Text(R(c.left + 14, c.top + 26, infoW - 24, 22), L"0.751.0.40490", 12.5f, Col::Text, 700, false, Align::Near, Align::Center);
@@ -828,7 +828,7 @@ void App::RenderVersions(Gfx& g) {
         g.StrokeRound(panel, 14.0f, Hex(0x242424), 1.0f);
         DrawIcon(g, Icon::LayoutGrid, R(Cx(panel) - 11, panel.top + 62, 22, 22), Hex(0x8A8A8A), 1.5f);
         g.Text(R(panel.left, panel.top + 96, W(panel), 22), L"No launcher clients here", 13.0f, Hex(0xC8C8C8), 500, false, Align::Center, Align::Center);
-        g.Text(R(panel.left, panel.top + 122, W(panel), 20), L"Install one to manage it from Aurion V1.", 12.0f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
+        g.Text(R(panel.left, panel.top + 122, W(panel), 20), L"Install one to manage it from Runtime.", 12.0f, Hex(0x7C7C7C), 400, false, Align::Center, Align::Center);
     }
 }
 

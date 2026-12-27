@@ -100,13 +100,13 @@ void MainThread(HMODULE hModule)
         if (GetEnvironmentVariableW(L"LOCALAPPDATA", local, MAX_PATH) > 0 && local[0])
         {
             std::error_code ec;
-            const std::filesystem::path marker = std::filesystem::path(local) / L"Aurion" /
+            const std::filesystem::path marker = std::filesystem::path(local) / L"Runtime" /
                                                  (L"external-" + std::to_wstring(GetCurrentProcessId()) + L".flag");
             if (std::filesystem::exists(marker, ec))
             {
                 std::filesystem::remove(marker, ec);
                 module::core::graphics::ui::SetExternalUIMode(true);
-                LOG_INFO("Module", "Injected from AurionUI; external UI mode enabled");
+                LOG_INFO("Module", "External UI mode enabled");
             }
         }
     }
@@ -152,24 +152,24 @@ void MainThread(HMODULE hModule)
 
 
 
-    std::filesystem::path aurionRoot;
+    std::filesystem::path runtimeRoot;
     wchar_t modulePath[MAX_PATH] = {};
     if (GetModuleFileNameW(hModule, modulePath, MAX_PATH) > 0)
     {
         const std::filesystem::path moduleDir = std::filesystem::path(modulePath).parent_path();
         if (!moduleDir.empty() && !moduleDir.parent_path().empty())
-            aurionRoot = moduleDir.parent_path() / ModuleInfo::ExecutorName;
+            runtimeRoot = moduleDir.parent_path() / ModuleInfo::ExecutorName;
     }
-    if (aurionRoot.empty())
+    if (runtimeRoot.empty())
     {
         char localAppData[MAX_PATH] = {};
         if (GetEnvironmentVariableA(("LOCALAPPDATA"), localAppData, MAX_PATH) && localAppData[0] != '\0')
-            aurionRoot = std::filesystem::path(localAppData) / "Roblox" / "Versions" / ModuleInfo::ExecutorName;
+            runtimeRoot = std::filesystem::path(localAppData) / "Roblox" / "Versions" / ModuleInfo::ExecutorName;
         else
-            aurionRoot = std::filesystem::path(ModuleInfo::ExecutorName);
+            runtimeRoot = std::filesystem::path(ModuleInfo::ExecutorName);
     }
-    Shared::workspace_folder = aurionRoot / "Workspace";
-    Shared::scripts_folder = aurionRoot / "Scripts";
+    Shared::workspace_folder = runtimeRoot / "Workspace";
+    Shared::scripts_folder = runtimeRoot / "Scripts";
 
     {
         std::error_code ec;
@@ -192,13 +192,13 @@ void MainThread(HMODULE hModule)
     module::core::graphics::graphics->initialize();
     Health::SetComponent("Graphics", module::core::graphics::graphics->is_initialized,
                          module::core::graphics::graphics->is_initialized ? "initialized" : "swapchain not ready");
-    module::core::graphics::ui::c_ui::queue_toast("Aurion", "Welcome to Aurion");
+    module::core::graphics::ui::c_ui::queue_toast("Runtime", "Ready");
 }
 
 
 
 
-extern "C" __declspec(dllexport) void Aurion_emu_attach(const aurion::emu_api::Api* api)
+extern "C" __declspec(dllexport) void ModAttach(const runtime::emu_api::Api* api)
 {
     EmuBridge::Attach(api);
 

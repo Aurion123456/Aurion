@@ -9,7 +9,10 @@ namespace BuildIdentity
 {
 namespace Anchors
 {
-
+inline bool TextPresent(const unsigned char* data)
+{
+    return data && data[0] != BuildMark::kKey;
+}
 
 inline bool Group(int index)
 {
@@ -17,14 +20,14 @@ inline bool Group(int index)
         return false;
     const uint32_t i = static_cast<uint32_t>(index);
     uint32_t value = 0xA5A5F00Du ^ (i * 0x9E3779B9u);
-    value = (value ^ AurionWatermark::Parts[index % 8]) * 16777619u + i * 0x45D9F3Bu;
-    value = (value ^ AurionWatermark::Parts[(index + 3) % 8]) * 16777619u + (i ^ 0x5A5Au);
-    return value == AurionWatermark::GroupChecksum[index];
+    value = (value ^ BuildMark::Parts[index % 8]) * 16777619u + i * 0x45D9F3Bu;
+    value = (value ^ BuildMark::Parts[(index + 3) % 8]) * 16777619u + (i ^ 0x5A5Au);
+    return value == BuildMark::GroupChecksum[index];
 }
 
 inline bool Entry()
 {
-    return Group(0) && AurionWatermark::BrandTag == 0x41555249u && AurionWatermark::BuildId[0] != '\0';
+    return Group(0) && BuildMark::BrandTag == 0x6D2F91C4u && TextPresent(BuildMark::BuildId);
 }
 
 inline bool Protocol()
@@ -34,7 +37,7 @@ inline bool Protocol()
 
 inline bool Lua()
 {
-    return Group(2) && AurionWatermark::BrandId[0] != '\0';
+    return Group(2) && TextPresent(BuildMark::BrandId);
 }
 
 inline bool Updater()

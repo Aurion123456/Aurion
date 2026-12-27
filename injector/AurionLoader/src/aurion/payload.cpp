@@ -19,7 +19,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace AurionPayload
+namespace RuntimePayload
 {
 namespace
 {
@@ -32,8 +32,8 @@ namespace
 
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.6/Module.dll";
-constexpr uint64_t kModuleSize = 25522176;
-constexpr char kModuleSha256[] = "3164c4e09b17606aaee29f33bd43f06a8cbc6bfa56f81234301a2806e9f7ee53";
+constexpr uint64_t kModuleSize = 25519104;
+constexpr char kModuleSha256[] = "051fd395aac8d67cbd236f2475ae94db2d0dbbe663f1979cddd28307ca7d3fb0";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.6/decompiler.exe";
@@ -123,17 +123,17 @@ std::wstring SystemTempDirectory()
 
 
 
-std::wstring LocalAppDataAurionDirectory()
+std::wstring LocalAppDataRuntimeDirectory()
 {
     wchar_t localAppData[MAX_PATH]{};
     const DWORD len =
         GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
     const std::wstring base =
         (len > 0 && len < std::size(localAppData)) ? std::wstring(localAppData, len) : std::wstring(L".");
-    return JoinPath(base, L"Aurion");
+    return JoinPath(base, L"Runtime");
 }
 
-std::wstring CacheDirectory() { return JoinPath(LocalAppDataAurionDirectory(), L"payloads"); }
+std::wstring CacheDirectory() { return JoinPath(LocalAppDataRuntimeDirectory(), L"payloads"); }
 
 std::wstring CachePathFor(const wchar_t* fileName) { return JoinPath(CacheDirectory(), fileName); }
 
@@ -247,7 +247,7 @@ bool HttpGetBytes(const wchar_t* url, std::vector<uint8_t>& bytes, std::string& 
         return false;
 
     InternetHandle session(
-        WinHttpOpen(L"AurionV1Loader/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
+        WinHttpOpen(L"RuntimeLoader/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, WINHTTP_NO_PROXY_NAME,
                     WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session)
     {
@@ -276,7 +276,7 @@ bool HttpGetBytes(const wchar_t* url, std::vector<uint8_t>& bytes, std::string& 
     DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
 
-    constexpr wchar_t kHeaders[] = L"User-Agent: AurionV1Loader/1.0\r\nAccept: */*\r\n";
+    constexpr wchar_t kHeaders[] = L"User-Agent: RuntimeLoader/1.0\r\nAccept: */*\r\n";
     if (!WinHttpAddRequestHeaders(request.handle, kHeaders, static_cast<DWORD>(-1),
                                   WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE))
     {
@@ -668,8 +668,7 @@ bool TryReadLocalPayload(const wchar_t* fileName, bool wantDll, const char* requ
         bytes.clear();
         return false;
     }
-    if (requiredExport && !PeHasExport(bytes, requiredExport) &&
-        !(std::strcmp(requiredExport, "Aurion_emu_attach") == 0 && PeHasExport(bytes, "aurion_emu_attach")))
+    if (requiredExport && !PeHasExport(bytes, requiredExport))
     {
         detail = Utf8FromWide(path) + " is missing the " + requiredExport + " export (stale local build)";
         bytes.clear();
@@ -781,11 +780,11 @@ std::vector<std::wstring> PayloadCandidates(const wchar_t* fileName, const wchar
             urls.push_back(std::move(url));
     };
 
-    const std::wstring base = WithoutTrailingSlash(ReadEnvWide(L"AURION_PAYLOAD_CDN"));
+    const std::wstring base = WithoutTrailingSlash(ReadEnvWide(L"RT_PAYLOAD_CDN"));
     if (!base.empty())
         add(base + L"/" + fileName);
 
-    const std::wstring repo = WithoutTrailingSlash(ReadEnvWide(L"AURION_RELEASE_REPO"));
+    const std::wstring repo = WithoutTrailingSlash(ReadEnvWide(L"RT_RELEASE_REPO"));
     if (!repo.empty())
         add(L"https://github.com/" + repo + L"/releases/latest/download/" + fileName);
 
@@ -905,7 +904,7 @@ void EnsureVcRedistributable(const ProgressFn& progress)
     std::wstring installerPath;
     std::wstring tempInstallerDirectory;
     auto useTempInstaller = [&]() {
-        tempInstallerDirectory = JoinPath(SystemTempDirectory(), L"AurionV1Loader-vcredist");
+        tempInstallerDirectory = JoinPath(SystemTempDirectory(), L"RuntimeLoader-vcredist");
         std::error_code ec;
         std::filesystem::create_directories(tempInstallerDirectory, ec);
         installerPath = JoinPath(tempInstallerDirectory, L"vc_redist.x64.exe");
@@ -1023,7 +1022,7 @@ bool CreateRuntimeDirectory(std::wstring& directory, std::string& error)
             error = "BCryptGenRandom failed while naming the runtime directory";
             return false;
         }
-        const std::wstring candidate = JoinPath(temp, L"AurionV1Loader-" + token);
+        const std::wstring candidate = JoinPath(temp, L"RuntimeLoader-" + token);
         if (CreateDirectoryW(candidate.c_str(), nullptr))
         {
             const DWORD attributes = GetFileAttributesW(candidate.c_str());
@@ -1053,7 +1052,7 @@ bool CreateRuntimeDirectory(std::wstring& directory, std::string& error)
     return false;
 }
 
-constexpr wchar_t kRuntimeOwnerMarker[] = L".aurion-owner";
+constexpr wchar_t kRuntimeOwnerMarker[] = L".runtime-owner";
 constexpr auto kUnmarkedRuntimeExpiry = std::chrono::hours(1);
 
 std::wstring RuntimeOwnerMarkerPath(const std::wstring& directory)
@@ -1087,7 +1086,7 @@ bool WriteRuntimeOwnerMarker(const std::wstring& directory, std::string& error)
         return false;
     }
     std::ostringstream text;
-    text << "aurion-runtime-owner 1\n"
+    text << "runtime-owner 1\n"
          << static_cast<unsigned long>(GetCurrentProcessId()) << "\n"
          << created << "\n";
     const std::string bytes = text.str();
@@ -1131,7 +1130,7 @@ bool ReadRuntimeOwnerMarker(const std::wstring& directory, uint32_t& pid, uint64
     std::string header;
     unsigned long long rawPid = 0;
     unsigned long long rawCreated = 0;
-    if (!(stream >> header >> rawPid >> rawCreated) || header != "aurion-runtime-owner")
+    if (!(stream >> header >> rawPid >> rawCreated) || header != "runtime-owner")
         return false;
     if (rawPid == 0 || rawPid > 0xFFFFFFFFull)
         return false;
@@ -1211,7 +1210,7 @@ void SweepOrphanedRuntimeDirectories()
     for (std::filesystem::directory_iterator it(temp, ec), end; !ec && it != end; it.increment(ec))
     {
         const std::wstring name = it->path().filename().wstring();
-        if (name.rfind(L"AurionV1Loader-", 0) != 0 || name == L"AurionV1Loader-vcredist")
+        if (name.rfind(L"RuntimeLoader-", 0) != 0 || name == L"RuntimeLoader-vcredist")
             continue;
         std::error_code typeEc;
         if (!it->is_directory(typeEc) || typeEc)
@@ -1249,7 +1248,7 @@ void RemoveRuntimeOwnerMarker(const std::wstring& directory)
 
 
 
-std::wstring StagingDirectory() { return JoinPath(LocalAppDataAurionDirectory(), L"staging"); }
+std::wstring StagingDirectory() { return JoinPath(LocalAppDataRuntimeDirectory(), L"staging"); }
 
 std::wstring StagedPath(const wchar_t* fileName) { return JoinPath(StagingDirectory(), fileName); }
 
@@ -1295,7 +1294,7 @@ bool ClearSystemStaging(const ProgressFn& progress, std::string& error)
             return false;
         }
         const std::wstring orphan =
-            JoinPath(SystemTempDirectory(), L"AurionV1Loader-stale-" + token + L"-" + fileName);
+            JoinPath(SystemTempDirectory(), L"RuntimeLoader-stale-" + token + L"-" + fileName);
         if (!MoveFileExW(path.c_str(), orphan.c_str(), MOVEFILE_WRITE_THROUGH))
         {
             error = "locked stale payload " + Utf8FromWide(path) + " could not be moved: " +
@@ -1333,7 +1332,7 @@ bool StageAll(const ProgressFn& progress, RuntimePayloads& out, std::string& err
     bool moduleReady = false;
     bool localModulePresent = false;
     std::string localModuleDetail;
-    if (TryReadLocalPayload(L"Module.dll", true, "Aurion_emu_attach", moduleBytes, localModulePresent,
+    if (TryReadLocalPayload(L"Module.dll", true, "ModAttach", moduleBytes, localModulePresent,
                                localModuleDetail))
     {
         moduleReady = true;
@@ -1484,7 +1483,7 @@ void PrefetchPayloads(const ProgressFn& progress)
         std::vector<uint8_t> localBytes;
         bool localPresent = false;
         std::string localDetail;
-        if (TryReadLocalPayload(L"Module.dll", true, "Aurion_emu_attach", localBytes, localPresent, localDetail))
+        if (TryReadLocalPayload(L"Module.dll", true, "ModAttach", localBytes, localPresent, localDetail))
         {
         }
         else

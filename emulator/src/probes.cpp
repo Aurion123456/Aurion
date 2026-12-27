@@ -680,7 +680,7 @@ void scan_exec_region(const RawRegionKey& key, uint32_t& found, uint32_t& patche
                 if (!queued) {
                     ++skipped;
                     detlog::det(detlog::DetSource::Emulator, detlog::DetKind::RawSyscall, detlog::DetVerdict::Suspicious,
-                                EMU_RETURN_ADDRESS(), stub_addr, ssn, reinterpret_cast<uintptr_t>(relay), 0);
+                                RT_RETURN_ADDRESS(), stub_addr, ssn, reinterpret_cast<uintptr_t>(relay), 0);
                 }
                 scan_pos = off + 11;
                 continue;
@@ -704,7 +704,7 @@ void scan_exec_region(const RawRegionKey& key, uint32_t& found, uint32_t& patche
                 ++skipped;
             }
             detlog::det(detlog::DetSource::Emulator, detlog::DetKind::RawSyscall, detlog::DetVerdict::Suspicious,
-                        EMU_RETURN_ADDRESS(), pp.stub_addr, pp.ssn, pp.relay, did_patch ? 1 : 0);
+                        RT_RETURN_ADDRESS(), pp.stub_addr, pp.ssn, pp.relay, did_patch ? 1 : 0);
         }
     }
 }
@@ -848,7 +848,7 @@ SIZE_T WINAPI vq(LPCVOID addr, PMEMORY_BASIC_INFORMATION mbi, SIZE_T len) {
         return r;
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::MemQuery, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(addr), r, mbi ? mbi->Protect : 0,
+                RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(addr), r, mbi ? mbi->Protect : 0,
                 mbi ? mbi->RegionSize : 0);
     return r;
 }
@@ -857,7 +857,7 @@ BOOL WINAPI vp(LPVOID addr, SIZE_T len, DWORD new_prot, PDWORD old_prot) {
     auto fn = reinterpret_cast<VirtualProtectFn>(g_vp.load(std::memory_order_acquire));
     BOOL r = fn ? fn(addr, len, new_prot, old_prot) : FALSE;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ProtChange, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(addr), len, new_prot, old_prot ? *old_prot : 0);
+                RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(addr), len, new_prot, old_prot ? *old_prot : 0);
     return r;
 }
 
@@ -865,14 +865,14 @@ NTSTATUS WINAPI nt_pvm(HANDLE proc, PVOID* base_addr, PSIZE_T region_size, ULONG
     auto fn = reinterpret_cast<NtPvmFn>(g_ntpvm.load(std::memory_order_acquire));
     NTSTATUS st = fn ? fn(proc, base_addr, region_size, new_prot, old_prot) : static_cast<NTSTATUS>(0xC0000001L);
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ProtChange, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), base_addr ? reinterpret_cast<uintptr_t>(*base_addr) : 0,
+                RT_RETURN_ADDRESS(), base_addr ? reinterpret_cast<uintptr_t>(*base_addr) : 0,
                 region_size ? *region_size : 0, new_prot, old_prot ? *old_prot : 0);
     return st;
 }
 
 NTSTATUS WINAPI nt_continue(PCONTEXT ctx, BOOLEAN test_alert) {
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), ctx ? ctx->Rip : 0, static_cast<uint64_t>(test_alert), 0, 0);
+                RT_RETURN_ADDRESS(), ctx ? ctx->Rip : 0, static_cast<uint64_t>(test_alert), 0, 0);
     auto fn = reinterpret_cast<NtContFn>(g_ntcont.load(std::memory_order_acquire));
     return fn ? fn(ctx, test_alert) : static_cast<NTSTATUS>(0xC0000001L);
 }
@@ -881,7 +881,7 @@ NTSTATUS WINAPI nt_sif(HANDLE file, PVOID io_status, PVOID file_info, ULONG len,
     auto fn = reinterpret_cast<NtSifFn>(g_ntsif.load(std::memory_order_acquire));
     NTSTATUS st = fn ? fn(file, io_status, file_info, len, info_class) : static_cast<NTSTATUS>(0xC0000001L);
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HandleQuery, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), info_class, len,
+                RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), info_class, len,
                 static_cast<uint64_t>(static_cast<uint32_t>(st)));
     return st;
 }
@@ -890,7 +890,7 @@ BOOL WINAPI get_mitigation_policy(HANDLE proc, PROCESS_MITIGATION_POLICY policy,
     auto fn = reinterpret_cast<GetMitigationFn>(g_get_mitigation.load(std::memory_order_acquire));
     BOOL r = fn ? fn(proc, policy, buf, len) : FALSE;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::EnvAccess, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), static_cast<uint64_t>(policy), len, static_cast<uint64_t>(r), 0);
+                RT_RETURN_ADDRESS(), static_cast<uint64_t>(policy), len, static_cast<uint64_t>(r), 0);
     return r;
 }
 
@@ -899,7 +899,7 @@ BOOL WINAPI dbg() {
     auto fn = reinterpret_cast<DebuggerFn>(g_dbg.load(std::memory_order_acquire));
     BOOL r = fn ? fn() : FALSE;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Suspicious,
-                EMU_RETURN_ADDRESS(), static_cast<uint64_t>(r), 0, 0, 0);
+                RT_RETURN_ADDRESS(), static_cast<uint64_t>(r), 0, 0, 0);
     return r;
 }
 
@@ -908,7 +908,7 @@ FARPROC WINAPI gpa(HMODULE module, LPCSTR name) {
     FARPROC r = fn ? fn(module, name) : nullptr;
     if (name) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::Resolve, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), pack_name(name), reinterpret_cast<uintptr_t>(r),
+                    RT_RETURN_ADDRESS(), pack_name(name), reinterpret_cast<uintptr_t>(r),
                     reinterpret_cast<uintptr_t>(module), 0);
     }
     if (config::stealth() && r && reinterpret_cast<uintptr_t>(name) > 0xFFFF &&
@@ -925,7 +925,7 @@ HANDLE WINAPI snap(DWORD flags, DWORD pid) {
     auto fn = reinterpret_cast<ToolhelpFn>(g_snap.load(std::memory_order_acquire));
     HANDLE r = fn ? fn(flags, pid) : INVALID_HANDLE_VALUE;
     auto kind = (flags & TH32CS_SNAPTHREAD) ? detlog::DetKind::ThreadEnum : detlog::DetKind::ModuleEnum;
-    detlog::det(detlog::DetSource::Hyperion, kind, detlog::DetVerdict::Observed, EMU_RETURN_ADDRESS(), flags, pid,
+    detlog::det(detlog::DetSource::Hyperion, kind, detlog::DetVerdict::Observed, RT_RETURN_ADDRESS(), flags, pid,
                 reinterpret_cast<uintptr_t>(r), 0);
     return r;
 }
@@ -950,7 +950,7 @@ BOOL WINAPI enum_mods(HANDLE process, HMODULE* modules, DWORD size, LPDWORD need
         filter_hmodule_list(modules, size, needed);
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ModuleEnum, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(process), needed ? *needed : 0, size,
+                RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(process), needed ? *needed : 0, size,
                 static_cast<uint64_t>(r));
     return r;
 }
@@ -962,7 +962,7 @@ BOOL WINAPI enum_mods_ex(HANDLE process, HMODULE* modules, DWORD size, LPDWORD n
         filter_hmodule_list(modules, size, needed);
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ModuleEnum, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(process), needed ? *needed : 0, filter_flag,
+                RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(process), needed ? *needed : 0, filter_flag,
                 static_cast<uint64_t>(r));
     return r;
 }
@@ -1088,7 +1088,7 @@ HMODULE WINAPI mhw(LPCWSTR name) {
     auto fn = reinterpret_cast<ModHandleWFn>(g_mhw.load(std::memory_order_acquire));
     HMODULE r = fn ? fn(name) : nullptr;
     detlog::det(detlog::DetSource::Hyperion, seen ? detlog::DetKind::SelfSeen : detlog::DetKind::ModuleEnum,
-                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, EMU_RETURN_ADDRESS(),
+                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, RT_RETURN_ADDRESS(),
                 reinterpret_cast<uintptr_t>(name), reinterpret_cast<uintptr_t>(r), 0, 0);
     return r;
 }
@@ -1102,7 +1102,7 @@ HMODULE WINAPI mha(LPCSTR name) {
     auto fn = reinterpret_cast<ModHandleAFn>(g_mha.load(std::memory_order_acquire));
     HMODULE r = fn ? fn(name) : nullptr;
     detlog::det(detlog::DetSource::Hyperion, seen ? detlog::DetKind::SelfSeen : detlog::DetKind::ModuleEnum,
-                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, EMU_RETURN_ADDRESS(),
+                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, RT_RETURN_ADDRESS(),
                 pack_name(name), reinterpret_cast<uintptr_t>(r), 0, 0);
     return r;
 }
@@ -1118,7 +1118,7 @@ BOOL WINAPI mhx(DWORD flags, LPCWSTR name, HMODULE* out) {
     auto fn = reinterpret_cast<ModHandleExWFn>(g_mhx.load(std::memory_order_acquire));
     BOOL r = fn ? fn(flags, name, out) : FALSE;
     detlog::det(detlog::DetSource::Hyperion, seen ? detlog::DetKind::SelfSeen : detlog::DetKind::ModuleEnum,
-                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, EMU_RETURN_ADDRESS(), flags,
+                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, RT_RETURN_ADDRESS(), flags,
                 reinterpret_cast<uintptr_t>(name), static_cast<uint64_t>(r), 0);
     return r;
 }
@@ -1134,7 +1134,7 @@ BOOL WINAPI mhxa(DWORD flags, LPCSTR name, HMODULE* out) {
     auto fn = reinterpret_cast<ModHandleExAFn>(g_mhxa.load(std::memory_order_acquire));
     BOOL r = fn ? fn(flags, name, out) : FALSE;
     detlog::det(detlog::DetSource::Hyperion, seen ? detlog::DetKind::SelfSeen : detlog::DetKind::ModuleEnum,
-                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, EMU_RETURN_ADDRESS(), flags,
+                seen ? detlog::DetVerdict::Confirmed : detlog::DetVerdict::Observed, RT_RETURN_ADDRESS(), flags,
                 pack_name(name), static_cast<uint64_t>(r), 0);
     return r;
 }
@@ -1143,7 +1143,7 @@ HANDLE WINAPI open_proc(DWORD access, BOOL inherit, DWORD pid) {
     auto fn = reinterpret_cast<OpenProcFn>(g_open.load(std::memory_order_acquire));
     HANDLE r = fn ? fn(access, inherit, pid) : nullptr;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ProcOpen,
-                detlog::DetVerdict::Observed, EMU_RETURN_ADDRESS(), pid, access,
+                detlog::DetVerdict::Observed, RT_RETURN_ADDRESS(), pid, access,
                 reinterpret_cast<uintptr_t>(r), 0);
     return r;
 }
@@ -1155,7 +1155,7 @@ PVOID WINAPI lookup(DWORD64 pc, PDWORD64 image_base, PVOID history) {
     auto fn = reinterpret_cast<LookupFn>(g_lookup.load(std::memory_order_acquire));
     PVOID r = fn ? fn(pc, image_base, history) : nullptr;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::PdataCheck, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), pc, image_base ? *image_base : 0, reinterpret_cast<uintptr_t>(r), 0);
+                RT_RETURN_ADDRESS(), pc, image_base ? *image_base : 0, reinterpret_cast<uintptr_t>(r), 0);
     return r;
 }
 
@@ -1174,7 +1174,7 @@ USHORT WINAPI cap_bt(ULONG skip, ULONG capture, PVOID* backtrace, PULONG hash) {
         }
         if (out != n) {
             detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::StackWalk, detlog::DetVerdict::Observed,
-                        EMU_RETURN_ADDRESS(), n, out, 0, 0);
+                        RT_RETURN_ADDRESS(), n, out, 0, 0);
         }
         n = out;
     }
@@ -1201,7 +1201,7 @@ ULONG WINAPI walk_frame_chain(PVOID* callers, ULONG count, ULONG flags) {
         for (ULONG i = out; i < n && i < count; ++i) callers[i] = nullptr;
         if (out != n) {
             detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::StackWalk, detlog::DetVerdict::Observed,
-                        EMU_RETURN_ADDRESS(), n, out, 0, 0);
+                        RT_RETURN_ADDRESS(), n, out, 0, 0);
         }
         n = out;
     }
@@ -1217,7 +1217,7 @@ PVOID WINAPI rtl_virtual_unwind(ULONG handler_type, DWORD64 image_base, DWORD64 
         if (context) context->Rip = 0;
         (void)ctx_ptrs;
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::StackWalk, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), control_pc, 0, 0, 0);
+                    RT_RETURN_ADDRESS(), control_pc, 0, 0, 0);
         return nullptr;
     }
     auto fn = reinterpret_cast<RtlVirtualUnwindFn>(g_rtl_vunwind.load(std::memory_order_acquire));
@@ -1595,7 +1595,7 @@ ULONGLONG WINAPI tick() {
     ULONGLONG r = fn ? fn() : 0;
     if (detlog::active()) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::TimingProbe, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), r, 0, 0, 0);
+                    RT_RETURN_ADDRESS(), r, 0, 0, 0);
     }
     return r;
 }
@@ -1605,7 +1605,7 @@ BOOL WINAPI qpc(LARGE_INTEGER* out) {
     BOOL r = fn ? fn(out) : FALSE;
     if (detlog::active()) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::TimingProbe, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), static_cast<uint64_t>(r), out ? static_cast<uint64_t>(out->QuadPart) : 0, 0,
+                    RT_RETURN_ADDRESS(), static_cast<uint64_t>(r), out ? static_cast<uint64_t>(out->QuadPart) : 0, 0,
                     0);
     }
     return r;
@@ -1616,7 +1616,7 @@ BOOL WINAPI unbiased_time(PULONGLONG out) {
     BOOL r = fn ? fn(out) : FALSE;
     if (detlog::active()) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::TimingProbe, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), static_cast<uint64_t>(r), out ? *out : 0, 0, 0);
+                    RT_RETURN_ADDRESS(), static_cast<uint64_t>(r), out ? *out : 0, 0, 0);
     }
     return r;
 }
@@ -1626,7 +1626,7 @@ void WINAPI precise_ft(LPFILETIME out) {
     if (fn) fn(out);
     if (detlog::active()) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::TimingProbe, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), out ? out->dwLowDateTime : 0, out ? out->dwHighDateTime : 0, 0, 0);
+                    RT_RETURN_ADDRESS(), out ? out->dwLowDateTime : 0, out ? out->dwHighDateTime : 0, 0, 0);
     }
 }
 
@@ -1635,7 +1635,7 @@ void WINAPI sys_ft(LPFILETIME out) {
     if (fn) fn(out);
     if (detlog::active()) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::TimingProbe, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), out ? out->dwLowDateTime : 0, out ? out->dwHighDateTime : 0, 0, 0);
+                    RT_RETURN_ADDRESS(), out ? out->dwLowDateTime : 0, out ? out->dwHighDateTime : 0, 0, 0);
     }
 }
 
@@ -1762,14 +1762,14 @@ NTSTATUS WINAPI nt_qip(HANDLE process, ULONG cls, PVOID info, ULONG len, PULONG 
             }
             if (ret_len) *ret_len = static_cast<ULONG>(sz);
             detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Observed,
-                        EMU_RETURN_ADDRESS(), cls, val, sz, 0);
+                        RT_RETURN_ADDRESS(), cls, val, sz, 0);
             return 0;
         }
     }
     auto fn = reinterpret_cast<NtQipFn>(g_ntqip.load(std::memory_order_acquire));
     NTSTATUS r = fn ? fn(process, cls, info, len, ret_len) : win::STATUS_PROCEDURE_NOT_FOUND_VAL;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), cls, reinterpret_cast<uintptr_t>(info), static_cast<uint32_t>(r), 0);
+                RT_RETURN_ADDRESS(), cls, reinterpret_cast<uintptr_t>(info), static_cast<uint32_t>(r), 0);
     return r;
 }
 
@@ -1777,7 +1777,7 @@ NTSTATUS WINAPI nt_qo(HANDLE handle, ULONG cls, PVOID info, ULONG len, PULONG re
     auto fn = reinterpret_cast<NtQoFn>(g_ntqo.load(std::memory_order_acquire));
     NTSTATUS r = fn ? fn(handle, cls, info, len, ret_len) : win::STATUS_PROCEDURE_NOT_FOUND_VAL;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), cls, reinterpret_cast<uintptr_t>(info), static_cast<uint32_t>(r), 0);
+                RT_RETURN_ADDRESS(), cls, reinterpret_cast<uintptr_t>(info), static_cast<uint32_t>(r), 0);
     return r;
 }
 
@@ -1811,7 +1811,7 @@ BOOL WINAPI get_thread_ctx(HANDLE thread, LPCONTEXT ctx) {
         scrub_debug_context(ctx);
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(ctx), static_cast<uint64_t>(r), 0, 0);
+                RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(ctx), static_cast<uint64_t>(r), 0, 0);
     return r;
 }
 
@@ -1822,7 +1822,7 @@ NTSTATUS WINAPI nt_gct(HANDLE thread, PVOID context) {
         scrub_debug_context(static_cast<PCONTEXT>(context));
     }
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(context), static_cast<uint32_t>(r), 0, 0);
+                RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(context), static_cast<uint32_t>(r), 0, 0);
     return r;
 }
 
@@ -1830,7 +1830,7 @@ NTSTATUS WINAPI nt_sit(HANDLE thread, ULONG cls, PVOID info, ULONG len) {
     auto fn = reinterpret_cast<NtSitFn>(g_ntsit.load(std::memory_order_acquire));
     NTSTATUS r = fn ? fn(thread, cls, info, len) : win::STATUS_PROCEDURE_NOT_FOUND_VAL;
     detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::DebugCheck, detlog::DetVerdict::Observed,
-                EMU_RETURN_ADDRESS(), cls, (cls == THREAD_HIDE_FROM_DEBUGGER) ? 1 : 0, static_cast<uint32_t>(r), 0);
+                RT_RETURN_ADDRESS(), cls, (cls == THREAD_HIDE_FROM_DEBUGGER) ? 1 : 0, static_cast<uint32_t>(r), 0);
     return r;
 }
 
@@ -1845,7 +1845,7 @@ NTSTATUS WINAPI nt_qit(HANDLE thread, ULONG cls, PVOID info, ULONG len, PULONG r
             uintptr_t benign = ntdll ? reinterpret_cast<uintptr_t>(GetProcAddress(ntdll, "RtlUserThreadStart")) : 0;
             std::memcpy(info, &benign, sizeof(uintptr_t));
             detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::ThreadEnum, detlog::DetVerdict::Observed,
-                        EMU_RETURN_ADDRESS(), start, benign, 0, 0);
+                        RT_RETURN_ADDRESS(), start, benign, 0, 0);
         }
     }
     return r;
@@ -1874,7 +1874,7 @@ NTSTATUS WINAPI nt_open_sec(PHANDLE section_handle, ACCESS_MASK access, PVOID ob
             if (ends_with_ci_w(buf, wlen, L"\\ntdll.dll") || ends_with_ci_w(buf, wlen, L"\\kernel32.dll")) {
                 if (section_handle) *section_handle = nullptr;
                 detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::Resolve, detlog::DetVerdict::Observed,
-                            EMU_RETURN_ADDRESS(), access, wlen, 0, 0);
+                            RT_RETURN_ADDRESS(), access, wlen, 0, 0);
                 return win::STATUS_OBJECT_NAME_NOT_FOUND_VAL;
             }
         }
@@ -2229,7 +2229,7 @@ DWORD WINAPI final_path_w(HANDLE file, LPWSTR out, DWORD cch, DWORD flags) {
         out[0] = L'\0';
         SetLastError(ERROR_FILE_NOT_FOUND);
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HandleQuery, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), flags, 0, 0);
+                    RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), flags, 0, 0);
         return 0;
     }
     return r;
@@ -2242,7 +2242,7 @@ DWORD WINAPI final_path_a(HANDLE file, LPSTR out, DWORD cch, DWORD flags) {
         out[0] = '\0';
         SetLastError(ERROR_FILE_NOT_FOUND);
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HandleQuery, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), flags, 0, 0);
+                    RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), flags, 0, 0);
         return 0;
     }
     return r;
@@ -2271,7 +2271,7 @@ BOOL WINAPI file_info_by_handle(HANDLE file, FILE_INFO_BY_HANDLE_CLASS cls, LPVO
     BOOL r = fn ? fn(file, cls, info, size) : FALSE;
     if (r && cls == FileNameInfo && redact_file_name_w(info, size)) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HandleQuery, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), static_cast<uint64_t>(cls), 0, 0);
+                    RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), static_cast<uint64_t>(cls), 0, 0);
     }
     return r;
 }
@@ -2286,7 +2286,7 @@ NTSTATUS WINAPI nt_query_info_file(HANDLE file, PVOID iosb, PVOID info, ULONG le
             ios->Information = 0;
         }
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::HandleQuery, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), static_cast<uint64_t>(cls), 0, 0);
+                    RT_RETURN_ADDRESS(), reinterpret_cast<uintptr_t>(file), static_cast<uint64_t>(cls), 0, 0);
         return static_cast<NTSTATUS>(0xC0000034L);
     }
     return st;
@@ -2765,7 +2765,7 @@ DWORD WINAPI tick32() {
     DWORD r = fn ? fn() : 0;
     if (detlog::active()) {
         detlog::det(detlog::DetSource::Hyperion, detlog::DetKind::TimingProbe, detlog::DetVerdict::Observed,
-                    EMU_RETURN_ADDRESS(), r, 0, 0, 0);
+                    RT_RETURN_ADDRESS(), r, 0, 0, 0);
     }
     return r;
 }

@@ -30,7 +30,7 @@ _ROBLOX_DIR_ENV = os.environ.get("ROBLOX_DIR", "")
 VERSION_DIR: Path | None = Path(_ROBLOX_DIR_ENV).expanduser() if _ROBLOX_DIR_ENV else None
 PLAYER_LOGS = Path(os.environ.get("LOCALAPPDATA", "")) / "Roblox" / "logs"
 MODULE_SRC = ROOT / "build" / "bin" / "x64" / "Release" / "Module.dll"
-TOKEN_PATH = Path(os.environ.get("LOCALAPPDATA", "")) / "Aurion" / "port.token"
+TOKEN_PATH = Path(os.environ.get("LOCALAPPDATA", "")) / "Runtime" / "port.token"
 OFFICIAL_SCRIPT = ROOT / "not" / "sunc.lua"
 OUT_DIR = ROOT / "logs"
 EXPECTED_CHECKS = 86
@@ -470,7 +470,7 @@ def main() -> int:
     OUT_DIR.mkdir(parents=True, exist_ok=True)
     if args.build:
         log("building module...")
-        r = subprocess.run([str(find_msbuild()), "Module/Aurion.vcxproj", "/p:Configuration=Release", "/p:Platform=x64", "/m", "/nologo", "/v:minimal"], cwd=ROOT)
+        r = subprocess.run([str(find_msbuild()), "Aurion.vcxproj", "/p:Configuration=Release", "/p:Platform=x64", "/m", "/nologo", "/v:minimal"], cwd=ROOT)
         if r.returncode != 0:
             log("build failed")
             return 2

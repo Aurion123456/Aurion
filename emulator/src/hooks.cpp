@@ -35,8 +35,8 @@ std::atomic<bool> g_id_tramp_in_pad{false};
 
 
 
-#pragma section("tramp", read, write)
-__declspec(allocate("tramp")) alignas(4096) uint8_t g_tramp_pool[4096];
+constexpr size_t TRAMP_POOL_SIZE = 4096;
+uint8_t* g_tramp_pool = nullptr;
 std::mutex g_tramp_mu;
 size_t g_tramp_off = 0;
 bool g_tramp_rx = false;
@@ -44,16 +44,22 @@ bool g_tramp_rx = false;
 void* alloc_pool_code(const uint8_t* code, size_t len) {
     std::lock_guard<std::mutex> lock(g_tramp_mu);
     const size_t aligned = (len + 15u) & ~size_t(15u);
-    if (g_tramp_off + aligned > sizeof(g_tramp_pool)) return nullptr;
+    if (!g_tramp_pool) {
+        g_tramp_pool = static_cast<uint8_t*>(
+            VirtualAlloc(nullptr, TRAMP_POOL_SIZE, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE));
+        if (!g_tramp_pool) return nullptr;
+        g_tramp_off = 0;
+        g_tramp_rx = false;
+    }
+    if (g_tramp_off + aligned > TRAMP_POOL_SIZE) return nullptr;
     uint8_t* slot = g_tramp_pool + g_tramp_off;
     DWORD old = 0;
     if (g_tramp_rx) {
-        if (!VirtualProtect(g_tramp_pool, sizeof(g_tramp_pool), PAGE_EXECUTE_READWRITE, &old)) return nullptr;
+        if (!VirtualProtect(g_tramp_pool, TRAMP_POOL_SIZE, PAGE_READWRITE, &old)) return nullptr;
         g_tramp_rx = false;
     }
     std::memcpy(slot, code, len);
-    if (!VirtualProtect(g_tramp_pool, sizeof(g_tramp_pool), PAGE_EXECUTE_READ, &old) &&
-        !VirtualProtect(g_tramp_pool, sizeof(g_tramp_pool), PAGE_EXECUTE_READ, &old)) return nullptr;
+    if (!VirtualProtect(g_tramp_pool, TRAMP_POOL_SIZE, PAGE_EXECUTE_READ, &old)) return nullptr;
     g_tramp_rx = true;
     if (!util::cfg(slot)) return nullptr;
     FlushInstructionCache(GetCurrentProcess(), slot, len);

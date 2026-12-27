@@ -61,13 +61,13 @@ std::string WsaErrorText(int code)
     return Win32ErrorText(static_cast<DWORD>(code));
 }
 
-std::wstring LocalAppDataAurion()
+std::wstring LocalAppDataRuntime()
 {
     wchar_t local_app_data[MAX_PATH]{};
     const DWORD length = GetEnvironmentVariableW(L"LOCALAPPDATA", local_app_data, MAX_PATH);
     if (length > 0 && length < MAX_PATH)
-        return (std::filesystem::path(local_app_data) / L"Aurion").wstring();
-    return L"Aurion";
+        return (std::filesystem::path(local_app_data) / L"Runtime").wstring();
+    return L"Runtime";
 }
 
 bool ReadSmallFile(const std::wstring& path, size_t max_bytes, std::string& out)
@@ -515,15 +515,15 @@ ControlResult MapResponse(const ControlResponse& response)
 
 std::wstring InstanceRegistryDirectory()
 {
-    return (std::filesystem::path(LocalAppDataAurion()) / L"instances").wstring();
+    return (std::filesystem::path(LocalAppDataRuntime()) / L"instances").wstring();
 }
 
 std::vector<InstanceRecord> EnumerateInstances()
 {
     std::vector<InstanceRecord> records;
     const std::filesystem::path directories[] = {
-        std::filesystem::path(LocalAppDataAurion()) / L"instances",
-        std::filesystem::path(LocalAppDataAurion()) / L"instances",
+        std::filesystem::path(LocalAppDataRuntime()) / L"instances",
+        std::filesystem::path(LocalAppDataRuntime()) / L"instances",
     };
     size_t scanned = 0;
     for (const std::filesystem::path& directory : directories)
@@ -645,12 +645,12 @@ bool SendLegacyScript(const std::string& script, std::string& error)
         return false;
     }
 
-    std::wstring token_path = (std::filesystem::path(LocalAppDataAurion()) / L"port.token").wstring();
+    std::wstring token_path = (std::filesystem::path(LocalAppDataRuntime()) / L"port.token").wstring();
     std::string token;
     if (!ReadSmallFile(token_path, 256, token))
     {
 
-        token_path = (std::filesystem::path(LocalAppDataAurion()) / L"port.token").wstring();
+        token_path = (std::filesystem::path(LocalAppDataRuntime()) / L"port.token").wstring();
         if (!ReadSmallFile(token_path, 256, token))
         {
             error = "cannot read " + Utf8FromWide(token_path) + " (no module owns the legacy port yet)";

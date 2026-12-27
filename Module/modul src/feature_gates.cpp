@@ -22,14 +22,14 @@ std::wstring AppDataDirectory()
     return path;
 }
 
-std::wstring AurionDataDirectory()
+std::wstring DataDirectory()
 {
-    return AppDataDirectory() + L"\\Aurion";
+    return AppDataDirectory() + L"\\Runtime";
 }
 
 std::wstring MarkerPath(const wchar_t* name)
 {
-    return AurionDataDirectory() + L"\\" + name;
+    return DataDirectory() + L"\\" + name;
 }
 
 bool MarkerPresent(const wchar_t* name)
@@ -112,7 +112,7 @@ void UpdatePolledMarker(PolledMarker& marker, bool present)
 
 void SetMarkerPresent(const wchar_t* name, bool present)
 {
-    const std::wstring dir = AurionDataDirectory();
+    const std::wstring dir = DataDirectory();
     CreateDirectoryW(dir.c_str(), nullptr);
 
     const std::wstring path = MarkerPath(name);

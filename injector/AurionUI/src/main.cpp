@@ -60,7 +60,7 @@ float DistSeg(float px, float py, float ax, float ay, float bx, float by) {
 }
 
 
-HICON CreateAurionIcon(int size) {
+HICON CreateRuntimeIcon(int size) {
     BITMAPINFO bi{};
     bi.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
     bi.bmiHeader.biWidth = size;
@@ -445,8 +445,8 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
     wc.hCursor = StyledArrowCursor();
     if (!wc.hCursor) wc.hCursor = LoadCursorW(nullptr, IDC_ARROW);
     wc.hbrBackground = nullptr;
-    wc.lpszClassName = L"AurionNativeWindow";
-    g_icon = CreateAurionIcon(64);
+    wc.lpszClassName = L"RuntimeNativeWindow";
+    g_icon = CreateRuntimeIcon(64);
     wc.hIcon = g_icon ? g_icon : LoadIconW(nullptr, IDI_APPLICATION);
     wc.hIconSm = g_icon;
     if (!RegisterClassExW(&wc)) return 1;
@@ -500,7 +500,7 @@ int WINAPI wWinMain(HINSTANCE inst, HINSTANCE, PWSTR, int showCmd) {
 
 
 
-    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"Aurion V1", style,
+    HWND hwnd = CreateWindowExW(WS_EX_APPWINDOW | WS_EX_LAYERED, wc.lpszClassName, L"Runtime", style,
                                 px, py, pxW, pxH, nullptr, nullptr, inst, nullptr);
     if (!hwnd) return 2;
 

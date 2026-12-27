@@ -1,6 +1,6 @@
 #pragma once
 
-namespace AurionTrust
+namespace ReleaseTrust
 {
 
 

@@ -719,7 +719,7 @@ static void StartHangWatchdogOnce()
                 wchar_t appdata[MAX_PATH]{};
                 const DWORD len = GetEnvironmentVariableW(L"APPDATA", appdata, MAX_PATH);
                 if (len > 0 && len < MAX_PATH)
-                    swprintf_s(watchdogMarker, L"%s\\Aurion\\watchdog.on", appdata);
+                    swprintf_s(watchdogMarker, L"%s\\Runtime\\watchdog.on", appdata);
             }
             bool reported = false;
             while (true)
@@ -1075,7 +1075,7 @@ static void DispatchTeleportQueue()
 
     if (Shared::ExploitThread)
     {
-        std::string dispatchGlobal = XORSTR("__aurion_dispatch_tp");
+        std::string dispatchGlobal = XORSTR("__rt_dispatch_tp");
         lua_pushcclosure(Shared::ExploitThread, RunArmedTeleportScripts, dispatchGlobal.c_str(), 0);
         lua_setglobal(Shared::ExploitThread, dispatchGlobal.c_str());
     }
@@ -1086,7 +1086,7 @@ static void DispatchTeleportQueue()
                                             "local t0 = os.clock()\n"
                                             "while not p.LocalPlayer and (os.clock() - t0) < 10 do task.wait() end\n"
                                             "task.wait(0.25)\n"
-                                            "if __aurion_dispatch_tp then __aurion_dispatch_tp() end"));
+                                            "if __rt_dispatch_tp then __rt_dispatch_tp() end"));
 }
 
 static void RefreshInstanceSessionInfo(lua_State* L, uint64_t* outPlaceId)
@@ -1111,7 +1111,7 @@ static void RefreshInstanceSessionInfo(lua_State* L, uint64_t* outPlaceId)
                     lua_getfield(S, 1, lua_tostring(S, 2));
                     return 1;
                 },
-                "__aurion_session_get");
+                "__rt_session_get");
             lua_pushvalue(L, objIdx);
             lua_pushstring(L, name);
             if (lua_pcall(L, 2, 1, 0) != LUA_OK)

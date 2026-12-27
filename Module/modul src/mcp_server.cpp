@@ -84,7 +84,7 @@ std::filesystem::path DataFolder()
     const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", buffer, MAX_PATH);
     if (len == 0 || len >= MAX_PATH)
         return {};
-    return std::filesystem::path(std::wstring(buffer, len)) / L"Aurion";
+    return std::filesystem::path(std::wstring(buffer, len)) / L"Runtime";
 }
 
 std::string RandomHex(size_t bytes)
@@ -637,7 +637,7 @@ const ToolDef kTools[] =
          "even before a game is loaded.",
          R"J({"type":"object","properties":{}})J", EmbeddedScripts::Id::None, true, 0, &NativeGetHealth},
         {"list_instances",
-         "List Aurion-injected Roblox instances known from the shared instance registry, including this instance "
+         "List injected Roblox instances known from the shared instance registry, including this instance "
          "(is_self), "
          "pids, loopback control ports, usernames and place/job ids.",
          R"J({"type":"object","properties":{}})J", EmbeddedScripts::Id::None, true, 0, &NativeListInstances},

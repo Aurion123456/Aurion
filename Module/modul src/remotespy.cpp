@@ -745,8 +745,8 @@ void RegisterLua(lua_State* L)
         lua_pushboolean(LS, blocked ? 1 : 0);
         return 1;
     };
-    lua_pushcclosure(L, incoming, "__aurion_remote_spy_incoming", 0);
-    lua_setglobal(L, "__aurion_remote_spy_incoming");
+    lua_pushcclosure(L, incoming, "__rt_remote_spy_incoming", 0);
+    lua_setglobal(L, "__rt_remote_spy_incoming");
     auto snapshot = [](lua_State* LS) -> int
     {
         std::vector<RemoteInfo> remotes;
@@ -803,8 +803,8 @@ void RegisterLua(lua_State* L)
         lua_setfield(LS, -2, "Calls");
         return 1;
     };
-    lua_pushcclosure(L, snapshot, "__aurion_remote_spy_snapshot", 0);
-    lua_setglobal(L, "__aurion_remote_spy_snapshot");
+    lua_pushcclosure(L, snapshot, "__rt_remote_spy_snapshot", 0);
+    lua_setglobal(L, "__rt_remote_spy_snapshot");
 }
 
 bool HandleOutgoingCall(lua_State* L, int targetIdx, std::string_view method, int argStart, int argEnd)
@@ -1079,11 +1079,11 @@ std::string BuildHtml()
     std::vector<CallInfo> calls;
     Snapshot(remotes, calls);
     std::string out =
-        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Aurion Remote Spy</title>"
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Remote Spy</title>"
         "<style>body{background:#0b0b0d;color:#e6e6e6;font:13px Consolas,monospace;padding:16px}"
         "table{border-collapse:collapse;width:100%}td,th{border:1px solid #333;padding:4px 8px;text-align:left}"
         "th{background:#17171b}tr:nth-child(even){background:#111115}</style></head><body>"
-        "<h2>Aurion Remote Spy</h2><table><tr><th>Dir</th><th>Remote</th><th>Class</th><th>Method</th>"
+        "<h2>Remote Spy</h2><table><tr><th>Dir</th><th>Remote</th><th>Class</th><th>Method</th>"
         "<th>Arguments</th><th>Origin</th><th>Blocked</th></tr>";
     for (const auto& c : calls)
     {

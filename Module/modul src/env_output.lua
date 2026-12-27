@@ -1,8 +1,8 @@
 
 pcall(function()
-    local push = __aurion_output
+    local push = __rt_output
     if type(push) ~= "function" then return end
-    __aurion_output = nil
+    __rt_output = nil
     local logService = game:GetService("LogService")
     if not logService then return end
     logService.MessageOut:Connect(function(message, messageType)

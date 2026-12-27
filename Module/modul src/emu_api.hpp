@@ -11,11 +11,11 @@
 
 #include <cstdint>
 
-namespace aurion::emu_api
+namespace runtime::emu_api
 {
 
 inline constexpr uint32_t VERSION = 1;
-inline constexpr const char* ATTACH_EXPORT = "Aurion_emu_attach";
+inline constexpr const char* ATTACH_EXPORT = "ModAttach";
 
 
 enum class Effect : int32_t

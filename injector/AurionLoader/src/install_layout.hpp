@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace AurionInstall
+namespace RuntimeInstall
 {
 
 std::wstring RootDirectory();

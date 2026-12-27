@@ -322,7 +322,7 @@ struct App {
     std::wstring settingsCategory = L"General";
     std::wstring appearanceTab = L"Themes";
     std::wstring editorFont = L"IBM Plex Mono";
-    std::wstring selectedTheme = L"Aurion V1";
+    std::wstring selectedTheme = L"Runtime";
     float settingsScroll = 0.0f;
     bool settingsBack = false;
     std::wstring dragSliderId;
@@ -407,7 +407,7 @@ struct App {
     HANDLE discordPipe = nullptr;
     std::mutex discordStateMutex;
     std::string discordUser;
-    std::string discordState = "Aurion V1 Loader";
+    std::string discordState = "Runtime Loader";
     bool wsaStarted = false;
     uint64_t lastProcessClickTick = 0;
     int lastProcessClickArg = -1;

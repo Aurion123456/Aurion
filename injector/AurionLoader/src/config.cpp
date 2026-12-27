@@ -37,9 +37,9 @@ std::wstring AppDataPath()
     const DWORD len = GetEnvironmentVariableW(L"APPDATA", appData, MAX_PATH);
     std::filesystem::path base;
     if (len > 0 && len < MAX_PATH)
-        base = std::filesystem::path(appData) / L"Aurion";
+        base = std::filesystem::path(appData) / L"Runtime";
     else
-        base = std::filesystem::path(L"Aurion");
+        base = std::filesystem::path(L"Runtime");
     return base.wstring();
 }
 }
@@ -50,9 +50,9 @@ std::wstring ConfigFilePath()
     const DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH);
     std::filesystem::path base;
     if (len > 0 && len < MAX_PATH)
-        base = std::filesystem::path(localAppData) / L"Aurion";
+        base = std::filesystem::path(localAppData) / L"Runtime";
     else
-        base = std::filesystem::path(L"Aurion");
+        base = std::filesystem::path(L"Runtime");
     std::error_code ec;
     std::filesystem::create_directories(base, ec);
     return (base / L"loader.ini").wstring();
@@ -83,9 +83,9 @@ LoaderConfig LoadConfig()
         config.windowW = kMinWidth;
     if (config.windowH < kMinHeight)
         config.windowH = kMinHeight;
-    config.themeName = ReadString(L"theme", L"Aurion V1");
+    config.themeName = ReadString(L"theme", L"Runtime");
     if (config.themeName.empty())
-        config.themeName = L"Aurion V1";
+        config.themeName = L"Runtime";
     config.accounts = ReadLongString(L"accounts");
     config.activeAccount = ReadString(L"active_account");
     config.language = GetPrivateProfileIntW(kSection, L"language", 0, ConfigFilePath().c_str());

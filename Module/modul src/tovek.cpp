@@ -9,10 +9,10 @@
 
 extern "C"
 {
-    uint8_t* aurion_tovek_decompile(const uint8_t* bytecode, size_t bytecode_len, uint8_t encode_key,
+    uint8_t* tk_decompile(const uint8_t* bytecode, size_t bytecode_len, uint8_t encode_key,
                                    const uint8_t* script_name, size_t script_name_len, const uint8_t* flags,
                                    size_t flags_len, int dont_reuse_var, size_t* out_len, int* out_status);
-    void aurion_tovek_free(uint8_t* ptr, size_t len);
+    void tk_free(uint8_t* ptr, size_t len);
 }
 
 namespace Miscellaneous
@@ -53,7 +53,7 @@ std::string CallTovek(const std::string& payload, const std::string& scriptName,
     int outStatus = 0;
     const uint8_t* namePtr = scriptName.empty() ? nullptr : reinterpret_cast<const uint8_t*>(scriptName.data());
     const uint8_t* flagsPtr = flags.empty() ? nullptr : reinterpret_cast<const uint8_t*>(flags.data());
-    uint8_t* result = aurion_tovek_decompile(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(),
+    uint8_t* result = tk_decompile(reinterpret_cast<const uint8_t*>(payload.data()), payload.size(),
                                             static_cast<uint8_t>(encodeKey), namePtr, scriptName.size(), flagsPtr,
                                             flags.size(), dontReuseVar ? 1 : 0, &outLen, &outStatus);
     status = outStatus;
@@ -65,7 +65,7 @@ std::string CallTovek(const std::string& payload, const std::string& scriptName,
     std::string output;
     if (outLen > 0)
         output.assign(reinterpret_cast<const char*>(result), outLen);
-    aurion_tovek_free(result, outLen);
+    tk_free(result, outLen);
     if (outLen == 0)
     {
         status = -1;

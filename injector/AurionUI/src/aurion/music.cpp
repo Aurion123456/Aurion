@@ -9,14 +9,14 @@
 #include <filesystem>
 #include <string>
 
-namespace AurionMusic
+namespace RuntimeMusic
 {
 namespace
 {
 constexpr int kSampleRate = 22050;
 constexpr int kSeconds = 4;
 constexpr DWORD kAlias = 0;
-constexpr const wchar_t* kAliasName = L"aurionbg";
+constexpr const wchar_t* kAliasName = L"runtimebg";
 
 bool g_open = false;
 bool g_playing = false;
@@ -32,7 +32,7 @@ bool g_lastFocused = true;
 
 std::wstring AmbiencePath()
 {
-    return (std::filesystem::path(AurionInstall::ThemesDirectory()) / L"ambient.wav").wstring();
+    return (std::filesystem::path(RuntimeInstall::ThemesDirectory()) / L"ambient.wav").wstring();
 }
 
 void WriteLe16(std::string& out, uint16_t value)

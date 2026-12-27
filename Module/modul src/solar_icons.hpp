@@ -60,7 +60,7 @@ enum icon_id
     ICON_DOTS,
     ICON_PIN,
     ICON_HISTORY,
-    ICON_AURION_MARK,
+    ICON_RUNTIME_MARK,
     ICON_COUNT
 };
 

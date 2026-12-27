@@ -7,7 +7,7 @@ The private key is read from --key-file or the AURION_SIGNING_KEY environment
 
 variable (PEM text). The matching public key is embedded in
 
-Module/modul src/aurion_pubkey.hpp; never commit the private key.
+Module/modul src/release_pubkey.hpp; never commit the private key.
 
 """
 
@@ -59,28 +59,24 @@ def parse_version(root: Path) -> str:
 
 
 
+def parse_mark_text(header: str, field: str) -> str:
+    key_match = re.search(r"kKey\s*=\s*0x([0-9A-Fa-f]{2})", header)
+    key = int(key_match.group(1), 16) if key_match else 0xA7
+    match = re.search(rf"{field}\[\]\s*=\s*\{{([^}}]*)\}}", header, re.S)
+    if not match:
+        return ""
+    encoded = [int(value, 16) for value in re.findall(r"0x([0-9A-Fa-f]{2})", match.group(1))]
+    raw = bytes(value ^ key for value in encoded)
+    return raw.split(b"\x00", 1)[0].decode("utf-8", errors="replace")
+
+
 def parse_watermark(root: Path) -> tuple[str, str, str]:
-
     header = read_text(root / "Module" / "modul src" / "build_watermark.generated.hpp")
-
-    build = re.search(r'BuildId\[\]\s*=\s*"([^"]+)"', header)
-
-    commit = re.search(r'Commit\[\]\s*=\s*"([^"]+)"', header)
-
-    brand = re.search(r'BrandId\[\]\s*=\s*"([^"]+)"', header)
-
     return (
-
-        build.group(1) if build else "",
-
-        commit.group(1) if commit else "",
-
-        brand.group(1) if brand else "",
-
+        parse_mark_text(header, "BuildId"),
+        parse_mark_text(header, "Commit"),
+        parse_mark_text(header, "BrandId"),
     )
-
-
-
 
 
 def main() -> int:

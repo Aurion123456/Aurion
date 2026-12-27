@@ -389,19 +389,10 @@ bool ForceThreadHijack()
 {
     wchar_t value[8]{};
     const DWORD length =
-        GetEnvironmentVariableW(L"AURION_FORCE_THREAD_HIJACK", value, static_cast<DWORD>(std::size(value)));
+        GetEnvironmentVariableW(L"RT_FORCE_THREAD_HIJACK", value, static_cast<DWORD>(std::size(value)));
     return length > 0 && value[0] == L'1';
 }
 
-
-
-bool ForceManualMap()
-{
-    wchar_t value[8]{};
-    const DWORD length =
-        GetEnvironmentVariableW(L"AURION_FORCE_MANUAL_MAP", value, static_cast<DWORD>(std::size(value)));
-    return length > 0 && value[0] == L'1';
-}
 
 
 
@@ -1499,15 +1490,14 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
     uint32_t export_rva = 0;
     std::string export_error;
-    if (!ParseExportRva(pe_image, "Aurion_emu_attach", export_rva, export_error) &&
-        !ParseExportRva(pe_image, "aurion_emu_attach", export_rva, export_error))
+    if (!ParseExportRva(pe_image, "ModAttach", export_rva, export_error))
     {
         result.error = "Module.dll cannot be attached: " + export_error;
         return result;
     }
     {
         char line[96]{};
-        snprintf(line, sizeof(line), "Aurion_emu_attach resolved at RVA 0x%X", export_rva);
+        snprintf(line, sizeof(line), "ModAttach resolved at RVA 0x%X", export_rva);
         report(line);
     }
 
@@ -1523,7 +1513,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         std::string lookupError;
         if (FindRemoteModuleBase(pid, module_file_name, existingBase, lookupError))
         {
-            result.error = "Aurion is already loaded in PID " + std::to_string(pid) +
+            result.error = "Runtime is already loaded in PID " + std::to_string(pid) +
                            " (old build still mapped). Use Close Roblox, then Launch + Inject again.";
             report(result.error);
             return result;
@@ -1686,7 +1676,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         wchar_t localAppData[MAX_PATH]{};
         if (GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, MAX_PATH) > 0 && localAppData[0])
         {
-            for (const wchar_t* suffix : {L"\\Aurion"})
+            for (const wchar_t* suffix : {L"\\Runtime"})
             {
                 const std::wstring flagDir = std::wstring(localAppData) + suffix;
                 CreateDirectoryW(flagDir.c_str(), nullptr);
@@ -1779,7 +1769,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
         report(line);
     }
 
-    report("Calling Aurion_emu_attach in the remote process...");
+    report("Calling ModAttach in the remote process...");
     const uintptr_t attach_address = module_base + export_rva;
     DWORD attach_exit = 0;
     bool attach_finished = false;
@@ -1801,7 +1791,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
     if (force_hijack || !attach_thread)
     {
-        report("Aurion_emu_attach thread did not run; calling it on an existing thread...");
+        report("ModAttach thread did not run; calling it on an existing thread...");
         const RemoteCallOutcome outcome =
             CallOnExistingThread(process, pid, attach_address, 0, 0, 0, kAttachTimeoutMs);
         if (!outcome.error.empty())
@@ -1816,7 +1806,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
     if (!attach_finished)
     {
-        result.error = "Module.dll is loaded but Aurion_emu_attach did not return within 10 seconds.";
+        result.error = "Module.dll is loaded but ModAttach did not return within 10 seconds.";
         CloseHandle(process);
         return result;
     }
@@ -1824,7 +1814,7 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
     {
         char code[32]{};
         snprintf(code, sizeof(code), "0x%08lX", static_cast<unsigned long>(attach_exit));
-        result.error = std::string("Module.dll is loaded but Aurion_emu_attach exited with code ") + code +
+        result.error = std::string("Module.dll is loaded but ModAttach exited with code ") + code +
                        " (exception or early failure). Check Logs.log next to Module.dll.";
         CloseHandle(process);
         return result;
@@ -1832,6 +1822,6 @@ InjectResult InjectModule(uint32_t pid, const std::wstring& dllPath, const Progr
 
     CloseHandle(process);
     result.ok = true;
-    report("Aurion_emu_attach returned; module services are starting.");
+    report("ModAttach returned; module services are starting.");
     return result;
 }

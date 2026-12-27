@@ -1,7 +1,7 @@
 
 
 
-local function __aurionInstallQuestShim()
+local function __rtInstallQuestShim()
 
 
 
@@ -25,7 +25,7 @@ while not player do
 end
 
 local pg = player.PlayerGui
-if pg:FindFirstChild("__aurion_quest_shim") then
+if pg:FindFirstChild("__rt_quest_shim") then
     return
 end
 
@@ -69,7 +69,7 @@ end
 
 
 local marker = Instance.new("Frame")
-marker.Name = "__aurion_quest_shim"
+marker.Name = "__rt_quest_shim"
 marker.Visible = false
 marker.Parent = pg
 
@@ -120,9 +120,9 @@ task.spawn(function()
     end
 end)
 
-print("[Aurion] Blox Fruits quest UI shim installed")
+print("[Runtime] Blox Fruits quest UI shim installed")
 
 end
-__aurionInstallQuestShim()
+__rtInstallQuestShim()
 
 loadstring(game:HttpGet('https://api.rubis.app/v2/scrap/0jRLRAtQTkd8ZvPY/raw'))()

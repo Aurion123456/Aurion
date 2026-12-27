@@ -101,20 +101,20 @@ std::string InstancePrefix(const InstanceRecord& instance) {
 std::wstring Widen(const std::string& text) { return WideFromUtf8(text); }
 std::string Narrow(const std::wstring& text) { return Utf8FromWide(text); }
 
-void LogRemovals(App::LoaderShared& state, const std::vector<AurionPayload::Removal>& removals) {
-    for (const AurionPayload::Removal& removal : removals) {
+void LogRemovals(App::LoaderShared& state, const std::vector<RuntimePayload::Removal>& removals) {
+    for (const RuntimePayload::Removal& removal : removals) {
         const std::string path = Narrow(removal.path);
         switch (removal.state) {
-        case AurionPayload::Removal::State::Deleted:
+        case RuntimePayload::Removal::State::Deleted:
             state.log.add(LogLevel::Success, "Removed staged payload: " + path);
             break;
-        case AurionPayload::Removal::State::Absent:
+        case RuntimePayload::Removal::State::Absent:
             break;
-        case AurionPayload::Removal::State::ScheduledForReboot:
+        case RuntimePayload::Removal::State::ScheduledForReboot:
             state.log.add(LogLevel::Warn,
                           "Payload is in use by the injected session; queued for process-exit/reboot cleanup: " + path);
             break;
-        case AurionPayload::Removal::State::Failed:
+        case RuntimePayload::Removal::State::Failed:
             if (removal.error == ERROR_SHARING_VIOLATION || removal.error == ERROR_ACCESS_DENIED ||
                 removal.error == ERROR_LOCK_VIOLATION)
                 state.log.add(LogLevel::Warn,
@@ -203,7 +203,7 @@ std::wstring LocalAppDataDirectory() {
 
 std::wstring RobloxArchivePath() {
     const std::wstring base = LocalAppDataDirectory();
-    return base.empty() ? L"RobloxClient.rar" : base + L"\\Aurion\\RobloxClient.rar";
+    return base.empty() ? L"RobloxClient.rar" : base + L"\\Runtime\\RobloxClient.rar";
 }
 
 
@@ -338,7 +338,7 @@ bool DownloadFileHttps(const wchar_t* url, const std::wstring& destPath,
     if (components.dwExtraInfoLength != 0)
         requestPath.append(extra, components.dwExtraInfoLength);
 
-    WinHttpHandle session(WinHttpOpen(L"AurionV1Loader/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    WinHttpHandle session(WinHttpOpen(L"RuntimeLoader/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                       WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session) {
         error = WinHttpFailureText("WinHttpOpen");
@@ -358,7 +358,7 @@ bool DownloadFileHttps(const wchar_t* url, const std::wstring& destPath,
     }
     DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
-    constexpr wchar_t kHeaders[] = L"User-Agent: AurionV1Loader/1.0\r\nAccept: */*\r\n";
+    constexpr wchar_t kHeaders[] = L"User-Agent: RuntimeLoader/1.0\r\nAccept: */*\r\n";
     if (!WinHttpAddRequestHeaders(request.handle, kHeaders, static_cast<DWORD>(-1),
                                   WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)) {
         error = WinHttpFailureText("WinHttpAddRequestHeaders");
@@ -526,7 +526,7 @@ bool HttpGetTextHttps(const std::wstring& url, std::string& body, std::string& e
     if (components.dwExtraInfoLength != 0)
         requestPath.append(extra, components.dwExtraInfoLength);
 
-    WinHttpHandle session(WinHttpOpen(L"AurionV1Loader/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
+    WinHttpHandle session(WinHttpOpen(L"RuntimeLoader/1.0", WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY,
                                       WINHTTP_NO_PROXY_NAME, WINHTTP_NO_PROXY_BYPASS, 0));
     if (!session) {
         error = WinHttpFailureText("WinHttpOpen");
@@ -546,7 +546,7 @@ bool HttpGetTextHttps(const std::wstring& url, std::string& body, std::string& e
     }
     DWORD redirectPolicy = WINHTTP_OPTION_REDIRECT_POLICY_DISALLOW_HTTPS_TO_HTTP;
     WinHttpSetOption(request.handle, WINHTTP_OPTION_REDIRECT_POLICY, &redirectPolicy, sizeof(redirectPolicy));
-    constexpr wchar_t kHeaders[] = L"User-Agent: AurionV1Loader/1.0\r\nAccept: application/json\r\n";
+    constexpr wchar_t kHeaders[] = L"User-Agent: RuntimeLoader/1.0\r\nAccept: application/json\r\n";
     if (!WinHttpAddRequestHeaders(request.handle, kHeaders, static_cast<DWORD>(-1),
                                   WINHTTP_ADDREQ_FLAG_ADD | WINHTTP_ADDREQ_FLAG_REPLACE)) {
         error = WinHttpFailureText("WinHttpAddRequestHeaders");
@@ -677,7 +677,7 @@ std::string ResolveDiscordClientId(const App& app) {
     if (!app.config.discordClientId.empty())
         return Narrow(app.config.discordClientId);
     char env[64]{};
-    const DWORD length = GetEnvironmentVariableA("AURION_DISCORD_CLIENT_ID", env, static_cast<DWORD>(sizeof(env)));
+    const DWORD length = GetEnvironmentVariableA("RT_DISCORD_CLIENT_ID", env, static_cast<DWORD>(sizeof(env)));
     if (length > 0 && length < sizeof(env))
         return std::string(env, length);
     return kDiscordDefaultClientId;
@@ -774,7 +774,7 @@ bool ArmDeleteOnClose(const std::wstring& path, DWORD& error) {
 
 
 
-void WaitForDecompilerLaunch(const AurionPayload::RuntimePayloads& payloads) {
+void WaitForDecompilerLaunch(const RuntimePayload::RuntimePayloads& payloads) {
     const ULONGLONG deadline = GetTickCount64() + kDecompilerLaunchWaitMs;
     while (!IsImageRunning(payloads.decompilerPath)) {
         if (GetTickCount64() >= deadline) return;
@@ -783,7 +783,7 @@ void WaitForDecompilerLaunch(const AurionPayload::RuntimePayloads& payloads) {
 }
 
 void StartRuntimeSweeper(std::shared_ptr<App::LoaderShared> state, uint32_t pid,
-                         AurionPayload::RuntimePayloads payloads, bool armDecompilerWhenRunning) {
+                         RuntimePayload::RuntimePayloads payloads, bool armDecompilerWhenRunning) {
     std::thread([state = std::move(state), pid, payloads = std::move(payloads),
                  armDecompilerWhenRunning]() {
         HANDLE process = nullptr;
@@ -821,7 +821,7 @@ void StartRuntimeSweeper(std::shared_ptr<App::LoaderShared> state, uint32_t pid,
             WaitForSingleObject(process, INFINITE);
             CloseHandle(process);
         }
-        AurionPayload::SweepRuntimeDirectory(payloads);
+        RuntimePayload::SweepRuntimeDirectory(payloads);
         if (GetFileAttributesW(payloads.runtimeDirectory.c_str()) != INVALID_FILE_ATTRIBUTES) {
             state->log.add(LogLevel::Warn, "Runtime payload folder is still locked after PID " + std::to_string(pid) +
                                                " exited; reboot cleanup remains queued.");
@@ -879,7 +879,7 @@ bool App::IsRobloxVersionDetected(const std::wstring& version) const {
 
 
 static std::wstring TabSessionPath() {
-    return (std::filesystem::path(AurionInstall::WorkspaceDirectory()) / L"tabs.json").wstring();
+    return (std::filesystem::path(RuntimeInstall::WorkspaceDirectory()) / L"tabs.json").wstring();
 }
 
 void App::SaveTabSession() {
@@ -1034,9 +1034,9 @@ void App::LoaderInit(HWND h) {
         const DWORD len = GetModuleFileNameW(nullptr, exePath.data(), static_cast<DWORD>(exePath.size()));
         if (len > 0) {
             std::filesystem::path legacyDir = std::filesystem::path(std::wstring(exePath.data(), len)).parent_path();
-            AurionInstall::MigrateLegacy(legacyDir.wstring());
+            RuntimeInstall::MigrateLegacy(legacyDir.wstring());
         }
-        AurionInstall::EnsureLayout();
+        RuntimeInstall::EnsureLayout();
     }
     autoScrollLog = config.autoScroll;
     toggles[L"mcpEnable"] = config.mcpEnabled;
@@ -1054,12 +1054,12 @@ void App::LoaderInit(HWND h) {
     activeAccount = config.activeAccount;
     RefreshAccountState();
     RefreshInstalledVersions();
-    selectedTheme = config.themeName.empty() ? L"Aurion V1" : config.themeName;
+    selectedTheme = config.themeName.empty() ? L"Runtime" : config.themeName;
     const auto themeIt = std::find_if(themes.begin(), themes.end(), [this](const ThemeDef& th) {
         return th.name == selectedTheme;
     });
     if (themeIt != themes.end()) ApplyThemePalette(*themeIt);
-    else { selectedTheme = themes.empty() ? L"Aurion V1" : themes.front().name; if (!themes.empty()) ApplyThemePalette(themes.front()); }
+    else { selectedTheme = themes.empty() ? L"Runtime" : themes.front().name; if (!themes.empty()) ApplyThemePalette(themes.front()); }
 
     WSADATA wsa{};
     wsaStarted = WSAStartup(MAKEWORD(2, 2), &wsa) == 0;
@@ -1094,7 +1094,7 @@ void App::LoaderInit(HWND h) {
     nextConsolePollTick = GetTickCount64() + kConsolePollIntervalMs;
 
     const bool elevated = IsProcessElevated();
-    shared->log.add(LogLevel::Info, std::string("Aurion V1 Loader ") + Narrow(kLoaderVersion) + " ready" +
+    shared->log.add(LogLevel::Info, std::string("Runtime Loader ") + Narrow(kLoaderVersion) + " ready" +
                                         (elevated ? " (elevated)" : " (not elevated - injection needs administrator)"));
     if (processes.empty())
         shared->log.add(LogLevel::Info, "No RobloxPlayerBeta.exe running yet. Start Roblox, then press Refresh.");
@@ -1109,7 +1109,7 @@ void App::LoaderInit(HWND h) {
     {
         std::shared_ptr<LoaderShared> prefetchState = shared;
         std::thread([prefetchState]() {
-            AurionPayload::PrefetchPayloads([prefetchState](const std::string& line) {
+            RuntimePayload::PrefetchPayloads([prefetchState](const std::string& line) {
                 prefetchState->log.add(LogLevel::Info, line);
             });
         }).detach();
@@ -1142,7 +1142,7 @@ void App::LoaderShutdown() {
     SetMcpMarker(config.mcpEnabled);
     SaveTabSession();
     PersistSettings();
-    AurionMusic::Shutdown();
+    RuntimeMusic::Shutdown();
     if (wsaStarted) {
         WSACleanup();
         wsaStarted = false;
@@ -1169,7 +1169,7 @@ void App::PollLoader() {
         }
     }
     if (hwnd) {
-        AurionMusic::Refresh(IsOn(L"musicEnable"), Num(L"musicVolume"), IsOn(L"musicFocus"),
+        RuntimeMusic::Refresh(IsOn(L"musicEnable"), Num(L"musicVolume"), IsOn(L"musicFocus"),
                              GetForegroundWindow() == hwnd);
     }
     if (now >= nextUpdateCheckTick) {
@@ -1194,9 +1194,9 @@ void App::PollLoader() {
         if (!updateToastShown) {
             updateToastShown = true;
             if (!ver.empty() && ver != updateDismissedVersion) {
-                Toast(L"New Aurion version v" + ver + L" available — downloading");
+                Toast(L"New Runtime version v" + ver + L" available — downloading");
                 shared->log.add(LogLevel::Success,
-                                "Update available: Aurion v" + Narrow(ver) + " (GitHub release)");
+                                "Update available: Runtime v" + Narrow(ver) + " (GitHub release)");
             }
             changed = true;
         }
@@ -1265,7 +1265,7 @@ void App::PollLoader() {
                     break;
                 }
             }
-            const std::string target = detected.empty() ? std::string{"Aurion V1 Loader"} : detected;
+            const std::string target = detected.empty() ? std::string{"Runtime Loader"} : detected;
             bool stateChanged = false;
             {
                 std::lock_guard<std::mutex> lock(discordStateMutex);
@@ -1350,7 +1350,7 @@ void App::StartExcludeFromAntivirus() {
     }
     shared->avExcludeState.store(1);
     std::wstring psRoot;
-    const std::wstring root = AurionInstall::RootDirectory();
+    const std::wstring root = RuntimeInstall::RootDirectory();
     for (wchar_t c : root) {
         if (c == L'\'') psRoot += L"''";
         else psRoot += c;
@@ -1379,7 +1379,7 @@ void App::StartExcludeFromAntivirus() {
         }
         std::lock_guard<std::mutex> lock(state->avMutex);
         if (launched && exitCode == 0) {
-            state->avExcludeMessage = "Aurion added to Windows Defender exclusions.";
+            state->avExcludeMessage = "Runtime added to Windows Defender exclusions.";
             state->avExcludeState.store(2);
         } else if (!launched) {
             state->avExcludeMessage = "Administrator approval was cancelled or unavailable.";
@@ -1389,7 +1389,7 @@ void App::StartExcludeFromAntivirus() {
             state->avExcludeState.store(3);
         }
     }).detach();
-    Toast(L"Requesting administrator approval to exclude Aurion from Windows Defender...");
+    Toast(L"Requesting administrator approval to exclude Runtime from Windows Defender...");
 }
 
 
@@ -1517,7 +1517,7 @@ std::wstring UpdateCacheDirectory() {
     wchar_t local[1024]{};
     DWORD len = GetEnvironmentVariableW(L"LOCALAPPDATA", local, static_cast<DWORD>(std::size(local)));
     std::wstring base = (len > 0 && len < std::size(local)) ? std::wstring(local, len) : std::wstring(L".");
-    std::wstring dir = base + L"\\Aurion";
+    std::wstring dir = base + L"\\Runtime";
     CreateDirectoryW(dir.c_str(), nullptr);
     dir += L"\\updates";
     CreateDirectoryW(dir.c_str(), nullptr);
@@ -1601,7 +1601,7 @@ void App::KickUpdateCheckWorker() {
                 return;
             }
             state->log.add(LogLevel::Success,
-                           "Update downloaded: Aurion v" + Narrow(version) + " ready to install.");
+                           "Update downloaded: Runtime v" + Narrow(version) + " ready to install.");
             state->updateDownloaded.store(true, std::memory_order_release);
         }).detach();
     } catch (...) {
@@ -1616,7 +1616,7 @@ void App::RelaunchWithUpdateExe(const std::wstring& newExe) {
         return;
     const std::wstring curExe(curPath, len);
     const std::wstring dir = UpdateCacheDirectory();
-    const std::wstring scriptPath = dir + L"\\aurion_update.ps1";
+    const std::wstring scriptPath = dir + L"\\runtime_update.ps1";
 
     auto psQuote = [](const std::wstring& s) {
         std::wstring out = L"'";
@@ -1816,16 +1816,16 @@ void App::StartInject(uint32_t pid) {
 
     std::shared_ptr<LoaderShared> state = shared;
     std::thread([state, pid]() {
-        AurionPayload::RuntimePayloads payloads;
+        RuntimePayload::RuntimePayloads payloads;
         auto progress = [&state](const std::string& line) {
             state->log.add(LogLevel::Info, line);
         };
         try {
             state->log.add(LogLevel::Info, "Preparing payloads for PID " + std::to_string(pid) + "...");
             std::string error;
-            if (!AurionPayload::StageAll(progress, payloads, error)) {
+            if (!RuntimePayload::StageAll(progress, payloads, error)) {
                 state->log.add(LogLevel::Error, "Payload staging failed: " + error);
-                LogRemovals(*state, AurionPayload::RemoveAll(payloads));
+                LogRemovals(*state, RuntimePayload::RemoveAll(payloads));
                 state->lastInjectState.store(0);
                 {
                     std::lock_guard<std::mutex> lock(state->messageMutex);
@@ -1868,7 +1868,7 @@ void App::StartInject(uint32_t pid) {
                     state->log.add(LogLevel::Success, "Instance registered for PID " + std::to_string(pid) + ".");
 
 
-                    AurionPayload::PurgePayloadCache(progress);
+                    RuntimePayload::PurgePayloadCache(progress);
                 }
                 else
                 {
@@ -1949,13 +1949,13 @@ void App::StartInject(uint32_t pid) {
 
 
 
-            AurionPayload::RuntimePayloads cleanupPayloads = payloads;
+            RuntimePayload::RuntimePayloads cleanupPayloads = payloads;
             if (keepDecompilerForModule)
             {
                 cleanupPayloads.decompilerPath.clear();
                 cleanupPayloads.runtimeDirectory.clear();
             }
-            LogRemovals(*state, AurionPayload::RemoveAll(cleanupPayloads));
+            LogRemovals(*state, RuntimePayload::RemoveAll(cleanupPayloads));
             const bool leftovers =
                 GetFileAttributesW(payloads.modulePath.c_str()) != INVALID_FILE_ATTRIBUTES ||
                 (!keepDecompilerForModule && !payloads.decompilerPath.empty() &&
@@ -1981,7 +1981,7 @@ void App::StartInject(uint32_t pid) {
             FinishInjectThread(*state);
         } catch (const std::exception& ex) {
             state->log.add(LogLevel::Error, std::string("Inject worker failed: ") + ex.what());
-            LogRemovals(*state, AurionPayload::RemoveAll(payloads));
+            LogRemovals(*state, RuntimePayload::RemoveAll(payloads));
             state->lastInjectState.store(0);
             {
                 std::lock_guard<std::mutex> lock(state->messageMutex);
@@ -1990,7 +1990,7 @@ void App::StartInject(uint32_t pid) {
             FinishInjectThread(*state);
         } catch (...) {
             state->log.add(LogLevel::Error, "Inject worker failed with an unknown error.");
-            LogRemovals(*state, AurionPayload::RemoveAll(payloads));
+            LogRemovals(*state, RuntimePayload::RemoveAll(payloads));
             state->lastInjectState.store(0);
             {
                 std::lock_guard<std::mutex> lock(state->messageMutex);
@@ -2287,10 +2287,10 @@ void App::DiscordRpcLoop(std::shared_ptr<LoaderShared> state) {
             const long long sessionStart = static_cast<long long>(std::time(nullptr));
             auto sendActivity = [&](const std::string& activityState) {
                 const nlohmann::json activity = {
-                    { "details", "Playing Aurion V1" },
-                    { "state", activityState.empty() ? "Aurion V1 Loader" : activityState },
+                    { "details", "Playing Runtime" },
+                    { "state", activityState.empty() ? "Runtime Loader" : activityState },
                     { "timestamps", { { "start", sessionStart } } },
-                    { "assets", { { "large_image", kDiscordLargeImage }, { "large_text", "Aurion V1" } } },
+                    { "assets", { { "large_image", kDiscordLargeImage }, { "large_text", "Runtime" } } },
                     { "instance", false },
                 };
                 const nlohmann::json root = {
@@ -2338,7 +2338,7 @@ void App::DiscordRpcLoop(std::shared_ptr<LoaderShared> state) {
                                                        std::to_string(data.value("code", -1)) +
                                                        "): " + data.value("message", payload.substr(0, 160)));
                                 } else {
-                                    state->log.add(LogLevel::Info, "Discord RPC activity accepted: Playing Aurion V1");
+                                    state->log.add(LogLevel::Info, "Discord RPC activity accepted: Playing Runtime");
                                 }
                             }
                         } catch (...) {
@@ -2361,7 +2361,7 @@ void App::StartDiscordRpc() {
         if (shared)
             shared->log.add(LogLevel::Warn,
                             "Discord RPC disabled: no Discord Application ID configured (loader.ini "
-                            "discord_client_id, AURION_DISCORD_CLIENT_ID env var, or built-in default).");
+                            "discord_client_id, RT_DISCORD_CLIENT_ID env var, or built-in default).");
         return;
     }
     if (discordRpcThread.joinable())
@@ -2532,7 +2532,7 @@ std::wstring HubThumbCacheDir() {
     const DWORD envLength =
         GetEnvironmentVariableW(L"LOCALAPPDATA", localAppData, static_cast<DWORD>(std::size(localAppData)));
     if (envLength > 0 && envLength < std::size(localAppData))
-        cacheDir = std::wstring(localAppData, envLength) + L"\\AurionV1Loader\\thumbcache";
+        cacheDir = std::wstring(localAppData, envLength) + L"\\RuntimeLoader\\thumbcache";
     std::error_code ec;
     std::filesystem::create_directories(cacheDir, ec);
     return ec ? std::wstring{} : cacheDir;
