@@ -88,11 +88,11 @@ void test_config() {
     CHECK(probes::is_self_module_name_w(L"extra.dll"));
     CHECK(probes::is_self_module_name_a("C:\\Any\\EXTRA.DLL"));
 
-    SetEnvironmentVariableW(L"RT_UNIT_TEST", L"1");
+    SetEnvironmentVariableW(L"EMU_UNIT_TEST", L"1");
     SetEnvironmentVariableW(L"KEEP_UNIT_TEST", L"1");
     config::scrub_env();
     wchar_t ebuf[8]{};
-    CHECK(GetEnvironmentVariableW(L"RT_UNIT_TEST", ebuf, 8) == 0);
+    CHECK(GetEnvironmentVariableW(L"EMU_UNIT_TEST", ebuf, 8) == 0);
     CHECK(GetEnvironmentVariableW(L"KEEP_UNIT_TEST", ebuf, 8) == 1);
     SetEnvironmentVariableW(L"KEEP_UNIT_TEST", nullptr);
     ++g_pass;
@@ -124,7 +124,7 @@ void test_util() {
 }
 
 void test_hwid() {
-    const uint8_t tag[] = "rt-hwid-v1";
+    const uint8_t tag[] = "emu-4080-hwid-v1";
     const uint8_t a[] = "guid-a";
     const uint8_t b[] = "guid-b";
     uint32_t s1 = hwid::derive_seed(tag, sizeof(tag) - 1, a, sizeof(a) - 1);

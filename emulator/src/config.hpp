@@ -27,7 +27,7 @@ inline constexpr bool IAT_CLEAN = true;
 inline constexpr bool WIN_CRASH_DIALOG = false;
 
 inline constexpr wchar_t MODULE_DLL[] = L"module.dll";
-inline constexpr wchar_t INI_FILE[] = L"runtime.ini";
+inline constexpr wchar_t INI_FILE[] = L"emu.ini";
 
 struct ConfigValues {
     uint32_t bits = 0;
@@ -70,7 +70,7 @@ void scrub_env();
 
 
 size_t flag_count();
-const runtime::emu_api::FlagInfo* flag_table();
+const aurion::emu_api::FlagInfo* flag_table();
 bool flag_get(uint32_t mask);
 void flag_assign(uint32_t mask, bool value);
 

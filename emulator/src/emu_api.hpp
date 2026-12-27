@@ -11,7 +11,7 @@
 
 #include <cstdint>
 
-namespace runtime::emu_api
+namespace aurion::emu_api
 {
 
 inline constexpr uint32_t VERSION = 1;

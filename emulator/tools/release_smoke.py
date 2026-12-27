@@ -10,7 +10,7 @@ from validate import parse_exports, sha256_file
 
 REQUIRED = (
     "build/RobloxPlayerBeta.dll",
-    "runtime.ini",
+    "emu.ini",
     "assets/payload.zst",
     "src/profile.hpp",
 )
@@ -87,13 +87,13 @@ def main() -> int:
         else:
             fail("release DLL does not embed payload.zst")
 
-    ini = root / "runtime.ini"
+    ini = root / "emu.ini"
     if ini.is_file():
         text = ini.read_text(encoding="utf-8", errors="replace")
         if "[general]" in text and "[module]" in text and "module_dll" in text:
-            ok("runtime.ini has general/module sections and module_dll")
+            ok("emu.ini has general/module sections and module_dll")
         else:
-            fail("runtime.ini missing general/module configuration")
+            fail("emu.ini missing general/module configuration")
 
     print(f"smoke: {checks - fails}/{checks} passed")
     return 0 if fails == 0 else 1

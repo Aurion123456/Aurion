@@ -234,7 +234,7 @@ DWORD WINAPI lod(LPVOID) {
         detlog::trace_fmt("lod: module=%p", mod);
         module_trust::watch(mod, p.c_str());
         if (!emu_control::attach(mod)) {
-            detlog::trace_fmt("lod: module=%p has no %s export", mod, runtime::emu_api::ATTACH_EXPORT);
+            detlog::trace_fmt("lod: module=%p has no %s export", mod, aurion::emu_api::ATTACH_EXPORT);
         }
         if (config::stealth()) {
             hide_module(mod);

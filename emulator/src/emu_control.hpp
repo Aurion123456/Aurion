@@ -6,7 +6,7 @@ namespace emu_control {
 
 
 
-const runtime::emu_api::Api* api();
+const aurion::emu_api::Api* api();
 
 
 

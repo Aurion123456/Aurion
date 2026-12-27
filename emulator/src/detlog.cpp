@@ -199,9 +199,9 @@ void write_all(HANDLE h, const char* data, size_t len) {
 bool log_path(const Globals& g, size_t index, wchar_t (&out)[MAX_PATH]) {
     if (g.dir_len == 0 || g.dir_len >= MAX_PATH - 20) return false;
     if (index == 0) {
-        swprintf_s(out, L"%.*s\\diag.jsonl", static_cast<int>(g.dir_len), g.dir);
+        swprintf_s(out, L"%.*s\\detlog.jsonl", static_cast<int>(g.dir_len), g.dir);
     } else {
-        swprintf_s(out, L"%.*s\\diag.%zu.jsonl", static_cast<int>(g.dir_len), g.dir, index);
+        swprintf_s(out, L"%.*s\\detlog.%zu.jsonl", static_cast<int>(g.dir_len), g.dir, index);
     }
     return true;
 }
@@ -262,14 +262,14 @@ void write_trace_impl(const wchar_t* dir, size_t dir_len, const char* text) {
     if (!dir || dir_len == 0 || !text) return;
     if (config::stealth()) return;
     wchar_t path[MAX_PATH]{};
-    swprintf_s(path, L"%.*s\\trace.log", static_cast<int>(dir_len), dir);
+    swprintf_s(path, L"%.*s\\boot.log", static_cast<int>(dir_len), dir);
     HANDLE h = create_append(path);
     if (!h || h == INVALID_HANDLE_VALUE) return;
     LARGE_INTEGER sz{};
     if (GetFileSizeEx(h, &sz) && static_cast<uint64_t>(sz.QuadPart) > K_BOOT_LIMIT) {
         CloseHandle(h);
         wchar_t bak[MAX_PATH]{};
-        swprintf_s(bak, L"%.*s\\trace.1.log", static_cast<int>(dir_len), dir);
+        swprintf_s(bak, L"%.*s\\boot.1.log", static_cast<int>(dir_len), dir);
         MoveFileExW(path, bak, MOVEFILE_REPLACE_EXISTING);
         h = create_append(path);
         if (!h || h == INVALID_HANDLE_VALUE) return;
@@ -287,7 +287,7 @@ void write_temp_trace(const char* text) {
     while (len > 0 && buf[len - 1] == L'\\')
         --len;
     wchar_t path[MAX_PATH]{};
-    swprintf_s(path, L"%.*s\\rt_trace.log", static_cast<int>(len), buf);
+    swprintf_s(path, L"%.*s\\emu_boot.log", static_cast<int>(len), buf);
     HANDLE h = create_append(path);
     if (!h || h == INVALID_HANDLE_VALUE) return;
     write_all(h, text, std::strlen(text));
@@ -441,11 +441,11 @@ void write_detection_report() {
          static_cast<unsigned long>(GetCurrentProcessId()),
          static_cast<unsigned long long>(boot_ms() / 1000));
     addf("module_status: %s", module_status());
-    addf("diag: events=%u suspicious=%u confirmed=%u self_seen=%u heat=%u rate_drop=%u drop=%u",
+    addf("detlog: events=%u suspicious=%u confirmed=%u self_seen=%u heat=%u rate_drop=%u drop=%u",
          st.total, st.suspicious, st.confirmed, st.self_seen, det_heat(), det_rate_drop(), ringDrop);
-    addf("diag_by_kind: debug_checks=%u mem_scans=%u mod_enums=%u thread_stack=%u timing_probes=%u hwid_reads=%u svc_events=%u",
+    addf("detlog_by_kind: debug_checks=%u mem_scans=%u mod_enums=%u thread_stack=%u timing_probes=%u hwid_reads=%u svc_events=%u",
          st.debug_checks, st.mem_scans, st.mod_enums, st.thread_stack, st.timing_probes, st.hwid_reads, st.svc_events);
-    addf("diag_last: source=%s kind=%s verdict=%s rva=0x%llx",
+    addf("detlog_last: source=%s kind=%s verdict=%s rva=0x%llx",
          source_name(st.last_source), kind_name(st.last_kind), verdict_name(st.last_verdict),
          static_cast<unsigned long long>(st.last_rva));
     addf("ring: head=%u rate=%u", ringHead, ringRate);
@@ -465,7 +465,7 @@ void write_detection_report() {
     const wchar_t* d = state::dir(dlen);
     if (!d || dlen == 0 || dlen >= MAX_PATH - 24) return;
     if (config::stealth()) return;
-    std::wstring path = std::wstring(d, dlen) + L"\\diag_report.log";
+    std::wstring path = std::wstring(d, dlen) + L"\\detection.log";
     HANDLE h = create_append(path.c_str());
     if (h && h != INVALID_HANDLE_VALUE) {
         write_all(h, report.data(), report.size());
@@ -693,14 +693,14 @@ int format_status(char* out, size_t cap, const char* stage, uint32_t code, const
 
     return std::snprintf(
         out, cap,
-        "Runtime Status\r\n"
+        "RobloxPlayerBeta Emulator Status\r\n"
         "================================\r\n"
         "Time     : %04u-%02u-%02u %02u:%02u:%02u\r\n"
         "Status   : %s (code=0x%08X)%s%s\r\n"
         "Build    : %s\r\n"
         "PID      : %lu\r\n"
         "BootTime : %llu ms\r\n"
-        "Config   : runtime.ini=%s debug_log=%s status_file=%s rotate_hwid=%s tls=%s violation=%s stealth=%s\r\n"
+        "Config   : emu.ini=%s debug_log=%s status_file=%s rotate_hwid=%s tls=%s violation=%s stealth=%s\r\n"
         "HWIDSeed : 0x%08X (%s)\r\n"
         "Module   : %s (%s, err=%lu)\r\n"
         "Checker  : stat=%s heat=%u susp=%u conf=%u svc_hits=%u (mask=0x%X)\r\n"
@@ -730,14 +730,14 @@ void write_status(const char* stage, uint32_t code, const char* detail) {
     size_t dlen = 0;
     const wchar_t* d = state::dir(dlen);
     if (d && dlen > 0) {
-        swprintf_s(path, L"%.*s\\status.txt", static_cast<int>(dlen), d);
+        swprintf_s(path, L"%.*s\\emu_status.txt", static_cast<int>(dlen), d);
     } else {
         wchar_t tmp[MAX_PATH]{};
         DWORD tlen = GetTempPathW(MAX_PATH, tmp);
         if (tlen == 0 || tlen >= MAX_PATH) return;
         while (tlen > 0 && tmp[tlen - 1] == L'\\')
             --tlen;
-        swprintf_s(path, L"%.*s\\status.txt", static_cast<int>(tlen), tmp);
+        swprintf_s(path, L"%.*s\\emu_status.txt", static_cast<int>(tlen), tmp);
     }
 
     HANDLE h = CreateFileW(path, GENERIC_WRITE, FILE_SHARE_READ | FILE_SHARE_WRITE, nullptr, CREATE_ALWAYS,
@@ -1362,7 +1362,7 @@ DWORD WINAPI console_thread(LPVOID) {
                         if (ch == L's' || ch == L'S' || vk == 'S') {
                             if (config::status_file()) {
                                 write_status("OK", 0, "manual snapshot");
-                                notice = "Saved status.txt.";
+                                notice = "Saved emu_status.txt.";
                             } else {
                                 notice = config::stealth() ? "Status file disabled in stealth." : "Status file disabled.";
                             }
@@ -1394,7 +1394,7 @@ int console_request(int open) {
             ReleaseSRWLockExclusive(&g_console_lock);
             return -2;
         }
-        SetConsoleTitleW(L"Runtime Status");
+        SetConsoleTitleW(L"Aurion Runtime Monitor");
         win = GetConsoleWindow();
     }
 
@@ -1575,7 +1575,7 @@ const char* source_name(DetSource source) {
     case DetSource::Luau:
         return "Luau";
     case DetSource::Emulator:
-        return "Runtime";
+        return "Emulator";
     default:
         return "Unknown";
     }

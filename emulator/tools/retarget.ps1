@@ -143,9 +143,9 @@ if (-not $SkipBuild) {
             throw "Deploy folder not found: $deployDir"
         }
         Copy-Item -Force (Join-Path $root "build\RobloxPlayerBeta.dll") (Join-Path $deployDir "RobloxPlayerBeta.dll")
-        $dstIni = Join-Path $deployDir "runtime.ini"
+        $dstIni = Join-Path $deployDir "emu.ini"
         if (-not (Test-Path $dstIni)) {
-            Copy-Item (Join-Path $root "runtime.ini") $dstIni
+            Copy-Item (Join-Path $root "emu.ini") $dstIni
         }
         Write-Host "ok     deployed to $deployDir" -ForegroundColor Green
     }

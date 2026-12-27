@@ -109,7 +109,7 @@ def main() -> int:
     zst_path = cpp_root / "assets" / "payload.zst"
     rc_path = cpp_root / "src" / "version.rc"
     dll_path = cpp_root / "build" / "RobloxPlayerBeta.dll"
-    ini_path = cpp_root / "runtime.ini"
+    ini_path = cpp_root / "emu.ini"
 
     checks = 0
     fails = 0
@@ -146,9 +146,9 @@ def main() -> int:
         fail("src/version.rc missing")
 
     if ini_path.is_file() and ini_path.stat().st_size > 0:
-        ok(f"runtime.ini present ({ini_path.stat().st_size:,} B)")
+        ok(f"emu.ini present ({ini_path.stat().st_size:,} B)")
     else:
-        fail("runtime.ini missing or empty")
+        fail("emu.ini missing or empty")
 
     zst_bytes = b""
     if zst_path.is_file():
