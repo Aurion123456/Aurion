@@ -337,11 +337,11 @@ def static_checks() -> None:
 
     schema_error = ""
 
-    if len(tool_names) < 15 or len(tool_names) != len(schemas):
+    if len(tool_names) < 12 or len(tool_names) != len(schemas):
 
         schemas_ok = False
 
-        schema_error = f"{len(tool_names)} tools vs {len(schemas)} schemas (expected at least 15)"
+        schema_error = f"{len(tool_names)} tools vs {len(schemas)} schemas (expected at least 12)"
 
     else:
 
@@ -391,15 +391,13 @@ def static_checks() -> None:
 
         "get_mcp_audit",
 
-        "execute_on_instances",
-
     }
 
     missing_tools = sorted(required_tools - set(tool_names))
 
     check(
 
-        "MCP exposes health/audit/write/instance tools",
+        "MCP exposes health/audit/write tools",
 
         not missing_tools,
 

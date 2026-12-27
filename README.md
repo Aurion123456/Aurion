@@ -26,7 +26,7 @@ Aurion Module is the payload that runs inside the Roblox client:
 - **Luau environment** — full executor API: closures/hooks, signals,
   instances, input, drawing/overlay, filesystem, HTTP, WebSocket, actors.
 - **Execution pipeline** — compile off-thread, drain on the game thread,
-  PDX1 per-instance control from the loaders.
+  PDX1 loopback control from the loader.
 - **Internal UI** — in-game overlay (Insert key): editor with Monaco,
   console, explorer/property bridge, settings.
 - **Diagnostics** — MCP HTTP server, structured logging, health checks,
@@ -42,7 +42,7 @@ when the payloads are present.
 Aurion Module/modul src/
 ├─ Module/modul src/                       Module.dll source (client, core, renderer)
 │  ├─ client/env/                Environment bootstrap and library registration
-│  ├─ core/                      Scheduler, bridge, instances, roblox offsets, trust
+│  ├─ core/                      Scheduler, bridge, instance control, roblox offsets, trust
 │  └─ renderer/                  ImGui renderer, internal UI and overlay
 ├─ injector/                     AurionUI, AurionLoader and Launcher apps
 ├─ decompiler/                   Standalone Tovek decompiler CLI
@@ -89,8 +89,8 @@ Outputs always land in the shared folder: `build\bin\x64\Release\`
 
 Data locations:
 
-- `%LOCALAPPDATA%\Aurion\` — instance registry, bridge files, tokens, logs.
-- `%APPDATA%\Aurion\` — feature gates (`logs.on`, `mcp.on`, `internal-ui.off`, …).
+- `%LOCALAPPDATA%\Runtime\` — instance registration (`instances\instance.json`), bridge files, tokens, logs.
+- `%APPDATA%\Runtime\` — feature gates (`logs.on`, `mcp.on`, `internal-ui.off`, …).
 - In-game: **Insert** toggles the internal UI.
 
 ## Testing

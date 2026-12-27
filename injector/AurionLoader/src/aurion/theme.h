@@ -112,8 +112,6 @@ namespace Metrics {
     constexpr float StatusH   = 22.0f;
     constexpr float ActivityItemH = 36.0f;
 
-    constexpr int MaxInstanceRows = 10;
-
 
 
 

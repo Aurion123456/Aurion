@@ -230,8 +230,7 @@ void App::RenderWelcome(Gfx& g) {
         if (hasProcs) line = std::to_wstring(processes.size()) + (processes.size() == 1 ? L" Roblox client" : L" Roblox clients");
         else line = L"No Roblox client";
         line += L"  \u00B7  ";
-        if (hasInst) line += std::to_wstring(instances.size()) + (instances.size() == 1 ? L" instance online" : L" instances online");
-        else line += L"No registered instances";
+        line += hasInst ? L"Instance online" : L"None registered";
         g.Circle(contentX + 4, y + 9, 3.2f, (hasProcs || hasInst) ? Hex(0xDADADA) : Hex(0x6A6A6A));
         g.Text(R(contentX + 16, y, contentW - 16, 18), line, 11.5f, Hex(0xA8A8A8), 400, false, Align::Near, Align::Center, true);
     }

@@ -791,9 +791,8 @@ void App::RefreshAccountState() {
     // (same source as the Discord RPC account detection), so the manager
     // reflects the signed-in account without manual entry. Hand-added
     // local profiles are left untouched.
-    for (const InstanceRecord& inst : instances) {
-        if (inst.username.empty()) continue;
-        const std::wstring uname = WideFromUtf8(inst.username);
+    if (!instances.empty() && !instances.front().username.empty()) {
+        const std::wstring uname = WideFromUtf8(instances.front().username);
         const bool known = std::any_of(accounts.begin(), accounts.end(),
                                        [&](const AccountEntry& a) { return a.name == uname; });
         if (!known && accounts.size() < 64) {
@@ -805,7 +804,6 @@ void App::RefreshAccountState() {
             if (activeAccount.empty()) activeAccount = uname;
             PersistAccounts();
         }
-        break;
     }
 
     // Import accounts recorded by the Roblox client itself
@@ -1032,29 +1030,11 @@ void BuildMenus(App& a, int index, std::vector<MenuEntry>& m) {
                 ? WithIcon(Item(L"Delete Roblox", L"", ActRobloxDelete), Icon::Trash)
                 : WithIcon(Item(L"Download Roblox", L"", ActRobloxDownload), Icon::Download),
         };
-        m.push_back(WithIcon(Item(L"Ping Instances", L"", ActLoaderPing, 0, !a.instances.empty()), Icon::RadioOn));
         m.push_back(WithIcon(Item(L"Refresh Targets", L"", ActLoaderRefresh), Icon::Refresh));
         m.push_back(Sep());
         m.push_back(WithIcon(Item(L"Copy Output", L"", ActCopyOutput, 0, (a.logView && !a.logView->empty())), Icon::Copy));
         m.push_back(WithIcon(Item(L"Clear Output", L"", ActClearOutput), Icon::Trash));
         m.push_back(WithIcon(Item(L"Snippets", L"", ActTbSnippets, 0, script), Icon::Sparkles));
-        break;
-    case 10:
-
-
-        m = {
-            Item(L"All instances", L"", ActLoaderToggleAll, 1, !a.instances.empty()),
-            Item(L"Selected only", L"", ActLoaderToggleAll, 0, !a.instances.empty()),
-            Sep(),
-        };
-        for (size_t i = 0; i < a.instances.size() && i < static_cast<size_t>(Metrics::MaxInstanceRows); ++i) {
-            const InstanceRecord& inst = a.instances[i];
-            std::wstring label = L"Instance #" + std::to_wstring(i + 1) + L"  \u00B7  PID " + std::to_wstring(inst.pid);
-            const bool checked = a.targetAll || a.selectedInstances.count(inst.id) != 0;
-            m.push_back(Item(label, L"", ActLoaderInstance, static_cast<int>(i), true, checked));
-        }
-        m.push_back(Sep());
-        m.push_back(Item(L"Refresh targets", L"", ActLoaderRefresh));
         break;
     case 11: {
         for (int idx : a.overflowTabIndices) {
@@ -1146,14 +1126,8 @@ void App::Do(int action, int arg) {
         if (!e.enabled || e.action == 0) return;
 
 
-        const bool liveToggle = openMenu == 10 &&
-            (e.action == ActLoaderInstance || e.action == ActLoaderToggleAll);
-        if (!liveToggle) ClosePopups();
+        ClosePopups();
         Do(e.action, e.arg);
-        if (liveToggle && openMenu == 10) {
-            BuildMenus(*this, 10, popup);
-            Invalidate();
-        }
         return;
     }
     case ActToggleLayout: OpenMenu(8); return;
@@ -1348,7 +1322,7 @@ void App::Do(int action, int arg) {
         break;
     case ActTbClients:
         RefreshNow();
-        Toast(L"Process and instance lists refreshed.");
+        Toast(L"Process list and instance refreshed.");
         return;
     case ActTbLaunch:
         StartInject(selectedPid);
@@ -1768,13 +1742,11 @@ void App::Do(int action, int arg) {
         // refresh replaces the need to hand-name it after sign-in).
         std::wstring name;
         bool detectedName = false;
-        for (const InstanceRecord& inst : instances) {
-            if (inst.username.empty()) continue;
-            const std::wstring uname = WideFromUtf8(inst.username);
+        if (!instances.empty() && !instances.front().username.empty()) {
+            const std::wstring uname = WideFromUtf8(instances.front().username);
             const bool known = std::any_of(accounts.begin(), accounts.end(),
                                            [&](const AccountEntry& a) { return a.name == uname; });
             if (!known) { name = uname; detectedName = true; }
-            break;
         }
         if (name.empty()) {
             do {
@@ -1836,32 +1808,9 @@ void App::Do(int action, int arg) {
     case ActLoaderInjectAt:
         StartInject(static_cast<uint32_t>(arg));
         return;
-    case ActLoaderInstance:
-        if (arg >= 0 && arg < static_cast<int>(instances.size())) {
-            const std::string& id = instances[static_cast<size_t>(arg)].id;
-            if (targetAll) {
-
-
-
-                targetAll = false;
-                selectedInstances.clear();
-                selectedInstances.insert(id);
-            } else if (selectedInstances.count(id) != 0) {
-                selectedInstances.erase(id);
-            } else {
-                selectedInstances.insert(id);
-            }
-        }
-        break;
-    case ActLoaderToggleAll:
-        targetAll = arg != 0;
-        break;
-    case ActLoaderPing:
-        StartPing();
-        return;
     case ActLoaderRefresh:
         RefreshNow();
-        Toast(L"Process and instance lists refreshed.");
+        Toast(L"Process list and instance refreshed.");
         return;
     case ActLoaderFollow:
         autoScrollLog = !autoScrollLog;
@@ -1885,9 +1834,6 @@ void App::Do(int action, int arg) {
         hubScroll = 0;
         GoPage(Page::Hub);
         StartHubFetch(false);
-        return;
-    case ActInstanceMenu:
-        OpenMenu(10);
         return;
     case ActConsoleSearch:
         SetFocus(Focus::ConsoleFilter);
@@ -2360,7 +2306,7 @@ void App::OnMouseDown(float x, float y) {
                 return;
             }
 
-            if (h.action == ActTitleMenu || h.action == ActToggleLayout || h.action == ActInstanceMenu) {
+            if (h.action == ActTitleMenu || h.action == ActToggleLayout) {
                 Do(h.action, h.arg);
                 return;
             }

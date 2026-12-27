@@ -44,10 +44,10 @@ enum Act {
     ActAccRefresh, ActAccAdd, ActAccSearch, ActAccFilter, ActAccSort, ActAccUse, ActAccRemove,
     ActPopupItem, ActAbout, ActDiscord,
 
-    ActLoaderProcess, ActLoaderInstance, ActLoaderRefresh,
-    ActLoaderInject, ActLoaderInjectAt, ActLoaderPing, ActLoaderToggleAll, ActLoaderFollow, ActLoaderInsertRecent,
+    ActLoaderProcess, ActLoaderRefresh,
+    ActLoaderInject, ActLoaderInjectAt, ActLoaderFollow, ActLoaderInsertRecent,
     ActRobloxDownload, ActRobloxLaunch, ActRobloxClose, ActRobloxDelete, ActScriptHub,
-    ActInstanceMenu, ActConsoleSearch, ActAutoToggle,
+    ActConsoleSearch, ActAutoToggle,
     ActConfirmCancel, ActConfirmDiscard, ActConfirmSave, ActStartupOk, ActStartupJoin, ActStartupCopy,
     ActExcludeAv, ActExplorerFile, ActExplorerFolder,
     ActWinPortrait, ActWinLandscape, ActUpdateDownload, ActUpdateInstall, ActUpdateLater, ActUpdateCopyUrl, ActVerifyUpdate
@@ -382,11 +382,6 @@ struct App {
     std::vector<RobloxProcess> processes;
     uint32_t selectedPid = 0;
     std::vector<InstanceRecord> instances;
-    std::unordered_set<std::string> selectedInstances;
-    std::unordered_map<std::string, uint32_t> knownInstances;
-    uint32_t pendingSelectPid = 0;
-    uint64_t pendingSelectUntil = 0;
-    bool targetAll = false;
     uint64_t nextRefreshTick = 0;
     uint64_t nextUpdateCheckTick = 0;
     bool updateToastShown = false;
@@ -477,7 +472,6 @@ struct App {
     void HubThumbWorker();
     void QueueHubThumbnails(const std::vector<int>& indices);
     std::wstring RobloxExePath() const;
-    void StartPing();
     std::wstring BusyText() const;
     std::string LastInjectMessage() const;
     bool OpenScriptFromDialog();
@@ -560,7 +554,6 @@ struct App {
     void RenderAccounts(Gfx& g);
     void RenderSettings(Gfx& g);
     void RenderPopups(Gfx& g);
-    void RenderInstanceMenu(Gfx& g);
     void RenderToast(Gfx& g);
     void RenderBackground(Gfx& g);
 

@@ -41,9 +41,7 @@ std::wstring InstanceRegistryDirectory();
 
 std::vector<InstanceRecord> EnumerateInstances();
 
-
 ControlResult ExecuteOnInstance(const InstanceRecord& instance, const std::string& script);
-ControlResult PingInstance(const InstanceRecord& instance);
 
 
 

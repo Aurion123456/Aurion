@@ -847,8 +847,6 @@ void apply_oled_lua_palette(TextEditor& editor)
 namespace
 {
 
-Instances::DispatchMode g_execute_mode = Instances::DispatchMode::All;
-std::unordered_set<std::string> g_selected_instance_ids;
 bool g_tabs_dirty = false;
 std::chrono::steady_clock::time_point g_tabs_dirty_since{};
 
@@ -1012,19 +1010,6 @@ bool load_editor_tabs_from_disk()
     }
 }
 
-const char* dispatch_mode_label(Instances::DispatchMode mode)
-{
-    switch (mode)
-    {
-    case Instances::DispatchMode::All:
-        return "Execute All";
-    case Instances::DispatchMode::Selected:
-        return "Execute Selected";
-    case Instances::DispatchMode::Current:
-    default:
-        return "Execute Current";
-    }
-}
 }
 
 void module::core::graphics::ui::c_ui::add_tab(const std::string& name, const std::string& content)
@@ -1495,41 +1480,9 @@ static void execute_script(const std::string& src)
         module::core::graphics::ui::c_ui::queue_toast("Editor", "Nothing to execute");
         return;
     }
-    if (g_execute_mode == Instances::DispatchMode::Selected)
-    {
-        std::vector<std::string> ids(g_selected_instance_ids.begin(), g_selected_instance_ids.end());
-        if (ids.empty())
-        {
-            module::core::graphics::ui::c_ui::queue_toast("Instances",
-                                                          "No instances selected - select targets in Instances tab");
-            add_game_console_notice("error", "Execution failed - no instances selected");
-            return;
-        }
-        if (Instances::DispatchScriptToTargets(src, ids) != 0)
-        {
-            module::core::graphics::ui::c_ui::queue_toast("Editor", "Script dispatched");
-            add_game_console_notice("exec", std::string("Script executed - ") + std::to_string(ids.size()) +
-                                                " selected target(s) - " + std::to_string(src.size()) + " bytes");
-        }
-        else
-        {
-            module::core::graphics::ui::c_ui::queue_toast("Editor", "No execution target available");
-            add_game_console_notice("error", "Execution failed - no execution target");
-        }
-        return;
-    }
-    if (Instances::DispatchScript(src, g_execute_mode) != 0)
-    {
-        module::core::graphics::ui::c_ui::queue_toast("Editor", "Script dispatched");
-        const char* target_label = g_execute_mode == Instances::DispatchMode::All ? "all targets" : "current instance";
-        add_game_console_notice("exec", std::string("Script executed - ") + target_label + " - " +
-                                            std::to_string(src.size()) + " bytes");
-    }
-    else
-    {
-        module::core::graphics::ui::c_ui::queue_toast("Editor", "No execution target available");
-        add_game_console_notice("error", "Execution failed - no execution target");
-    }
+    task_scheduler::RequestExecution(src);
+    module::core::graphics::ui::c_ui::queue_toast("Editor", "Script executed");
+    add_game_console_notice("exec", "Script executed - " + std::to_string(src.size()) + " bytes");
 }
 
 
@@ -6865,7 +6818,6 @@ void module::core::graphics::ui::c_ui::draw()
     }
 
     static int active_view = 0;
-    static size_t instances_batch_offset = 0;
     static bool auto_scroll = true;
     static char log_filter[64] = "";
     static int log_min_level = 0;
@@ -7325,8 +7277,6 @@ void module::core::graphics::ui::c_ui::draw()
                     SetCursorScreenPos(ImVec2(sx, hdr_y));
                     blaze_search_box("##hdr_editor_search", editor_search, sizeof(editor_search), "Search open tabs...",
                                      search_w, search_h, scale);
-                    const bool all_mode = g_execute_mode == Instances::DispatchMode::All;
-                    const char* mode_label = all_mode ? "All" : "Current";
                     const bool can_run = active_tab >= 0 && active_tab < static_cast<int>(editor_tabs.size());
                     float rx = right_x;
                     auto slot = [&](float w)
@@ -7343,15 +7293,7 @@ void module::core::graphics::ui::c_ui::draw()
                     const float x_open = slot(ib);
                     const float exec_w = blaze_btn_width("Execute", scale, ICON_PLAY);
                     const float x_exec = slot(exec_w);
-                    const float pill_w = blaze_pill_width(mode_label, scale);
-                    const float x_pill = slot(pill_w);
 
-                    SetCursorScreenPos(ImVec2(x_pill, pill_y));
-                    if (blaze_dd_pill("##hdr_exec_mode", mode_label, scale))
-                        g_execute_mode = all_mode ? Instances::DispatchMode::Current : Instances::DispatchMode::All;
-                    if (IsItemHovered())
-                        SetTooltip("Execution target: %s (click to cycle All / Current)",
-                                   all_mode ? "all connected instances" : "current instance");
                     SetCursorScreenPos(ImVec2(x_exec, ctrl_y));
                     if (blaze_btn("##hdr_execute", "Execute", ctrl_h, scale, blaze_btn_kind::primary, ICON_PLAY,
                                   can_run) &&
@@ -7596,7 +7538,7 @@ void module::core::graphics::ui::c_ui::draw()
                     if (blaze_icon_btn("##hdr_saveinstance", ICON_SAVE, scale, false,
                                        "SaveInstance (uses SaveInstance settings)", true))
                     {
-                        Instances::DispatchScript("saveinstance()", Instances::DispatchMode::Current);
+                        task_scheduler::RequestExecution("saveinstance()");
                         queue_toast("SaveInstance", "Started saving the instance...");
                     }
                     const int tool_icons[4] = {ICON_CURSOR, ICON_MOVE, ICON_ROTATE, ICON_SCALE};
@@ -8684,17 +8626,16 @@ void module::core::graphics::ui::c_ui::draw()
                                                 "if s.id~=game.JobId and s.playing<s.maxPlayers then "
                                                 "TS:TeleportToPlaceInstance(game.PlaceId,s.id) return end "
                                                 "end end end)";
-                                            Instances::DispatchScript(kServerHopLua, Instances::DispatchMode::Current);
+                                            task_scheduler::RequestExecution(kServerHopLua);
                                             queue_toast("Server", "Searching for another server...");
                                         }
                                         sx -= 5.0f * scale + rej_w;
                                         SetCursorScreenPos(ImVec2(sx, sb_y));
                                         if (browser_button("##srv_rejoin", "Rejoin", rej_w, sb_h, true))
                                         {
-                                            Instances::DispatchScript(
+                                            task_scheduler::RequestExecution(
                                                 "game:GetService('TeleportService'):TeleportToPlaceInstance("
-                                                "game.PlaceId, game.JobId)",
-                                                Instances::DispatchMode::Current);
+                                                "game.PlaceId, game.JobId)");
                                             queue_toast("Server", "Rejoining current server...");
                                         }
                                     }
@@ -10992,401 +10933,6 @@ void module::core::graphics::ui::c_ui::draw()
                             }
                         }
                     }
-                    else if (active_view == 4)
-                    {
-
-                        const float bar_pad = 14.0f * scale;
-                        const float bar_h = 46.0f * scale;
-                        const float btn_h = 26.0f * scale;
-                        const float ctrl_y = m_org.y + (bar_h - btn_h) * 0.5f;
-                        const auto instances = Instances::GetInstances();
-                        const size_t connected_count = instances.size();
-                        const size_t batch_count = Instances::BatchCount();
-                        if (batch_count == 0)
-                            instances_batch_offset = 0;
-                        else if (instances_batch_offset >= batch_count)
-                            instances_batch_offset = batch_count - 1;
-
-                        Instances::DispatchBatch selected_batch;
-                        const bool has_batch =
-                            batch_count > 0 && Instances::GetBatchFromLatest(instances_batch_offset, selected_batch);
-
-
-                        ImFont* ibold = GetIO().Fonts->Fonts.Size > 2 ? GetIO().Fonts->Fonts[2] : GetFont();
-                        const float ititle_sz = ibold->FontSize;
-                        mdl->AddText(ibold, ititle_sz, ImVec2(m_org.x + bar_pad, m_org.y + (bar_h - ititle_sz) * 0.5f),
-                                     kTextPrimary, "Instances");
-                        const float ititle_w = ibold->CalcTextSizeA(ititle_sz, FLT_MAX, 0.0f, "Instances").x;
-                        const float idot_x = m_org.x + bar_pad + ititle_w + 14.0f * scale;
-                        mdl->AddCircleFilled(ImVec2(idot_x, m_org.y + bar_h * 0.5f), 2.8f * scale,
-                                             connected_count > 1 ? kGreen : kTextMuted);
-                        char conn_label[64];
-                        snprintf(conn_label, sizeof(conn_label), "%zu connected", connected_count);
-                        mdl->AddText(ImVec2(idot_x + 8.0f * scale, m_org.y + (bar_h - GetFontSize()) * 0.5f),
-                                     connected_count > 1 ? kTextPrimary : kTextSecondary, conn_label);
-
-                        float rx = m_org.x + main_w - bar_pad;
-                        const auto self_inst = Instances::GetSelf();
-                        if (connected_count > 1 && self_inst.placeId != 0 && !self_inst.jobId.empty())
-                        {
-                            const float join_w = 114.0f * scale;
-                            rx -= join_w;
-                            SetCursorScreenPos(ImVec2(rx, ctrl_y));
-                            if (browser_button("##inst_join_same", "Join Same Server", join_w, btn_h, true))
-                            {
-                                std::vector<std::string> others;
-                                for (const auto& info : instances)
-                                {
-                                    if (!info.isSelf)
-                                        others.push_back(info.id);
-                                }
-                                if (!others.empty())
-                                {
-                                    const std::string tpLua =
-                                        "game:GetService('TeleportService'):TeleportToPlaceInstance(" +
-                                        std::to_string(self_inst.placeId) + ", '" + self_inst.jobId + "')";
-                                    Instances::DispatchScriptToTargets(tpLua, others);
-                                    queue_toast("Instances", "Teleporting other instances to this server");
-                                }
-                            }
-                            rx -= 6.0f * scale;
-                        }
-                        if (has_batch)
-                        {
-                            const float copy_w = 78.0f * scale;
-                            rx -= copy_w;
-                            SetCursorScreenPos(ImVec2(rx, ctrl_y));
-                            if (browser_button("##inst_copy_logs", "Copy logs", copy_w, btn_h, false))
-                            {
-                                std::string out;
-                                char line[256];
-                                const char* mode_text = dispatch_mode_label(selected_batch.mode);
-                                snprintf(line, sizeof(line), "Batch #%llu (%s) - %u target(s)\n",
-                                         static_cast<unsigned long long>(selected_batch.batchId), mode_text,
-                                         selected_batch.targetCount);
-                                out += line;
-                                for (const auto& run : selected_batch.instances)
-                                {
-                                    snprintf(line, sizeof(line), "Instance %d%s [PID %lu]: %s - %s\n",
-                                             run.ordinal > 0 ? run.ordinal : 0, run.isSelf ? " (this instance)" : "",
-                                             static_cast<unsigned long>(run.pid), Instances::RunStatusLabel(run.status),
-                                             run.message.c_str());
-                                    out += line;
-                                    for (const auto& entry : run.logs)
-                                    {
-                                        out += "    ";
-                                        if (!entry.timestamp.empty())
-                                        {
-                                            out += "[";
-                                            out += entry.timestamp;
-                                            out += "] ";
-                                        }
-                                        out += entry.message;
-                                        out += "\n";
-                                    }
-                                }
-                                SetClipboardText(out.c_str());
-                            }
-                            rx -= 4.0f * scale;
-
-                            const float nav_w = 24.0f * scale;
-                            rx -= nav_w;
-                            SetCursorScreenPos(ImVec2(rx, ctrl_y));
-                            if (browser_button("##inst_newer", ">", nav_w, btn_h, false, instances_batch_offset > 0))
-                                --instances_batch_offset;
-                            rx -= 3.0f * scale;
-
-                            rx -= nav_w;
-                            SetCursorScreenPos(ImVec2(rx, ctrl_y));
-                            if (browser_button("##inst_older", "<", nav_w, btn_h, false,
-                                               instances_batch_offset + 1 < batch_count))
-                                ++instances_batch_offset;
-                            rx -= 8.0f * scale;
-
-                            char batch_label[64];
-                            snprintf(batch_label, sizeof(batch_label), "Batch %zu/%zu",
-                                     batch_count - instances_batch_offset, batch_count);
-                            const float batch_label_w = CalcTextSize(batch_label).x;
-                            if (rx - batch_label_w > m_org.x + bar_pad + ititle_w + 130.0f * scale)
-                            {
-                                mdl->AddText(ImVec2(rx - batch_label_w, m_org.y + (bar_h - GetFontSize()) * 0.5f),
-                                             kTextSecondary, batch_label);
-                            }
-                        }
-
-                        mdl->AddLine(ImVec2(m_org.x, m_org.y + bar_h), ImVec2(m_org.x + main_w, m_org.y + bar_h),
-                                     kBorder, 1.0f);
-
-                        SetCursorScreenPos(ImVec2(m_org.x, m_org.y + bar_h));
-                        PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(14.0f * scale, 10.0f * scale));
-                        PushStyleVar(ImGuiStyleVar_ScrollbarSize, 10.0f * scale);
-                        PushStyleColor(ImGuiCol_ScrollbarBg, ImVec4(0.0f, 0.0f, 0.0f, 0.0f));
-                        PushStyleColor(ImGuiCol_ScrollbarGrab, ImVec4(0.24f, 0.24f, 0.24f, 1.0f));
-                        PushStyleColor(ImGuiCol_ScrollbarGrabHovered, ImVec4(0.36f, 0.36f, 0.36f, 1.0f));
-                        if (BeginChild("##instances_scroll", ImVec2(main_w, body_h - bar_h), false,
-                                       ImGuiWindowFlags_AlwaysUseWindowPadding))
-                        {
-                            ImDrawList* cdl = GetWindowDrawList();
-                            const float avail_w = GetContentRegionAvail().x;
-                            auto run_status_color = [](Instances::RunStatus status) -> ImU32
-                            {
-                                switch (status)
-                                {
-                                case Instances::RunStatus::Success:
-                                    return IM_COL32(110, 220, 145, 255);
-                                case Instances::RunStatus::Failed:
-                                    return IM_COL32(248, 81, 73, 255);
-                                case Instances::RunStatus::Queued:
-                                    return IM_COL32(240, 190, 110, 255);
-                                case Instances::RunStatus::Running:
-                                case Instances::RunStatus::Sending:
-                                    return kTextSecondary;
-                                case Instances::RunStatus::Pending:
-                                default:
-                                    return kTextMuted;
-                                }
-                            };
-
-                            TextDisabled("CONNECTED INSTANCES (click row to toggle selection for Selected mode)");
-                            Spacing();
-                            if (instances.empty())
-                            {
-                                TextDisabled("No instances registered.");
-                            }
-                            else
-                            {
-                                for (const auto& info : instances)
-                                {
-                                    const ImVec2 rp = GetCursorScreenPos();
-                                    const float row_h = 34.0f * scale;
-                                    const ImVec2 re(rp.x + avail_w, rp.y + row_h);
-                                    const bool is_selected = g_selected_instance_ids.count(info.id) > 0;
-
-                                    char row_id[96];
-                                    snprintf(row_id, sizeof(row_id), "##inst_row_%s", info.id.c_str());
-                                    SetCursorScreenPos(rp);
-                                    if (InvisibleButton(row_id, ImVec2(avail_w, row_h)))
-                                    {
-                                        if (is_selected)
-                                            g_selected_instance_ids.erase(info.id);
-                                        else
-                                            g_selected_instance_ids.insert(info.id);
-                                    }
-                                    const bool row_hov = IsItemHovered();
-
-                                    cdl->AddRectFilled(rp, re, row_hov ? kBgHover : kCardBg, 5.0f * scale);
-                                    cdl->AddRect(rp, re, is_selected ? kGreen : (info.isSelf ? kBorderStrong : kBorder),
-                                                 5.0f * scale);
-
-
-                                    const float cb_sz = 14.0f * scale;
-                                    const ImVec2 cb_p(rp.x + 10.0f * scale, rp.y + (row_h - cb_sz) * 0.5f);
-                                    cdl->AddRectFilled(cb_p, ImVec2(cb_p.x + cb_sz, cb_p.y + cb_sz),
-                                                       is_selected ? kGreen : IM_COL32(28, 28, 34, 255), 3.0f * scale);
-                                    cdl->AddRect(cb_p, ImVec2(cb_p.x + cb_sz, cb_p.y + cb_sz),
-                                                 is_selected ? kGreen : kBorderStrong, 3.0f * scale);
-                                    if (is_selected)
-                                    {
-                                        cdl->AddLine(ImVec2(cb_p.x + 3.0f * scale, cb_p.y + cb_sz * 0.52f),
-                                                     ImVec2(cb_p.x + cb_sz * 0.44f, cb_p.y + cb_sz - 3.0f * scale),
-                                                     IM_COL32(255, 255, 255, 255), 1.6f * scale);
-                                        cdl->AddLine(ImVec2(cb_p.x + cb_sz * 0.44f, cb_p.y + cb_sz - 3.0f * scale),
-                                                     ImVec2(cb_p.x + cb_sz - 2.5f * scale, cb_p.y + 3.0f * scale),
-                                                     IM_COL32(255, 255, 255, 255), 1.6f * scale);
-                                    }
-
-                                    cdl->AddCircleFilled(ImVec2(cb_p.x + cb_sz + 10.0f * scale, rp.y + row_h * 0.5f),
-                                                         3.0f * scale, kGreen);
-
-                                    char title[128];
-                                    if (!info.username.empty())
-                                        snprintf(title, sizeof(title), "Instance %d  \xC2\xB7  %s", info.ordinal,
-                                                 info.username.c_str());
-                                    else
-                                        snprintf(title, sizeof(title), "Instance %d", info.ordinal);
-
-                                    const float title_x = cb_p.x + cb_sz + 19.0f * scale;
-                                    cdl->AddText(ImVec2(title_x, rp.y + (row_h - GetFontSize()) * 0.5f), kTextPrimary,
-                                                 title);
-                                    float meta_x = title_x + CalcTextSize(title).x + 8.0f * scale;
-                                    if (info.isSelf)
-                                    {
-                                        const char* self_tag = "THIS";
-                                        const ImVec2 tag_sz = CalcTextSize(self_tag);
-                                        const float tag_w = tag_sz.x + 10.0f * scale;
-                                        const float tag_h = 16.0f * scale;
-                                        const ImVec2 tp(meta_x, rp.y + (row_h - tag_h) * 0.5f);
-                                        cdl->AddRectFilled(tp, ImVec2(tp.x + tag_w, tp.y + tag_h),
-                                                           IM_COL32(34, 34, 38, 255), 3.0f * scale);
-                                        cdl->AddText(ImVec2(tp.x + 5.0f * scale, tp.y + (tag_h - tag_sz.y) * 0.5f),
-                                                     kTextSecondary, self_tag);
-                                        meta_x += tag_w + 6.0f * scale;
-                                    }
-                                    char meta_right[160];
-                                    if (info.placeId != 0)
-                                    {
-                                        snprintf(meta_right, sizeof(meta_right),
-                                                 "Place %llu  \xC2\xB7  PID %lu  \xC2\xB7  :%u",
-                                                 static_cast<unsigned long long>(info.placeId),
-                                                 static_cast<unsigned long>(info.pid),
-                                                 static_cast<unsigned>(info.port));
-                                    }
-                                    else
-                                    {
-                                        snprintf(meta_right, sizeof(meta_right), "PID %lu  \xC2\xB7  %s:%u",
-                                                 static_cast<unsigned long>(info.pid), ModuleInfo::CommHost,
-                                                 static_cast<unsigned>(info.port));
-                                    }
-                                    const float right_w = CalcTextSize(meta_right).x;
-                                    if (meta_x + right_w + 12.0f * scale < re.x)
-                                    {
-                                        cdl->AddText(ImVec2(re.x - 10.0f * scale - right_w,
-                                                            rp.y + (row_h - GetFontSize()) * 0.5f),
-                                                     kTextSecondary, meta_right);
-                                    }
-                                    SetCursorScreenPos(ImVec2(rp.x, rp.y + row_h + 5.0f * scale));
-                                }
-                            }
-
-                            Spacing();
-                            TextDisabled("EXECUTION RESULTS");
-                            Spacing();
-                            if (!has_batch)
-                            {
-                                TextDisabled("No execution requests yet. Use Execute or Execute All in the editor.");
-                            }
-                            else
-                            {
-                                const char* mode_text = dispatch_mode_label(selected_batch.mode);
-                                char summary[192];
-                                if (selected_batch.finished())
-                                {
-                                    snprintf(summary, sizeof(summary),
-                                             "Batch #%llu  \xC2\xB7  %s  \xC2\xB7  %u target(s)  "
-                                             "\xC2\xB7  %zu bytes  \xC2\xB7  finished in %llu ms",
-                                             static_cast<unsigned long long>(selected_batch.batchId), mode_text,
-                                             selected_batch.targetCount, selected_batch.payloadBytes,
-                                             static_cast<unsigned long long>(
-                                                 selected_batch.finishedMs >= selected_batch.startedMs
-                                                     ? selected_batch.finishedMs - selected_batch.startedMs
-                                                     : 0));
-                                }
-                                else
-                                {
-                                    snprintf(summary, sizeof(summary),
-                                             "Batch #%llu  \xC2\xB7  %s  \xC2\xB7  %u target(s)  \xC2\xB7  %zu bytes  "
-                                             "\xC2\xB7  in progress",
-                                             static_cast<unsigned long long>(selected_batch.batchId), mode_text,
-                                             selected_batch.targetCount, selected_batch.payloadBytes);
-                                }
-                                PushStyleColor(ImGuiCol_Text, ImVec4(0.63f, 0.65f, 0.69f, 1.0f));
-                                TextWrapped("%s", summary);
-                                PopStyleColor();
-                                Spacing();
-
-                                if (!selected_batch.instances.empty())
-                                {
-                                    std::string result_line;
-                                    for (const auto& run : selected_batch.instances)
-                                    {
-                                        if (!result_line.empty())
-                                            result_line += "   ";
-                                        char part[96];
-                                        snprintf(part, sizeof(part), "Instance %d: %s",
-                                                 run.ordinal > 0 ? run.ordinal : 0,
-                                                 Instances::RunStatusLabel(run.status));
-                                        result_line += part;
-                                    }
-                                    TextWrapped("%s", result_line.c_str());
-                                    Spacing();
-                                }
-
-                                for (size_t idx = 0; idx < selected_batch.instances.size(); ++idx)
-                                {
-                                    const Instances::InstanceRunState& run = selected_batch.instances[idx];
-                                    const ImU32 status_col = run_status_color(run.status);
-                                    const ImVec2 hp = GetCursorScreenPos();
-                                    const float head_h = ImMax(GetFontSize(), ibold->FontSize) + 6.0f * scale;
-                                    cdl->AddCircleFilled(ImVec2(hp.x + 4.5f * scale, hp.y + head_h * 0.5f),
-                                                         3.5f * scale, status_col);
-                                    char header[128];
-                                    snprintf(header, sizeof(header), "Instance %d: %s",
-                                             run.ordinal > 0 ? run.ordinal : 0, Instances::RunStatusLabel(run.status));
-                                    const float head_sz = ibold->FontSize;
-                                    cdl->AddText(ibold, head_sz,
-                                                 ImVec2(hp.x + 14.0f * scale, hp.y + (head_h - head_sz) * 0.5f),
-                                                 status_col, header);
-                                    char run_meta[96];
-                                    snprintf(run_meta, sizeof(run_meta), "PID %lu%s",
-                                             static_cast<unsigned long>(run.pid),
-                                             run.isSelf ? "  \xC2\xB7  this instance" : "");
-                                    const float run_meta_w = CalcTextSize(run_meta).x;
-                                    const float header_w = ibold->CalcTextSizeA(head_sz, FLT_MAX, 0.0f, header).x;
-                                    if (hp.x + 14.0f * scale + header_w + 12.0f * scale + run_meta_w < hp.x + avail_w)
-                                    {
-                                        cdl->AddText(
-                                            ImVec2(hp.x + avail_w - run_meta_w, hp.y + (head_h - GetFontSize()) * 0.5f),
-                                            kTextSecondary, run_meta);
-                                    }
-                                    SetCursorScreenPos(hp);
-                                    Dummy(ImVec2(avail_w, head_h));
-
-                                    Indent(14.0f * scale);
-                                    const float inner_w = GetContentRegionAvail().x;
-                                    if (!run.message.empty())
-                                    {
-                                        PushStyleColor(ImGuiCol_Text, run.status == Instances::RunStatus::Failed
-                                                                          ? ImVec4(0.973f, 0.318f, 0.286f, 1.0f)
-                                                                          : ImVec4(0.63f, 0.65f, 0.69f, 1.0f));
-                                        PushTextWrapPos(GetCursorPosX() + ImMax(120.0f * scale, inner_w));
-                                        TextWrapped("%s", run.message.c_str());
-                                        PopTextWrapPos();
-                                        PopStyleColor();
-                                    }
-                                    if (!run.logs.empty())
-                                    {
-                                        const float line_h = GetTextLineHeight() + 3.0f * scale;
-                                        const float log_h =
-                                            ImClamp(static_cast<float>(run.logs.size()) * line_h + 12.0f * scale,
-                                                    30.0f * scale, 112.0f * scale);
-                                        char log_id[64];
-                                        snprintf(log_id, sizeof(log_id), "##inst_log_%llu_%zu",
-                                                 static_cast<unsigned long long>(selected_batch.batchId), idx);
-                                        PushStyleColor(ImGuiCol_ChildBg, ImVec4(0.063f, 0.067f, 0.082f, 1.0f));
-                                        PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(8.0f * scale, 6.0f * scale));
-                                        if (BeginChild(log_id, ImVec2(ImMax(120.0f * scale, inner_w), log_h), true))
-                                        {
-                                            ImFont* mono =
-                                                GetIO().Fonts->Fonts.Size > 1 ? GetIO().Fonts->Fonts[1] : nullptr;
-                                            if (mono)
-                                                PushFont(mono);
-                                            for (const auto& entry : run.logs)
-                                            {
-                                                std::string line = entry.timestamp.empty()
-                                                                       ? entry.message
-                                                                       : "[" + entry.timestamp + "] " + entry.message;
-                                                PushStyleColor(ImGuiCol_Text, entry.error
-                                                                                  ? ImVec4(0.973f, 0.318f, 0.286f, 1.0f)
-                                                                                  : ImVec4(0.72f, 0.75f, 0.80f, 1.0f));
-                                                TextUnformatted(line.c_str());
-                                                PopStyleColor();
-                                            }
-                                            if (mono)
-                                                PopFont();
-                                        }
-                                        EndChild();
-                                        PopStyleVar();
-                                        PopStyleColor();
-                                    }
-                                    Unindent(14.0f * scale);
-                                    Spacing();
-                                }
-                            }
-                        }
-                        EndChild();
-                        PopStyleColor(3);
-                        PopStyleVar(2);
-                    }
                     else
                     {
 
@@ -11772,7 +11318,7 @@ void module::core::graphics::ui::c_ui::draw()
                                     else
                                     {
                                         execute_script(item.source);
-                                        queue_toast("Scripts", "Script dispatched to current instance");
+                                        queue_toast("Scripts", "Script executed");
                                     }
                                     CloseCurrentPopup();
                                 }

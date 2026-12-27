@@ -15,7 +15,6 @@
 #include <cstring>
 #include <filesystem>
 #include <random>
-#include <unordered_set>
 
 namespace
 {
@@ -23,11 +22,9 @@ constexpr size_t kTokenLength = 32;
 constexpr uint32_t kRequestMagic = 0x50445831u;
 constexpr uint32_t kResponseMagic = 0x50445832u;
 constexpr uint32_t kCommandExecute = 1u;
-constexpr uint32_t kCommandPing = 2u;
 constexpr size_t kMaxPayloadBytes = 64u * 1024u * 1024u;
 constexpr size_t kMaxResponseMessageBytes = 64u * 1024u;
 constexpr size_t kMaxRegistryFileBytes = 64u * 1024u;
-constexpr size_t kMaxRegistryFiles = 1024;
 constexpr DWORD kConnectTimeoutMs = 2500;
 constexpr DWORD kIoTimeoutMs = 14000;
 constexpr DWORD kSendTimeoutMs = 5000;
@@ -521,55 +518,16 @@ std::wstring InstanceRegistryDirectory()
 std::vector<InstanceRecord> EnumerateInstances()
 {
     std::vector<InstanceRecord> records;
-    const std::filesystem::path directories[] = {
-        std::filesystem::path(LocalAppDataRuntime()) / L"instances",
-        std::filesystem::path(LocalAppDataRuntime()) / L"instances",
-    };
-    size_t scanned = 0;
-    for (const std::filesystem::path& directory : directories)
-    {
-        std::error_code ec;
-        std::filesystem::directory_iterator iterator(directory, ec);
-        if (ec)
-            continue;
-        const std::filesystem::directory_iterator end;
-        while (iterator != end && scanned < kMaxRegistryFiles)
-        {
-            std::error_code entry_error;
-            if (iterator->is_regular_file(entry_error) && iterator->path().extension() == L".json")
-            {
-                ++scanned;
-                std::string content;
-                if (ReadSmallFile(iterator->path().wstring(), kMaxRegistryFileBytes, content))
-                {
-                    InstanceRecord record;
-                    if (ParseRegistration(content, record) && IsInstanceProcessAlive(record.pid, record.processStart))
-                        records.push_back(std::move(record));
-                }
-            }
-            iterator.increment(ec);
-            if (ec)
-                break;
-        }
-    }
-
-    std::sort(records.begin(), records.end(),
-              [](const InstanceRecord& lhs, const InstanceRecord& rhs)
-              {
-                  if (lhs.createdMs != rhs.createdMs)
-                      return lhs.createdMs < rhs.createdMs;
-                  return lhs.id < rhs.id;
-              });
-    std::vector<InstanceRecord> unique;
-    unique.reserve(records.size());
-    std::unordered_set<uint32_t> seen_pids;
-    for (InstanceRecord& record : records)
-    {
-        if (!seen_pids.insert(record.pid).second)
-            continue;
-        unique.push_back(std::move(record));
-    }
-    return unique;
+    const std::filesystem::path registration_path =
+        std::filesystem::path(InstanceRegistryDirectory()) / L"instance.json";
+    std::string content;
+    if (!ReadSmallFile(registration_path.wstring(), kMaxRegistryFileBytes, content))
+        return records;
+    InstanceRecord record;
+    if (!ParseRegistration(content, record) || !IsInstanceProcessAlive(record.pid, record.processStart))
+        return records;
+    records.push_back(std::move(record));
+    return records;
 }
 
 ControlResult ExecuteOnInstance(const InstanceRecord& instance, const std::string& script)
@@ -603,27 +561,6 @@ ControlResult ExecuteOnInstance(const InstanceRecord& instance, const std::strin
     ControlResponse response;
     std::string transport_error;
     if (!PerformControl(instance, kCommandExecute, script, response, transport_error))
-    {
-        result.outcome = ControlOutcome::TransportError;
-        result.message = transport_error.empty() ? "no response" : transport_error;
-        return result;
-    }
-    return MapResponse(response);
-}
-
-ControlResult PingInstance(const InstanceRecord& instance)
-{
-    ControlResult result;
-    if (instance.port == 0 || instance.token.size() != kTokenLength)
-    {
-        result.outcome = ControlOutcome::Failed;
-        result.message = "Invalid instance registration";
-        return result;
-    }
-
-    ControlResponse response;
-    std::string transport_error;
-    if (!PerformControl(instance, kCommandPing, {}, response, transport_error, 1500))
     {
         result.outcome = ControlOutcome::TransportError;
         result.message = transport_error.empty() ? "no response" : transport_error;

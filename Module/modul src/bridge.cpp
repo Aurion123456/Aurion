@@ -12,6 +12,7 @@
 #include "mcp_server.hpp"
 #include "module_info.hpp"
 #include "saveinstance_config.hpp"
+#include "scheduler.hpp"
 #include "updater.hpp"
 #include "anti_afk.hpp"
 #include "graphics.hpp"
@@ -237,7 +238,6 @@ json StateJson()
         {"pid", GetCurrentProcessId()},
         {"self",
          {{"id", self.id},
-          {"ordinal", self.ordinal},
           {"username", self.username},
           {"placeId", self.placeId},
           {"jobId", self.jobId},
@@ -248,60 +248,6 @@ json StateJson()
         {"emulatorAttached", EmuBridge::Api() != nullptr},
     };
 }
-
-json InstanceInfoJson(const Instances::InstanceInfo& info)
-{
-    return json{
-        {"id", info.id},           {"pid", info.pid},       {"port", info.port},         {"createdMs", info.createdMs},
-        {"ordinal", info.ordinal}, {"isSelf", info.isSelf}, {"username", info.username}, {"placeId", info.placeId},
-        {"jobId", info.jobId},
-    };
-}
-
-const char* ModeLabel(Instances::DispatchMode mode)
-{
-    switch (mode)
-    {
-    case Instances::DispatchMode::All:
-        return "All";
-    case Instances::DispatchMode::Selected:
-        return "Selected";
-    case Instances::DispatchMode::Current:
-    default:
-        return "Current";
-    }
-}
-
-json BatchJson(const Instances::DispatchBatch& b)
-{
-    json instances = json::array();
-    for (const auto& run : b.instances)
-    {
-        json logs = json::array();
-        for (const auto& l : run.logs)
-            logs.push_back({{"timestamp", l.timestamp}, {"message", l.message}, {"error", l.error}});
-        instances.push_back(json{
-            {"instanceId", run.instanceId},
-            {"ordinal", run.ordinal},
-            {"pid", run.pid},
-            {"isSelf", run.isSelf},
-            {"username", run.username},
-            {"status", Instances::RunStatusLabel(run.status)},
-            {"message", run.message},
-            {"logs", logs},
-            {"startedMs", run.startedMs},
-            {"finishedMs", run.finishedMs},
-        });
-    }
-    return json{
-        {"batchId", b.batchId},           {"mode", ModeLabel(b.mode)}, {"targetCount", b.targetCount},
-        {"payloadBytes", b.payloadBytes}, {"startedMs", b.startedMs},  {"finishedMs", b.finishedMs},
-        {"finished", b.finished()},       {"instances", instances},
-    };
-}
-
-
-
 
 bool ParseJsonToolResult(const std::string& text, json& out, std::string& error)
 {
@@ -890,8 +836,8 @@ json Dispatch(const std::string& method, const json& params, bool& ok, std::stri
 
         if (method == "saveinstance.run")
         {
-            const uint64_t batchId = Instances::DispatchScript("saveinstance()", Instances::DispatchMode::Current);
-            return json{{"batchId", batchId}};
+            task_scheduler::RequestExecution("saveinstance()");
+            return json{{"ok", true}};
         }
 
         if (method == "autoexec.list")
@@ -1081,55 +1027,6 @@ json Dispatch(const std::string& method, const json& params, bool& ok, std::stri
         {
             log_mgr.clear_log_info();
             return json{{"ok", true}};
-        }
-
-        if (method == "instances.list")
-        {
-            json instances = json::array();
-            for (const auto& info : Instances::GetInstances())
-                instances.push_back(InstanceInfoJson(info));
-            json batches = json::array();
-            auto list = Instances::GetBatches();
-            const size_t start = list.size() > 50 ? list.size() - 50 : 0;
-            for (size_t i = start; i < list.size(); ++i)
-                batches.push_back(BatchJson(list[i]));
-            return json{
-                {"self", InstanceInfoJson(Instances::GetSelf())}, {"instances", instances}, {"batches", batches}};
-        }
-        if (method == "dispatch.exec")
-        {
-            const std::string code = params.value("code", std::string{});
-            if (code.empty())
-            {
-                error = "Nothing to execute";
-                return json::object();
-            }
-            const std::string mode = params.value("mode", std::string("current"));
-            uint64_t batchId = 0;
-            if (mode == "all")
-                batchId = Instances::DispatchScript(code, Instances::DispatchMode::All);
-            else if (mode == "selected")
-            {
-                std::vector<std::string> ids;
-                if (params.contains("ids") && params["ids"].is_array())
-                    for (const auto& id : params["ids"])
-                        if (id.is_string())
-                            ids.push_back(id.get<std::string>());
-                if (ids.empty())
-                {
-                    error = "No instances selected";
-                    return json::object();
-                }
-                batchId = Instances::DispatchScriptToTargets(code, ids);
-            }
-            else
-                batchId = Instances::DispatchScript(code, Instances::DispatchMode::Current);
-            if (batchId == 0)
-            {
-                error = "No execution target available";
-                return json::object();
-            }
-            return json{{"batchId", batchId}};
         }
 
         if (method == "game.console")

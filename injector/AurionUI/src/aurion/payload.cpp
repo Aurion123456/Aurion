@@ -32,8 +32,8 @@ namespace
 
 constexpr wchar_t kModuleUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.6/Module.dll";
-constexpr uint64_t kModuleSize = 25519104;
-constexpr char kModuleSha256[] = "051fd395aac8d67cbd236f2475ae94db2d0dbbe663f1979cddd28307ca7d3fb0";
+constexpr uint64_t kModuleSize = 25385984;
+constexpr char kModuleSha256[] = "acda94a0afe73dec7c8798d66300130a21f95241628816af310297555d1058fd";
 
 constexpr wchar_t kDecompilerUrl[] =
     L"https://github.com/Aurion123456/Aurion/releases/download/v1.1.6/decompiler.exe";

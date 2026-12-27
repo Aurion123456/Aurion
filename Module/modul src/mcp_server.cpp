@@ -306,20 +306,6 @@ bool CallLua(const std::string& driver, const std::vector<LuaArg>& args, std::st
 
 using NativeFn = bool (*)(const json&, std::string&);
 
-std::string ModeToString(Instances::DispatchMode mode)
-{
-    switch (mode)
-    {
-    case Instances::DispatchMode::Current:
-        return "current";
-    case Instances::DispatchMode::Selected:
-        return "selected";
-    case Instances::DispatchMode::All:
-        return "all";
-    }
-    return "unknown";
-}
-
 json HealthSnapshotJson()
 {
     const Health::Snapshot snapshot = Health::Get();
@@ -390,178 +376,6 @@ bool NativeGetMcpAudit(const json& args, std::string& text)
                            {"duration_ms", entry.durationMs}});
     }
     text = json({{"count", copy.size()}, {"capacity", kAuditCapacity}, {"entries", entries}}).dump(2);
-    return true;
-}
-
-json InstanceInfoJson(const Instances::InstanceInfo& info)
-{
-    return {{"id", info.id},
-            {"pid", info.pid},
-            {"port", info.port},
-            {"ordinal", info.ordinal},
-            {"is_self", info.isSelf},
-            {"username", info.username},
-            {"place_id", info.placeId},
-            {"job_id", info.jobId},
-            {"created_ms", info.createdMs}};
-}
-
-bool NativeListInstances(const json&, std::string& text)
-{
-    const Instances::InstanceInfo self = Instances::GetSelf();
-    const auto instances = Instances::GetInstances();
-    json list = json::array();
-    for (const auto& info : instances)
-        list.push_back(InstanceInfoJson(info));
-    text = json({{"self", InstanceInfoJson(self)}, {"connected", instances.size()}, {"instances", list}}).dump(2);
-    return true;
-}
-
-json BatchJson(const Instances::DispatchBatch& batch)
-{
-    json runs = json::array();
-    for (const auto& run : batch.instances)
-    {
-        json logs = json::array();
-        const size_t start = run.logs.size() > 50 ? run.logs.size() - 50 : 0;
-        for (size_t i = start; i < run.logs.size(); ++i)
-        {
-            const auto& entry = run.logs[i];
-            logs.push_back({{"timestamp", entry.timestamp}, {"message", entry.message}, {"error", entry.error}});
-        }
-        runs.push_back({{"instance_id", run.instanceId},
-                        {"ordinal", run.ordinal},
-                        {"pid", run.pid},
-                        {"is_self", run.isSelf},
-                        {"username", run.username},
-                        {"status", Instances::RunStatusLabel(run.status)},
-                        {"message", run.message},
-                        {"logs", logs},
-                        {"logs_truncated", start > 0},
-                        {"started_ms", run.startedMs},
-                        {"finished_ms", run.finishedMs}});
-    }
-    return {{"batch_id", batch.batchId},         {"mode", ModeToString(batch.mode)},
-            {"target_count", batch.targetCount}, {"payload_bytes", batch.payloadBytes},
-            {"started_ms", batch.startedMs},     {"finished_ms", batch.finishedMs},
-            {"finished", batch.finished()},      {"instances", runs}};
-}
-
-bool FindBatch(uint64_t batchId, Instances::DispatchBatch& out)
-{
-
-
-    return Instances::GetBatchById(batchId, out);
-}
-
-bool NativeExecuteOnInstances(const json& args, std::string& text)
-{
-    if (!args.contains("code") || !args["code"].is_string() || args["code"].get<std::string>().empty())
-    {
-        text = "code is required";
-        return false;
-    }
-    const std::string code = args["code"].get<std::string>();
-    std::string mode = args.value("mode", std::string("current"));
-    std::transform(mode.begin(), mode.end(), mode.begin(),
-                   [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
-
-    uint64_t batchId = 0;
-    if (mode == "selected")
-    {
-        std::vector<std::string> ids;
-        if (args.contains("instance_ids") && args["instance_ids"].is_array())
-        {
-            for (const auto& entry : args["instance_ids"])
-                if (entry.is_string())
-                    ids.push_back(entry.get<std::string>());
-        }
-        if (ids.empty())
-        {
-            text = "instance_ids is required when mode is 'selected'";
-            return false;
-        }
-        batchId = Instances::DispatchScriptToTargets(code, ids);
-    }
-    else if (mode == "all")
-    {
-        batchId = Instances::DispatchScript(code, Instances::DispatchMode::All);
-    }
-    else if (mode == "current")
-    {
-        batchId = Instances::DispatchScript(code, Instances::DispatchMode::Current);
-    }
-    else
-    {
-        text = "mode must be current, all or selected";
-        return false;
-    }
-
-    if (batchId == 0)
-    {
-        text = "dispatch failed: no target instances";
-        return false;
-    }
-
-    int waitMs = 2000;
-    if (args.contains("wait_ms") && args["wait_ms"].is_number_integer())
-        waitMs = std::clamp(args["wait_ms"].get<int>(), 100, 60000);
-
-    Instances::DispatchBatch batch;
-    bool found = false;
-    bool timedOut = false;
-    const auto deadline = std::chrono::steady_clock::now() + std::chrono::milliseconds(waitMs);
-    for (;;)
-    {
-        if (FindBatch(batchId, batch))
-        {
-            found = true;
-            if (batch.finished())
-                break;
-        }
-        if (std::chrono::steady_clock::now() >= deadline)
-        {
-            timedOut = !batch.finished();
-            break;
-        }
-        std::this_thread::sleep_for(std::chrono::milliseconds(50));
-    }
-    if (!found)
-    {
-        text = "dispatch batch " + std::to_string(batchId) + " was not found";
-        return false;
-    }
-
-    json out = BatchJson(batch);
-    out["timed_out"] = timedOut;
-    text = out.dump(2);
-    return true;
-}
-
-bool NativeGetDispatchStatus(const json& args, std::string& text)
-{
-    if (args.contains("batch_id") && (args["batch_id"].is_number_integer() || args["batch_id"].is_number_unsigned()))
-    {
-        Instances::DispatchBatch batch;
-        if (!FindBatch(args["batch_id"].get<uint64_t>(), batch))
-        {
-            text = "batch not found";
-            return false;
-        }
-        text = BatchJson(batch).dump(2);
-        return true;
-    }
-
-    int limit = 5;
-    if (args.contains("limit") && args["limit"].is_number_integer())
-        limit = std::clamp(args["limit"].get<int>(), 1, 50);
-    const auto batches = Instances::GetBatches();
-    json list = json::array();
-    const int total = static_cast<int>(batches.size());
-    const int start = total > limit ? total - limit : 0;
-    for (int i = start; i < total; ++i)
-        list.push_back(BatchJson(batches[static_cast<size_t>(i)]));
-    text = json({{"count", list.size()}, {"batches", list}}).dump(2);
     return true;
 }
 
@@ -636,26 +450,11 @@ const ToolDef kTools[] =
          "Works "
          "even before a game is loaded.",
          R"J({"type":"object","properties":{}})J", EmbeddedScripts::Id::None, true, 0, &NativeGetHealth},
-        {"list_instances",
-         "List injected Roblox instances known from the shared instance registry, including this instance "
-         "(is_self), "
-         "pids, loopback control ports, usernames and place/job ids.",
-         R"J({"type":"object","properties":{}})J", EmbeddedScripts::Id::None, true, 0, &NativeListInstances},
-        {"get_dispatch_status",
-         "Read recent cross-instance script dispatch batches (or one batch by batch_id) with per-instance status, "
-         "messages and run logs.",
-         R"J({"type":"object","properties":{"batch_id":{"type":"integer","description":"Specific batch to read"},"limit":{"type":"integer","description":"Number of newest batches, 1-50, default 5"}}})J",
-         EmbeddedScripts::Id::None, true, 0, &NativeGetDispatchStatus},
         {"get_mcp_audit",
          "Read the in-memory MCP audit ring buffer: recent HTTP/RPC requests with method, tool name, outcome, HTTP "
          "status and duration. Does not expose tokens or arguments.",
          R"J({"type":"object","properties":{"limit":{"type":"integer","description":"Number of newest entries, 1-256, default 50"}}})J",
          EmbeddedScripts::Id::None, true, 0, &NativeGetMcpAudit},
-        {"execute_on_instances",
-         "Dispatch a Luau script through the instance manager to the current instance, all connected instances, or "
-         "selected instance ids. Returns the dispatch batch with per-instance status after waiting up to wait_ms.",
-         R"J({"type":"object","properties":{"code":{"type":"string","description":"Luau source to run"},"mode":{"type":"string","enum":["current","all","selected"],"description":"Execution target, default current"},"instance_ids":{"type":"array","items":{"type":"string"},"description":"Target ids for mode=selected (from list_instances)"},"wait_ms":{"type":"integer","description":"Max wait for batch completion, 100-60000, default 2000"}},"required":["code"]})J",
-         EmbeddedScripts::Id::None, false, 0, &NativeExecuteOnInstances},
 };
 
 
@@ -836,7 +635,7 @@ json HandleMessage(const json& msg)
                    {"trust", BuildIdentity::StatusName(BuildIdentity::Status())}}},
                  {"instructions",
                   "Tools run inside the live Roblox client this module is injected into. Game tools need a loaded "
-                  "game; get_health, list_instances and get_dispatch_status work without one."}});
+                  "game; get_health works without one."}});
     }
     if (method == "ping")
         return RpcResult(id, json::object());

@@ -81,16 +81,6 @@ std::wstring JoinLinesW(const std::vector<std::wstring>& lines, const wchar_t* s
     return out;
 }
 
-std::string JsonFieldText(const nlohmann::json& object, const char* key) {
-    const auto it = object.find(key);
-    if (it == object.end()) return {};
-    if (it->is_string()) return it->get<std::string>();
-    if (it->is_boolean()) return it->get<bool>() ? "true" : "false";
-    if (it->is_number_unsigned()) return std::to_string(it->get<uint64_t>());
-    if (it->is_number_integer()) return std::to_string(it->get<int64_t>());
-    return {};
-}
-
 std::string InstancePrefix(const InstanceRecord& instance) {
     std::string prefix = "PID " + std::to_string(instance.pid);
     if (!instance.username.empty()) prefix += " (" + instance.username + ")";
@@ -1294,16 +1284,6 @@ void App::PollLoader() {
         {
             lastInjectStateShown = injectState;
         }
-        if (injectState == 0 && (pendingSelectPid != 0 || pendingSelectUntil != 0)) {
-            pendingSelectPid = 0;
-            pendingSelectUntil = 0;
-            changed = true;
-        }
-    }
-    if (pendingSelectPid != 0 && pendingSelectUntil != 0 && now >= pendingSelectUntil) {
-        pendingSelectPid = 0;
-        pendingSelectUntil = 0;
-        changed = true;
     }
     if (now >= nextConsolePollTick) {
         if (robloxConsole.Poll(shared->log)) changed = true;
@@ -1721,36 +1701,16 @@ void App::RefreshInstances() {
 }
 
 void App::ApplyInstanceSnapshot(std::vector<InstanceRecord> fresh) {
+    const std::string previousId = instances.empty() ? std::string{} : instances.front().id;
     instances = std::move(fresh);
-    std::unordered_set<std::string> liveIds;
-    liveIds.reserve(instances.size());
-    for (const InstanceRecord& instance : instances) {
-        liveIds.insert(instance.id);
-        if (knownInstances.emplace(instance.id, instance.pid).second) {
-            selectedInstances.insert(instance.id);
-            std::string line = "Instance online: PID " + std::to_string(instance.pid);
-            if (!instance.username.empty()) line += " (" + instance.username + ")";
-            line += " \u00B7 port " + std::to_string(instance.port);
-            if (!instance.version.empty()) line += " \u00B7 v" + instance.version;
-            shared->log.add(LogLevel::Success, line);
-        }
-        if (pendingSelectPid == instance.pid) {
-            selectedInstances.insert(instance.id);
-            pendingSelectPid = 0;
-            pendingSelectUntil = 0;
-        }
-    }
-
-    for (auto it = selectedInstances.begin(); it != selectedInstances.end();)
-        it = liveIds.count(*it) != 0 ? std::next(it) : selectedInstances.erase(it);
-
-    for (auto it = knownInstances.begin(); it != knownInstances.end();) {
-        if (liveIds.count(it->first) != 0) {
-            ++it;
-            continue;
-        }
-        it = knownInstances.erase(it);
-    }
+    if (instances.empty() || instances.front().id == previousId)
+        return;
+    const InstanceRecord& instance = instances.front();
+    std::string line = "Instance online: PID " + std::to_string(instance.pid);
+    if (!instance.username.empty()) line += " (" + instance.username + ")";
+    line += " \u00B7 port " + std::to_string(instance.port);
+    if (!instance.version.empty()) line += " \u00B7 v" + instance.version;
+    shared->log.add(LogLevel::Success, line);
 }
 
 bool App::IsPidInjected(uint32_t pid) const {
@@ -1763,7 +1723,6 @@ std::wstring App::BusyText() const {
     switch (static_cast<int>(shared->busyKind.load())) {
     case 1: return L"Injecting Module.dll...";
     case 2: return L"Executing script...";
-    case 3: return L"Pinging instances...";
     case 4: return L"Sending script over legacy channel...";
     case 5: return L"Downloading payloads...";
     case 6: return L"Cleaning staged payloads...";
@@ -1811,9 +1770,6 @@ void App::StartInject(uint32_t pid) {
         std::lock_guard<std::mutex> lock(shared->messageMutex);
         shared->lastInjectMessage.clear();
     }
-    pendingSelectPid = pid;
-    pendingSelectUntil = GetTickCount64() + 60000;
-
     std::shared_ptr<LoaderShared> state = shared;
     std::thread([state, pid]() {
         RuntimePayload::RuntimePayloads payloads;
@@ -1852,15 +1808,10 @@ void App::StartInject(uint32_t pid) {
                 bool registrationVerified = false;
                 for (int attempt = 0; attempt < 60 && !registrationVerified; ++attempt)
                 {
-                    for (const InstanceRecord& inst : EnumerateInstances())
-                    {
-                        if (inst.pid == pid)
-                        {
-                            registrationVerified = true;
-                            break;
-                        }
-                    }
-                    if (!registrationVerified)
+                    const std::vector<InstanceRecord> registered = EnumerateInstances();
+                    if (!registered.empty() && registered.front().pid == pid)
+                        registrationVerified = true;
+                    else
                         Sleep(500);
                 }
                 if (registrationVerified)
@@ -2978,10 +2929,7 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
     if (!shared) return false;
     const std::string script = Narrow(text);
 
-
-
-    const bool busyPingOnly = shared->busy.load() && shared->busyKind.load() == 3;
-    if (shared->busy.load() && !busyPingOnly) {
+    if (shared->busy.load()) {
         Toast(L"Busy: " + BusyText());
         return false;
     }
@@ -3004,33 +2952,8 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
         return false;
     }
 
-    std::vector<InstanceRecord> targets;
-    if (targetAll) {
-        targets = instances;
-    } else {
-        for (const InstanceRecord& instance : instances) {
-            if (selectedInstances.count(instance.id) != 0) targets.push_back(instance);
-        }
-    }
-
-    if (targets.empty() && !fromEditor && !instances.empty()) {
-
-
-        targets = instances;
-        shared->log.add(LogLevel::Info, "No instance selected \u2014 targeting " +
-                                            std::to_string(targets.size()) +
-                                            (targets.size() == 1 ? " active instance." : " active instances."));
-    }
-
-    if (targets.empty()) {
-        if (!instances.empty()) {
-            shared->log.add(LogLevel::Warn,
-                            "No target instance selected \u2014 tick an instance on the left or switch the target mode to All.");
-            Toast(L"No target instance selected.");
-            Invalidate();
-            return false;
-        }
-        if (!busyPingOnly && shared->busy.exchange(true)) return false;
+    if (instances.empty()) {
+        if (shared->busy.exchange(true)) return false;
         shared->busy.store(true);
         shared->busyKind.store(4);
         std::shared_ptr<LoaderShared> state = shared;
@@ -3053,87 +2976,39 @@ bool App::StartExecuteText(const std::wstring& text, bool fromEditor) {
         return true;
     }
 
-    if (!busyPingOnly && shared->busy.exchange(true)) return false;
+    const InstanceRecord target = instances.front();
+    if (shared->busy.exchange(true)) return false;
     shared->busy.store(true);
     shared->busyKind.store(2);
     std::shared_ptr<LoaderShared> state = shared;
-    state->log.add(LogLevel::Info, "Executing " + std::to_string(script.size()) + " bytes on " +
-                                       std::to_string(targets.size()) +
-                                       (targets.size() == 1 ? " instance..." : " instances..."));
-    std::thread([state, targets, script]() {
-        std::vector<std::thread> workers;
-        workers.reserve(targets.size());
-        for (const InstanceRecord& target : targets) {
-            workers.emplace_back([state, target, script]() {
-                const ControlResult result = ExecuteOnInstance(target, script);
-                const std::string prefix = InstancePrefix(target);
-                switch (result.outcome) {
-                case ControlOutcome::Success:
-                    state->log.add(LogLevel::Success, prefix + result.message);
-                    break;
-                case ControlOutcome::Queued:
-                    state->log.add(LogLevel::Warn,
-                                   prefix + result.message + " (may still run later; re-sending would duplicate it)");
-                    break;
-                case ControlOutcome::Rejected:
-                    state->log.add(LogLevel::Warn, prefix + result.message);
-                    break;
-                case ControlOutcome::Failed:
-                    state->log.add(LogLevel::Error, prefix + result.message);
-                    break;
-                case ControlOutcome::TransportError:
-                    state->log.add(LogLevel::Error, prefix + "No control response \u2014 " + result.message);
-                    break;
-                }
-            });
+    state->log.add(LogLevel::Info, "Executing " + std::to_string(script.size()) + " bytes on PID " +
+                                       std::to_string(target.pid) + "...");
+    std::thread([state, target, script]() {
+        const ControlResult result = ExecuteOnInstance(target, script);
+        const std::string prefix = InstancePrefix(target);
+        switch (result.outcome) {
+        case ControlOutcome::Success:
+            state->log.add(LogLevel::Success, prefix + result.message);
+            break;
+        case ControlOutcome::Queued:
+            state->log.add(LogLevel::Warn,
+                           prefix + result.message + " (may still run later; re-sending would duplicate it)");
+            break;
+        case ControlOutcome::Rejected:
+            state->log.add(LogLevel::Warn, prefix + result.message);
+            break;
+        case ControlOutcome::Failed:
+            state->log.add(LogLevel::Error, prefix + result.message);
+            break;
+        case ControlOutcome::TransportError:
+            state->log.add(LogLevel::Error, prefix + "No control response \u2014 " + result.message);
+            break;
         }
-        for (std::thread& worker : workers) worker.join();
         state->busyKind.store(0);
         state->busy.store(false);
     }).detach();
     Invalidate();
     return true;
-}
-
-void App::StartPing() {
-    if (!shared) return;
-    if (instances.empty()) {
-        shared->log.add(LogLevel::Warn, "No instances to ping.");
-        Toast(L"No instances to ping.");
-        Invalidate();
-        return;
-    }
-    if (shared->busy.exchange(true)) return;
-    shared->busyKind.store(3);
-    std::shared_ptr<LoaderShared> state = shared;
-    const std::vector<InstanceRecord> targets = instances;
-    state->log.add(LogLevel::Info, "Pinging " + std::to_string(targets.size()) +
-                                       (targets.size() == 1 ? " instance..." : " instances..."));
-    std::thread([state, targets]() {
-        for (const InstanceRecord& target : targets) {
-            const ControlResult result = PingInstance(target);
-            const std::string prefix = InstancePrefix(target);
-            if (result.outcome == ControlOutcome::Success) {
-                std::string detail = result.message;
-                const nlohmann::json json = nlohmann::json::parse(result.message, nullptr, false);
-                if (!json.is_discarded() && json.is_object()) {
-                    const std::string version = JsonFieldText(json, "version");
-                    const std::string ordinal = JsonFieldText(json, "ordinal");
-                    const std::string instanceId = JsonFieldText(json, "instanceId");
-                    detail = "pong \u00B7 " + (version.empty() ? std::string("version ?") : "v" + version);
-                    if (!ordinal.empty()) detail += " \u00B7 ordinal " + ordinal;
-                    if (!instanceId.empty()) detail += " \u00B7 " + instanceId;
-                }
-                state->log.add(LogLevel::Success, prefix + detail);
-            } else {
-                state->log.add(LogLevel::Error, prefix + "Ping failed \u2014 " +
-                                                    (result.message.empty() ? "no response" : result.message));
-            }
-        }
-        state->busyKind.store(0);
-        state->busy.store(false);
-    }).detach();
-    Invalidate();
 }
 
 

@@ -418,19 +418,16 @@ void App::RenderStatusBar(Gfx& g) {
     }
     sep();
     {
-        std::wstring targets;
-        const size_t total = instances.size();
-        if (total == 0) {
-            targets = L"Targets: none online";
-        } else if (targetAll) {
-            targets = L"Targets: all (" + std::to_wstring(total) + L")";
+        std::wstring target;
+        Color tc = Hex(0x7C7C7C);
+        if (instances.empty()) {
+            target = L"No instance";
         } else {
-            size_t sel = 0;
-            for (const InstanceRecord& inst : instances) if (selectedInstances.count(inst.id) != 0) ++sel;
-            targets = L"Targets: " + std::to_wstring(sel) + L" of " + std::to_wstring(total);
+            target = L"Instance: PID " + std::to_wstring(instances.front().pid);
+            tc = Hex(0xBDBDBD);
         }
-        float tw = g.MeasureW(targets, 11.0f, 400, false);
-        g.Text(R(x, y, tw + 8, Metrics::StatusH), targets, 11.0f, Hex(0x7C7C7C), 400, false, Align::Near, Align::Center);
+        float tw = g.MeasureW(target, 11.0f, 400, false);
+        g.Text(R(x, y, tw + 8, Metrics::StatusH), target, 11.0f, tc, 400, false, Align::Near, Align::Center);
     }
 
 
@@ -524,7 +521,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
         total += hairH;
         total += secHeadH + (processes.empty() ? 24.0f : procH * static_cast<float>(processes.size())) + 4.0f;
         total += hairH;
-        total += secHeadH + (instances.empty() ? 24.0f : instH * static_cast<float>(instances.size())) + 32.0f + 4.0f;
+        total += secHeadH + (instances.empty() ? 24.0f : instH) + 4.0f;
         total += hairH + 28.0f + 6.0f;
         return total;
     };
@@ -635,50 +632,21 @@ void App::RenderExplorerSidebar(Gfx& g) {
 
 
     sectionLabel(y, L"INSTANCES");
-    {
-        RectF allR = R(right - 44, y + 4, 36, 18);
-        bool hot = hoverIn(allR);
-        g.FillRound(allR, 9.0f, targetAll ? Col::ChipActive : (hot ? Col::ChipHot : Col::Chip));
-        g.StrokeRound(allR, 9.0f, targetAll ? Col::GlassLine : Col::GlassLineSoft, 1.0f);
-        g.Text(allR, L"All", 10.0f, targetAll ? Col::Text : Hex(0x9A9A9A), 600, false, Align::Center, Align::Center);
-        hitIn(ActLoaderToggleAll, 1, allR);
-    }
+    countLabel(y, instances.size(), right - 10);
     y += secHeadH;
     if (instances.empty()) {
         g.Text(R(left + padX + 4, y, contentW - 8, 24.0f), L"None registered", 12.0f, Hex(0x7A7A7A), 400, false, Align::Near, Align::Center, true);
         y += 24.0f;
     } else {
-        for (size_t i = 0; i < instances.size(); ++i) {
-            const InstanceRecord& inst = instances[i];
-            const bool savedSel = selectedInstances.count(inst.id) != 0;
-            const bool checked = targetAll || savedSel;
-            RectF row = R(left + 6, y, width - 13, instH - 2);
-            const bool hot = hoverIn(row);
-            if (hot) g.FillRound(row, 6.0f, Col::Chip);
-            RectF box = R(row.left + 10, row.top + (H(row) - 14) * 0.5f, 14, 14);
-            g.FillRound(box, 4.0f, checked ? Col::Text : Col::Chip);
-            g.StrokeRound(box, 4.0f, checked ? Col::Text : Hex(0x444444), 1.0f);
-            if (checked) DrawIcon(g, Icon::Check, R(box.left + 2.2f, box.top + 2.2f, 9.5f, 9.5f), Hex(0x121212), 2.0f);
-            g.Text(R(row.left + 31, row.top, W(row) - 98, H(row)), L"Instance #" + std::to_wstring(i + 1), 12.0f,
-                   checked ? Col::Text : Hex(0xAAAAAA), savedSel ? 600 : 400, false, Align::Near, Align::Center, true);
-            g.Text(R(row.right - 70, row.top, 62, H(row)), L"PID " + std::to_wstring(inst.pid), 10.5f, Hex(0x6E6E6E), 400, false, Align::Far, Align::Center, true);
-            hitIn(ActLoaderInstance, static_cast<int>(i), row);
-            y += instH;
-        }
+        const InstanceRecord& inst = instances.front();
+        RectF row = R(left + 6, y, width - 13, instH - 2);
+        g.Circle(row.left + 12, Cy(row), 3.2f, Col::Success);
+        g.Text(R(row.left + 24, row.top, W(row) - 90, H(row)), L"Instance online", 12.0f,
+               Col::Text, 500, false, Align::Near, Align::Center, true);
+        g.Text(R(row.right - 70, row.top, 62, H(row)), L"PID " + std::to_wstring(inst.pid), 10.5f, Hex(0x6E6E6E), 400, false, Align::Far, Align::Center, true);
+        y += instH;
     }
-    {
-        RectF pingR = R(left + padX, y + 4, contentW, 28);
-        const bool busy = shared && shared->busy.load();
-        const bool enabled = !instances.empty() && !busy;
-        const bool hot = enabled && hoverIn(pingR);
-        g.FillRound(pingR, 7.0f, hot ? Col::ChipHot : Col::Chip);
-        g.StrokeRound(pingR, 7.0f, Col::GlassLineSoft, 1.0f);
-        Color c = !enabled ? Hex(0x5E5E5E) : (hot ? Col::Text : Hex(0xC8C8C8));
-        DrawIcon(g, Icon::RadioOn, R(pingR.left + 11, Cy(pingR) - 6, 12, 12), c, 1.5f);
-        g.Text(R(pingR.left + 30, pingR.top, W(pingR) - 60, H(pingR)), busy && !instances.empty() ? L"Pinging\u2026" : L"Ping", 12.0f, c, 500, false, Align::Near, Align::Center);
-        if (enabled) hitIn(ActLoaderPing, 0, pingR);
-        y += 32.0f;
-    }
+    y += 4.0f;
 
 
     {
@@ -758,18 +726,7 @@ void App::RenderExplorerSidebar(Gfx& g) {
 namespace {
 std::wstring InstanceChipText(const App& a) {
     if (a.instances.empty()) return L"No instance";
-    if (a.targetAll) return a.instances.size() > 1 ? L"All instances" : L"Instance #1";
-    int first = -1, count = 0;
-    for (size_t i = 0; i < a.instances.size(); ++i) {
-        if (a.selectedInstances.count(a.instances[i].id) != 0) {
-            if (first < 0) first = static_cast<int>(i);
-            ++count;
-        }
-    }
-    if (first < 0) return L"No instance";
-    std::wstring label = L"Instance #" + std::to_wstring(first + 1);
-    if (count > 1) label += L" +" + std::to_wstring(count - 1);
-    return label;
+    return L"Instance: PID " + std::to_wstring(a.instances.front().pid);
 }
 }
 
@@ -969,13 +926,8 @@ void App::RenderCrumbBar(Gfx& g) {
         float w = 12.0f + 6.0f + 4.0f + tw + 4.0f + 10.0f + 8.0f;
         RectF r = R(winW - 10.0f - w, top + 2.0f, w, h - 5.0f);
         menuButtonRects[10] = r;
-        bool hot = Hover(r);
-        bool open = openMenu == 10;
-        if (hot || open) g.FillRound(r, 6.0f, Col::Chip);
         g.Circle(r.left + 9.0f, Cy(r), 3.0f, instances.empty() ? Hex(0x5E5E5E) : Col::Success);
-        g.Text(R(r.left + 17.0f, r.top, tw + 4.0f, H(r)), label, 10.5f, hot ? Col::Text : Hex(0xBDBDBD), 500, false, Align::Near, Align::Center, true);
-        DrawIcon(g, Icon::ChevronDown, R(r.right - 16.0f, Cy(r) - 4.0f, 8, 8), hot ? Col::Text : Hex(0x8A8A8A), 1.4f);
-        AddHit(ActInstanceMenu, 0, r);
+        g.Text(R(r.left + 17.0f, r.top, tw + 4.0f, H(r)), label, 10.5f, Hex(0xBDBDBD), 500, false, Align::Near, Align::Center, true);
     }
 
 
@@ -1013,158 +965,12 @@ void DrawGlassSheet(Gfx& g, const RectF& r, float radius) {
 }
 }
 
-void App::RenderInstanceMenu(Gfx& g) {
-
-
-
-    constexpr float kWidth = 268.0f, kPad = 6.0f, kHeaderH = 22.0f;
-    constexpr float kSegH = 28.0f, kRowH = 32.0f, kSepH = 9.0f, kEmptyH = 44.0f;
-
-    const size_t total = instances.size();
-    const size_t shown = std::min(total, static_cast<size_t>(Metrics::MaxInstanceRows));
-    const size_t hidden = total - shown;
-    const bool hasInstances = total > 0;
-
-    int selectedCount = 0;
-    for (const InstanceRecord& inst : instances)
-        if (selectedInstances.count(inst.id) != 0) ++selectedCount;
-    const int targetCount = targetAll ? static_cast<int>(total) : selectedCount;
-
-
-    float height = kPad + kHeaderH + 6.0f + kSegH + 8.0f + 1.0f + 3.0f;
-    height += hasInstances ? kRowH * static_cast<float>(shown) : kEmptyH;
-    if (hidden > 0) height += 20.0f;
-    height += kSepH + kRowH + kPad;
-
-    const RectF anchor = menuButtonRects[10];
-    const float x = std::clamp(anchor.right - kWidth, 8.0f, winW - kWidth - 8.0f);
-    const float y = std::clamp(anchor.bottom + 3.0f, 8.0f, std::max(8.0f, winH - height - 8.0f));
-    popupRect = R(x, y, kWidth, height);
-    DrawGlassSheet(g, popupRect, 10.0f);
-
-    const float innerX = x + kPad;
-    const float innerW = kWidth - kPad * 2.0f;
-    float cy = y + kPad;
-
-
-    {
-        const RectF head = R(innerX + 4.0f, cy, innerW - 8.0f, kHeaderH);
-        g.TextSpaced(R(head.left, head.top, 160.0f, kHeaderH), L"EXECUTION TARGET", 9.5f,
-                     Hex(0x868686), 600, 0.11f, Align::Near, Align::Center);
-        const std::wstring ratio = std::to_wstring(targetCount) + L"/" + std::to_wstring(total);
-        g.Text(head, ratio, 10.0f, hasInstances ? Hex(0xA6A6A6) : Hex(0x5E5E5E), 500, true,
-               Align::Far, Align::Center);
-        cy += kHeaderH + 6.0f;
-    }
-
-
-    {
-        const RectF track = R(innerX, cy, innerW, kSegH);
-        g.FillRound(track, 7.0f, Color{ 0.0f, 0.0f, 0.0f, 0.040f });
-        g.StrokeRound(track, 7.0f, Col::GlassLine, 1.0f);
-        const float segW = (innerW - 6.0f) * 0.5f;
-        const float segH = kSegH - 6.0f;
-        for (int i = 0; i < 2; ++i) {
-            const bool active = (i == 0) ? targetAll : !targetAll;
-            const RectF seg = R(innerX + 3.0f + segW * static_cast<float>(i), cy + 3.0f, segW, segH);
-            const bool hot = hasInstances && (Hover(seg) || popupSel == i);
-            if (active && hasInstances) {
-                g.FillRound(seg, 5.0f, Color{ 0.0f, 0.0f, 0.0f, 0.115f });
-                g.StrokeRound(seg, 5.0f, Color{ 0.0f, 0.0f, 0.0f, 0.10f }, 1.0f);
-            } else if (hot) {
-                g.FillRound(seg, 5.0f, Color{ 0.0f, 0.0f, 0.0f, 0.045f });
-            }
-            const Color tc = !hasInstances ? Hex(0x5C5C5C)
-                           : (active ? Hex(0xF0F0F0) : (hot ? Hex(0xE2E2E2) : Hex(0x8E8E8E)));
-            g.Text(seg, i == 0 ? L"All instances" : L"Selected only", 11.5f, tc,
-                   active ? 600 : 500, false, Align::Center, Align::Center);
-            if (hasInstances) AddHit(ActPopupItem, i, seg);
-        }
-        cy += kSegH + 8.0f;
-    }
-
-    g.FillRect(R(innerX + 2.0f, cy, innerW - 4.0f, 1.0f), Col::GlassLineSoft);
-    cy += 1.0f + 3.0f;
-
-    if (!hasInstances) {
-        const RectF empty = R(innerX + 4.0f, cy, innerW - 8.0f, kEmptyH);
-        g.Circle(empty.left + 3.0f, empty.top + 14.0f, 2.6f, Hex(0x5A5A5A));
-        g.Text(R(empty.left + 13.0f, empty.top + 4.0f, innerW - 26.0f, 18.0f), L"No active instances",
-               12.0f, Hex(0xA0A0A0), 500, false, Align::Near, Align::Center);
-        g.Text(R(empty.left + 13.0f, empty.top + 21.0f, innerW - 26.0f, 16.0f),
-               L"Inject into Roblox to register a target", 10.5f, Hex(0x6E6E6E), 400, false,
-               Align::Near, Align::Center, true);
-        cy += kEmptyH;
-    } else {
-        for (size_t i = 0; i < shown; ++i) {
-            const InstanceRecord& inst = instances[i];
-            const bool checkedInSelection = selectedInstances.count(inst.id) != 0;
-            const bool targeted = targetAll || checkedInSelection;
-            const RectF pill = R(innerX, cy + 1.0f, innerW, kRowH - 2.0f);
-            const bool hot = Hover(pill) || popupSel == 3 + static_cast<int>(i);
-            if (hot) g.FillRound(pill, 6.0f, Color{ 0.0f, 0.0f, 0.0f, 0.065f });
-
-            g.Circle(pill.left + 12.0f, Cy(pill), 2.7f, targeted ? Hex(0xEDEDED) : Hex(0x5C5C5C));
-
-            const std::wstring title = L"Instance #" + std::to_wstring(i + 1);
-            const Color tc = hot ? Hex(0xF5F5F5) : (targeted ? Hex(0xE4E4E4) : Hex(0xA6A6A6));
-            g.Text(R(pill.left + 22.0f, pill.top, innerW - 22.0f - 96.0f, H(pill)), title, 12.5f,
-                   tc, targeted ? 500 : 400, false, Align::Near, Align::Center, true);
-
-            const std::wstring pid = L"PID " + std::to_wstring(inst.pid);
-            g.Text(R(pill.right - 114.0f, pill.top, 76.0f, H(pill)), pid, 10.0f,
-                   hot ? Hex(0xA8A8A8) : Hex(0x7C7C7C), 400, true, Align::Far, Align::Center);
-
-
-
-
-            const RectF box = R(pill.right - 26.0f, Cy(pill) - 7.0f, 14.0f, 14.0f);
-            if (targetAll) {
-                g.FillRound(box, 3.5f, Color{ 1.0f, 1.0f, 1.0f, hot ? 0.18f : 0.09f });
-                g.StrokeRound(box, 3.5f, Color{ 1.0f, 1.0f, 1.0f, hot ? 0.42f : 0.26f }, 1.2f);
-                DrawIcon(g, Icon::Check, R(box.left + 2.5f, box.top + 2.5f, 9.0f, 9.0f),
-                         Color{ 0.93f, 0.93f, 0.93f, hot ? 0.90f : 0.55f }, 2.0f);
-            } else if (checkedInSelection) {
-                g.FillRound(box, 3.5f, Hex(0xEDEDED));
-                DrawIcon(g, Icon::Check, R(box.left + 2.5f, box.top + 2.5f, 9.0f, 9.0f), Hex(0x151515), 2.1f);
-            } else {
-                g.StrokeRound(box, 3.5f, Color{ 1.0f, 1.0f, 1.0f, hot ? 0.36f : 0.22f }, 1.2f);
-            }
-
-            AddHit(ActPopupItem, 3 + static_cast<int>(i), pill);
-            cy += kRowH;
-        }
-        if (hidden > 0) {
-            const std::wstring more = L"+" + std::to_wstring(hidden) + L" more in registry";
-            g.Text(R(innerX + 22.0f, cy, innerW - 30.0f, 20.0f), more, 10.5f, Hex(0x6E6E6E), 400,
-                   false, Align::Near, Align::Center);
-            cy += 20.0f;
-        }
-    }
-
-
-    g.FillRect(R(innerX + 2.0f, cy + kSepH * 0.5f, innerW - 4.0f, 1.0f), Col::GlassLineSoft);
-    cy += kSepH;
-    {
-        const RectF pill = R(innerX, cy + 1.0f, innerW, kRowH - 2.0f);
-        const bool hot = Hover(pill) || popupSel == static_cast<int>(popup.size()) - 1;
-        if (hot) g.FillRound(pill, 6.0f, Color{ 0.0f, 0.0f, 0.0f, 0.065f });
-        DrawIcon(g, Icon::Refresh, R(pill.left + 12.0f, Cy(pill) - 6.0f, 12.0f, 12.0f),
-                 hot ? Col::Text : Hex(0x9A9A9A), 1.5f);
-        g.Text(R(pill.left + 32.0f, pill.top, innerW - 44.0f, H(pill)), L"Refresh targets", 12.5f,
-               hot ? Col::Text : Hex(0xD2D2D2), 400, false, Align::Near, Align::Center);
-        AddHit(ActPopupItem, static_cast<int>(popup.size()) - 1, pill);
-    }
-}
-
 void App::RenderPopups(Gfx& g) {
-    if (openMenu == 10 && openMenu < static_cast<int>(menuButtonRects.size()) && !popup.empty()) {
-        RenderInstanceMenu(g);
-    } else if (openMenu >= 0 && openMenu < static_cast<int>(menuButtonRects.size()) && !popup.empty()) {
+    if (openMenu >= 0 && openMenu < static_cast<int>(menuButtonRects.size()) && !popup.empty()) {
 
 
         const float rowH = 30.0f, sepH = 9.0f, pad = 6.0f;
-        const float width = (openMenu == 8) ? 208.0f : ((openMenu == 10) ? 252.0f : 238.0f);
+        const float width = (openMenu == 8) ? 208.0f : 238.0f;
         float height = pad * 2.0f;
         for (auto& e : popup) height += e.separator ? sepH : rowH;
         const RectF anchor = menuButtonRects[static_cast<size_t>(openMenu)];
@@ -1176,9 +982,6 @@ void App::RenderPopups(Gfx& g) {
         } else if (openMenu == 9) {
             x = anchor.right - width;
             y = topStripBottom + 3.0f;
-        } else if (openMenu == 10) {
-            x = anchor.right - width;
-            y = anchor.bottom + 3.0f;
         } else if (openMenu == 11) {
             x = anchor.left;
             y = topStripBottom + 3.0f;
@@ -1377,22 +1180,6 @@ void App::RenderConsole(Gfx& g) {
         AddHit(ActClearOutput, 0, clearR);
 
 
-        float px = panel.left + 122.0f;
-        const size_t pillCount = std::min<size_t>(instances.size(), 3);
-        for (size_t i = 0; i < pillCount; ++i) {
-            std::wstring label = L"Instance #" + std::to_wstring(i + 1);
-            float tw = g.MeasureW(label, 10.5f, 500, false);
-            float pw = tw + 20.0f;
-            if (px + pw > followR.left - 8.0f) break;
-            RectF pr = R(px, hy + (headerH - 20.0f) * 0.5f, pw, 20);
-            bool activePill = targetAll || selectedInstances.count(instances[i].id) != 0;
-            bool pHot = Hover(pr);
-            g.FillRound(pr, 10.0f, activePill ? Col::ChipActive : (pHot ? Col::ChipHot : Col::Chip));
-            g.StrokeRound(pr, 10.0f, activePill ? Col::GlassLine : Col::GlassLineSoft, 1.0f);
-            g.Text(pr, label, 10.5f, activePill ? Col::Text : Hex(0x9A9A9A), 500, false, Align::Center, Align::Center);
-            AddHit(ActLoaderInstance, static_cast<int>(i), pr);
-            px += pw + 6.0f;
-        }
     }
 
     RectF area = R(panel.left + 1, panel.top + headerH + 1, W(panel) - 2, h - headerH - 2);
